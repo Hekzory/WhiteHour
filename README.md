@@ -81,9 +81,14 @@ for a development client. After accepting the [Minecraft EULA](https://aka.ms/Mi
 run `MINECRAFT_EULA=true python3 scripts/smoke.py` to boot the packaged mod twice in a temporary
 Fabric world and check shelter, lanterns and saved state.
 
-Version tags such as `v0.1.0-alpha.1+26.4` must match the built mod exactly. CI publishes the
-tested JAR, sources, `release.json` and `SHA512SUMS` to GitHub Releases. Alpha and beta tags
-produce prereleases.
+## Releases
+
+Update `version` in `gradle.properties` and open a PR to `main` from a branch such as
+`release/0.1.0-alpha.2` for `0.1.0-alpha.2+26.4`. CI checks the branch name and packages
+the JAR and sources for review. Merging a release PR from this repository triggers fresh
+validation of the merge commit. Only that commit can receive its version tag and GitHub
+release with both JARs, `release.json` and `SHA512SUMS`. Alpha and beta versions publish
+as prereleases. Ordinary PRs, closed unmerged PRs and direct tag pushes cannot publish.
 
 ## License
 

@@ -1,16 +1,29 @@
 name: Build and verify
-on: [push, pull_request, workflow_dispatch]
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, closed]
+  workflow_dispatch:
+
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action == 'closed' }}
+  cancel-in-progress: ${{ github.event.action != 'closed' }}
+
 jobs:
   build:
+    if: github.event.action != 'closed' || (github.event.pull_request.merged && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || github.sha }}
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -21,19 +34,25 @@ jobs:
         env:
           MINECRAFT_EULA: 'true'
         run: python3 scripts/smoke.py
-      - if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        run: python3 scripts/release.py "$GITHUB_REF_NAME"
+      - name: Validate release branch, metadata and JARs
+        id: package
+        if: startsWith(github.head_ref, 'release/')
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          test "${version%+*}" = "${GITHUB_HEAD_REF#release/}"
+          python3 scripts/release.py "v$version"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: github.event.action == 'closed'
         with:
-          name: whitehour-${{ github.sha }}
+          name: whitehour-${{ github.event.pull_request.merge_commit_sha }}
           path: build/release/
           retention-days: 1
           if-no-files-found: error
 
   publish:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event.action == 'closed' && github.event.pull_request.merged && needs.build.outputs.tag != '' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -42,17 +61,23 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      REVISION: ${{ github.event.pull_request.merge_commit_sha }}
+      TAG: ${{ needs.build.outputs.tag }}
     steps:
-      - name: Publish only the files verified by the build
+      - name: Publish only the files verified at the merged revision
         run: |
-          gh run download "$GITHUB_RUN_ID" --name "whitehour-$GITHUB_SHA" --dir release
+          gh run download "$GITHUB_RUN_ID" --name "whitehour-$REVISION" --dir release
           cd release
           sha512sum -c SHA512SUMS
           args=()
-          case "$GITHUB_REF_NAME" in
+          case "$TAG" in
             *-alpha.*|*-beta.*) args+=(--prerelease) ;;
           esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${args[@]}" \
-            --title "White Hour ${GITHUB_REF_NAME#v}" --generate-notes \
+          if ! gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$REVISION"; then
+            # A retry may find a tag left by an interrupted publish. Never move a tag.
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$REVISION"
+          fi
+          gh release create "$TAG" --verify-tag "${args[@]}" \
+            --title "White Hour ${TAG#v}" --generate-notes \
             --notes "Install the main JAR on both client and server with Fabric API. The sources JAR is for developers." \
             *.jar release.json SHA512SUMS

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "whitehour",
+  "version": "${version}",
+  "name": "White Hour",
+  "description": "Mist fills the valleys. Take the high road, shelter indoors or light a ward lantern.",
+  "authors": ["Hekzory"],
+  "contact": {
+    "sources": "https://github.com/Hekzory/WhiteHour",
+    "issues": "https://github.com/Hekzory/WhiteHour/issues"
+  },
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.hekzory.whitehour.WhiteHour"],
+    "client": ["dev.hekzory.whitehour.client.WhiteHourClient"]
+  },
+  "depends": {
+    "minecraft": "26.4",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.169.3"
+  }
+}

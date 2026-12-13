@@ -26,8 +26,9 @@ and dedicated worlds. Back up your world before installing or upgrading.
   Moving the lantern or removing its base resets it. There is no fuel cost.
 * With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
   in either hand lights the path at level 9. Only a placed, ready lantern holds back the mist.
-  The lantern hangs from its handle in third person. The gauge and clock also have
-  three-dimensional models in either hand, with the clock face still tracking the cycle.
+* In first person, your hand grips the lantern handle, the gauge shaft or the edge of
+  the clock. The arms use your skin and sleeve settings. All three instruments have
+  three-dimensional models in either hand and in third person. The clock face tracks the cycle.
 * With [Jade](https://modrinth.com/mod/jade) on both sides, look at a lantern or gauge
   within reach to read the same information as a manual inspection. The server checks
   your line of sight. Reading the tooltip does not activate the instrument.

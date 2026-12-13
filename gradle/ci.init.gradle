@@ -1,15 +1,22 @@
 // Hosted runners share Maven Central's per-IP limits. Use the same Central mirror
 // when resolving plugins and normal dependencies for both sides of the comparison.
 def centralMirror = { repositories ->
+    // Loom adds its own Maven Central repository before the mod repositories.
+    // A 429 there aborts resolution before Gradle can reach Mod Menu or YACL.
+    repositories.withType(MavenArtifactRepository).all { repo ->
+        if (repo.url?.host in ['repo.maven.apache.org', 'maven-central.storage-download.googleapis.com']) {
+            repo.content {
+                excludeGroupByRegex 'net[.]fabricmc.*'
+                excludeGroupByRegex 'com[.]mojang.*'
+                excludeGroup 'com.terraformersmc'
+                excludeGroup 'dev.isxander'
+                excludeGroup 'maven.modrinth'
+            }
+        }
+    }
     repositories.maven {
         name = 'GoogleCloudMavenCentral'
         url = 'https://maven-central.storage-download.googleapis.com/maven2/'
-        content {
-            excludeGroupByRegex 'net[.]fabricmc.*'
-            excludeGroupByRegex 'com[.]mojang.*'
-            excludeGroup 'com.terraformersmc'
-            excludeGroup 'dev.isxander'
-        }
     }
 }
 

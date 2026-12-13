@@ -33,10 +33,18 @@ final class AirSearch {
     }
 
     Route route(Room room) {
-        // A missing wall must bypass the grace period even if a door is open nearby.
-        Route first = search(room, false);
-        if (first != Route.DOOR) return first;
-        return search(room, true) == Route.OPEN ? Route.DOOR : Route.SEALED;
+        return search(room, false);
+    }
+
+    private Cell sample(Room room, int index) {
+        return room.sample(index % width - depth, (index / width) % width - depth, index / plane - depth);
+    }
+
+    private boolean opensOutside(Room room, int index) {
+        for (int step : steps) {
+            if (sample(room, index + step) == Cell.OUTSIDE) return true;
+        }
+        return false;
     }
 
     private Route search(Room room, boolean throughDoors) {
@@ -49,15 +57,20 @@ final class AirSearch {
         int head = 0;
         int tail = 1;
         boolean foundDoor = false;
+        boolean exteriorDoor = false;
         for (int distance = 0; head < tail; distance++) {
             int end = tail;
             while (head < end) {
                 int index = queue[head++];
-                Cell cell = room.sample(index % width - depth, (index / width) % width - depth, index / plane - depth);
+                Cell cell = sample(room, index);
                 if (cell == Cell.OUTSIDE) return Route.OPEN;
                 if (cell == Cell.CLOSED) continue;
                 if (cell == Cell.OPEN_DOOR && !throughDoors) {
-                    foundDoor = true;
+                    // Finish the room even with a clear exit. A breach overrides door grace.
+                    if (distance < depth) {
+                        foundDoor = true;
+                        exteriorDoor = exteriorDoor || opensOutside(room, index);
+                    }
                     continue;
                 }
                 // Coordinates on the cube's boundary always have distance >= depth.
@@ -70,7 +83,9 @@ final class AirSearch {
                 }
             }
         }
-        return foundDoor ? Route.DOOR : Route.SEALED;
+        // Only indirect exits (e.g. a covered porch) need a second pass through doors.
+        if (exteriorDoor) return Route.DOOR;
+        return foundDoor && search(room, true) == Route.OPEN ? Route.DOOR : Route.SEALED;
     }
 
     /** Only the occupants of a previously sealed room get a short grace period. */

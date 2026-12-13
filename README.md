@@ -26,6 +26,8 @@ and dedicated worlds. Back up your world before installing or upgrading.
   Moving the lantern or removing its base resets it. There is no fuel cost.
 * With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
   in either hand lights the path at level 9. Only a placed, ready lantern holds back the mist.
+  The lantern hangs from its handle in third person. The gauge and clock also have
+  three-dimensional models in either hand, with the clock face still tracking the cycle.
 * With [Jade](https://modrinth.com/mod/jade) on both sides, look at a lantern or gauge
   within reach to read the same information as a manual inspection. The server checks
   your line of sight. Reading the tooltip does not activate the instrument.
@@ -37,13 +39,18 @@ and dedicated worlds. Back up your world before installing or upgrading.
   height restores access. Map files and individual preferences are left untouched.
 
 The renderer integrates animated density along each view ray up to the visible surface.
+In the valleys, smaller billows drift across the first 15 blocks of the view.
+They move with the wind, fade near the upper edge and leave the nearest block clear.
 It runs without an external shader pack. Iris and individual shader packs can affect depth
 and lighting. The indoor height approximation and the eight nearest visible light sources
 are visual aids. The server independently checks protection through walls.
 
-No microphone access, voice recording or Origins installation is required. The alpha
-uses game sounds and temporary client-side silhouettes. Voice memory and custom origins
-are outside this version.
+After you stop walking, you might hear your last three or four footsteps behind you,
+including the change from wood to gravel. The client remembers only recent step times
+and material sounds. Sometimes an invisible passerby crosses a clear stretch of ground
+ahead, stirring a curl of mist at each step. The sounds, figures and curls are private
+to the player who experiences them. They create no entities or blocks and require
+neither microphone access nor Origins.
 
 ## Configuration
 
@@ -61,10 +68,11 @@ with altitude, wind and ward light. All lighting presets sample the same density
 same points. Use `/whitehour reload` to change this distance for everyone in a running world.
 
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
-typical delay. Set `silhouettes` to `false` to disable both still and moving figures.
+typical delay. Set `silhouettes` to `false` to disable still and moving figures and
+the invisible passerby. Muting phantom sounds locally leaves the visual cues visible.
 The same rules apply in single-player through the integrated server.
 
-**Upgrading from alpha.2** — Update the server and all clients together. Fabric checks
+**Upgrading** — Update the server and all clients together. Fabric checks
 versions before joining and may label an older installation as missing. Old
 `intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
 the defaults, put these keys in `server.json`.
@@ -89,10 +97,15 @@ Visual cues also need enough level ground ahead.
 /whitehour inspect 12 70 15
 /whitehour exposure @s 80
 /whitehour event @s crossing
+/whitehour event @s passerby
+/whitehour event @s footsteps
 /whitehour integrations
 /whitehour stop
 /whitehour reload
 ```
+
+To test the echo, walk over two surfaces and request `footsteps` as you stop.
+With fewer than three recent steps, the same command plays a generic sequence.
 
 ## Development
 

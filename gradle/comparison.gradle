@@ -24,6 +24,12 @@ tasks.register('prepareComparison') {
     def ui = configurations.clientCompileClasspath.filter {
         it.name.startsWith('modmenu-') || it.name.startsWith('yet-another-config-lib-')
     }
+    def jade = configurations.clientCompileClasspath.incoming.artifactView {
+        componentFilter { component ->
+            component instanceof ModuleComponentIdentifier &&
+                component.group == 'maven.modrinth' && component.module == 'nvQzSEkH'
+        }
+    }.files
     doLast {
         def path = layout.buildDirectory.dir('benchmark').get().asFile
         def loomCache = new File(gradle.gradleUserHomeDir, 'caches/fabric-loom')
@@ -33,7 +39,7 @@ tasks.register('prepareComparison') {
         def cp = runtime.filter { !it.name.startsWith('minecraft-') } + files(vanilla)
         assert vanilla.isFile() && ui.files.size() == 2
         new File(path, 'runtime.json').text = groovy.json.JsonOutput.toJson([
-            client: cp.asPath, ui: ui.files*.absolutePath, version: minecraft_version,
+            client: cp.asPath, ui: ui.files*.absolutePath, jade: jade.singleFile.absolutePath, version: minecraft_version,
             assets: new File(loomCache, 'assets').absolutePath, index: info.assetIndex.id
         ])
     }

@@ -106,9 +106,15 @@ Fabric world and check shelter, lanterns and saved state.
 Each PR runs a clean client and loopback server twice on one runner, first at the base SHA,
 then at the PR head. A separate capture mod pins wind time, light flicker, camera and the
 apparition's pose. It is absent from both release JARs. The main menu, White Hour settings,
-a view over the fog and a roadside encounter each get a warm-up and 100 consecutive frame
-intervals. Screenshots are taken afterwards. Older versions without settings show the Mod
-Menu list in that scene.
+a view over the fog, a roadside encounter and two Jade tooltips each get a warm-up and
+100 consecutive frame intervals. Screenshots are taken afterwards. Older versions without
+settings show the Mod Menu list in that scene.
+
+Both runs install the same Jade build on client and server. After the encounter the
+camera looks at a Mist Gauge and a ready Ward Lantern in turn. Capture waits for Jade
+to draw the correct block name and all three readings. A baseline without the integration
+shows Jade's standard block tooltip. The report enlarges the tooltip area for readability
+and counts changed pixels across the full frame.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

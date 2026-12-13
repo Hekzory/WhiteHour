@@ -25,11 +25,12 @@ jobs:
       - name: Check out the trusted comparison publisher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The first alpha predates the publisher. Use its reviewed bootstrap
-          # commit for that one base revision and the base itself thereafter.
+          # Alpha.2 accepts only four scenes. Pin the six-scene reporter for
+          # this transition only. Never run PR head scripts with the token.
           ref: >-
-            ${{ github.event.pull_request.base.sha == 'b070a3aa1dcec2457a82a5dcb072af1bd096eb5d'
-                && '047e0925e92193a713c527b90e693cc2df09e10d'
+            ${{ github.event.pull_request.number == 2
+                && github.event.pull_request.base.sha == '50fb2b52956da2055c96150572eceb62f6a270e4'
+                && '94181a9e8616657110d94182b246e045130f8bdb'
                 || github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Download the captures and measurements from this run

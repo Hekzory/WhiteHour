@@ -29,6 +29,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+      - name: Configure the runner's Maven Central mirror
+        run: install -D -m 644 gradle/ci.init.gradle "$HOME/.gradle/init.d/whitehour.gradle"
       - run: ./gradlew --no-daemon build
       - name: Boot and reopen a disposable Fabric world
         env:
@@ -75,6 +77,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+      - name: Configure the runner's Maven Central mirror
+        run: install -D -m 644 gradle/ci.init.gradle "$HOME/.gradle/init.d/whitehour.gradle"
       - name: Install software Vulkan and a virtual display
         run: |
           sudo apt-get update -qq

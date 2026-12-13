@@ -1,0 +1,17 @@
+// Hosted runners share Maven Central's per-IP limits. Use the same Central mirror
+// when resolving plugins and normal dependencies for both sides of the comparison.
+def centralMirror = { repositories ->
+    repositories.maven {
+        name = 'GoogleCloudMavenCentral'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        content {
+            excludeGroupByRegex 'net[.]fabricmc.*'
+            excludeGroupByRegex 'com[.]mojang.*'
+            excludeGroup 'com.terraformersmc'
+            excludeGroup 'dev.isxander'
+        }
+    }
+}
+
+beforeSettings { settings -> centralMirror(settings.pluginManagement.repositories) }
+beforeProject { project -> centralMirror(project.repositories) }

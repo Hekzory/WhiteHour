@@ -1,4 +1,6 @@
 {
+  "config.jade.plugin_whitehour": "Белый час",
+  "config.jade.plugin_whitehour.instruments": "Сторожевые фонари и измерительные столбики",
   "whitehour.phase.clear": "Воздух снова чист.",
   "whitehour.phase.warning": "Поднимается туман. Найдите укрытие или поднимитесь выше.",
   "whitehour.phase.whiteout": "Начался Белый час.",

@@ -13,6 +13,10 @@ loom {
 }
 
 repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeModule 'maven.modrinth', 'nvQzSEkH' }
+    }
     maven {
         url = 'https://maven.terraformersmc.com/releases/'
         content { includeModule 'com.terraformersmc', 'modmenu' }
@@ -27,6 +31,9 @@ dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    // Jade 26.4.1 for Fabric. Pin the Modrinth project and file IDs.
+    compileOnly('maven.modrinth:nvQzSEkH:b5M4b86v') { transitive = false }
+    clientCompileOnly('maven.modrinth:nvQzSEkH:b5M4b86v') { transitive = false }
     clientCompileOnly('com.terraformersmc:modmenu:22.0.0-rc.1') { transitive = false }
     clientCompileOnly('dev.isxander:yet-another-config-lib:3.9.12+26.4-fabric') { transitive = false }
     testImplementation platform("org.junit:junit-bom:5.14.2")

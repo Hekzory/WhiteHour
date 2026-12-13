@@ -14,13 +14,16 @@
   "entrypoints": {
     "main": ["dev.hekzory.whitehour.WhiteHour"],
     "client": ["dev.hekzory.whitehour.client.WhiteHourClient"],
-    "modmenu": ["dev.hekzory.whitehour.client.WhiteHourModMenu"]
+    "modmenu": ["dev.hekzory.whitehour.client.WhiteHourModMenu"],
+    "jade": ["dev.hekzory.whitehour.world.WhiteHourJade"],
+    "whitehour:jade_client": ["dev.hekzory.whitehour.world.WhiteHourJadeClient"]
   },
   "mixins": [
     {"config": "whitehour.illusion.mixins.json", "environment": "client"},
     {"config": "whitehour.render.mixins.json", "environment": "client"}
   ],
   "suggests": {
+    "jade": "*",
     "modmenu": "*",
     "yet_another_config_lib_v3": "*"
   },

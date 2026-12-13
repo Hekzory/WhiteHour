@@ -1,4 +1,6 @@
 {
+  "config.jade.plugin_whitehour": "White Hour",
+  "config.jade.plugin_whitehour.instruments": "Ward lanterns and mist gauges",
   "whitehour.phase.clear": "The air is clear.",
   "whitehour.phase.warning": "The mist is rising. Find shelter or take the high road.",
   "whitehour.phase.whiteout": "The White Hour has begun.",

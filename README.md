@@ -24,6 +24,9 @@ and dedicated worlds. Back up your world before installing or upgrading.
   chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
   state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
   Moving the lantern or removing its base resets it. There is no fuel cost.
+* With [Jade](https://modrinth.com/mod/jade) on both sides, look at a lantern or gauge
+  within reach to read the same information as a manual inspection. The server checks
+  your line of sight. Reading the tooltip does not activate the instrument.
 * On exposed ground, disorientation builds over about four minutes. Take shelter to
   recover. On a first login during a dense wave you have 30 seconds before further buildup.
   A reconnect cannot renew the grace period. No damage, movement changes or teleportation.

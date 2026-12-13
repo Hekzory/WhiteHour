@@ -47,15 +47,19 @@ final class WardLantern extends BlockEntity {
 
     void inspect(ServerPlayer player) {
         refresh(player.level());
+        player.sendOverlayMessage(inspection());
+        if (active()) WardSystem.showField(player, getBlockPos());
+    }
+
+    Component inspection() {
         if (active()) {
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.active", WhiteHour.config().lanternRadius));
-            WardSystem.showField(player, getBlockPos());
-        } else if (charge.deadline() >= 0) {
-            long remaining = (charge.deadline() - WhiteHour.clearTicks() + 19) / 20;
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.preparing", remaining));
-        } else {
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.inactive"));
+            return Component.translatable("whitehour.ward.active", WhiteHour.config().lanternRadius);
         }
+        if (charge.deadline() >= 0) {
+            long remaining = (charge.deadline() - WhiteHour.clearTicks() + 19) / 20;
+            return Component.translatable("whitehour.ward.preparing", remaining);
+        }
+        return Component.translatable("whitehour.ward.inactive");
     }
 
     @Override

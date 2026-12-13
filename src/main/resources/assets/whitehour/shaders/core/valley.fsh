@@ -145,6 +145,18 @@ void main() {
             }
             indoors = false;
         }
+        float ward = 1.0;
+        float warmth = 0.0;
+        if (Trace.z > 0.0) {
+            float lightDistance = lanternDistanceSquared(relative);
+            ward = smoothstep(0.67, 1.45, lightDistance);
+            // Protected air contributes no scattering, including near curls.
+            if (ward == 0.0) {
+                previous = next;
+                continue;
+            }
+            warmth = 1.0 - smoothstep(0.9, 2.5, lightDistance);
+        }
         vec3 world = Eye.xyz + relative;
         vec2 layers = drift(world);
         float n = mix(0.5, smoothstep(0.18, 0.82, layers.y), detail);
@@ -153,13 +165,7 @@ void main() {
         // Keep the safe altitude crisp while letting gaps open between summits.
         float level = smoothstep(0.0, 0.78, below + (n - 0.54) * 0.76);
         level *= smoothstep(0.0, 0.09, below);
-        float density = level * (0.32 + 1.36 * n);
-        float warmth = 0.0;
-        if (Trace.z > 0.0) {
-            float lightDistance = lanternDistanceSquared(relative);
-            density *= smoothstep(0.67, 1.45, lightDistance);
-            warmth = 1.0 - smoothstep(0.9, 2.5, lightDistance);
-        }
+        float density = level * (0.32 + 1.36 * n) * ward;
         float nearAir = smoothstep(max(entry, 3.0), max(entry, 3.0) + 4.0, distanceAlongRay);
         float localCurl = nearDensity * (1.0 - smoothstep(8.0, 15.0, distanceAlongRay));
         float highlight = 0.0;

@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": ["minecraft:clock", "minecraft:glass_pane", "minecraft:white_dye"],
+  "result": { "id": "whitehour:mist_clock" }
+}

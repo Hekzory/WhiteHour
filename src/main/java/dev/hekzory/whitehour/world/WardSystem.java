@@ -58,6 +58,7 @@ public final class WardSystem {
         LANTERN_TYPE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id,
                 new BlockEntityType<>(WardLantern::new, Set.of(lamp)));
         registerBlockItem(id, lamp);
+        Instruments.init();
         ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register(WardSystem::loaded);
         ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD.register(WardSystem::unloaded);
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
@@ -120,10 +121,15 @@ public final class WardSystem {
     }
 
     public static void clear() {
+        Instruments.clear();
         LANTERNS.clear();
         DEADLINES.clear();
         SCHEDULE.clear();
         Shelter.clear();
+    }
+
+    public static void warn(MinecraftServer server) {
+        Instruments.warn(server);
     }
 
     public static boolean sheltered(ServerPlayer player) {

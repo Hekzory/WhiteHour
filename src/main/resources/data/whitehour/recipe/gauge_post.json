@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "I": "minecraft:iron_nugget",
+    "P": "#minecraft:planks",
+    "W": "minecraft:white_dye"
+  },
+  "pattern": [" I ", "WPW", " P "],
+  "result": { "id": "whitehour:gauge_post", "count": 2 }
+}

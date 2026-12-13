@@ -7,14 +7,15 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.permissions.Permissions;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.CommandPermissionLevels;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
 final class HourCommands {
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        var root = literal("whitehour").requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+        var root = literal("whitehour").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS));
         root.then(literal("status").executes(ctx -> status(ctx.getSource())));
         root.then(literal("start").executes(ctx -> enter(ctx.getSource(), Phase.WARNING)));
         root.then(literal("stop").executes(ctx -> enter(ctx.getSource(), Phase.CLEAR)));
@@ -28,7 +29,7 @@ final class HourCommands {
             WhiteHour.weather.setDirty();
             return status(ctx.getSource());
         })));
-        root.then(literal("reload").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+        root.then(literal("reload").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                 .executes(ctx -> {
                     try {
                         WhiteHour.reload();

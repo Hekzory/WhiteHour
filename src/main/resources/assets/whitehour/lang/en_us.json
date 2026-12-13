@@ -13,5 +13,11 @@
   "whitehour.ward.high": "Safe above the mist",
   "whitehour.ward.protected": "Inside ward light",
   "whitehour.ward.unprotected": "Outside ward light",
-  "whitehour.ward.outside": "No White Hour in this dimension"
+  "whitehour.ward.outside": "No White Hour in this dimension",
+  "block.whitehour.gauge_post": "Mist Gauge",
+  "item.whitehour.mist_clock": "White Hour Clock",
+  "whitehour.clock.clear": "White Hour in %s min %s s",
+  "whitehour.clock.warning": "Mist is rising · White Hour in %s min %s s",
+  "whitehour.clock.whiteout": "White Hour · %s min %s s until the mist recedes",
+  "whitehour.clock.retreat": "Clearing in %s min %s s"
 }

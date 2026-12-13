@@ -39,6 +39,23 @@ vec2 drift(vec3 point) {
     return vec2(bank, mix(bank, mist(folds), 0.36));
 }
 
+// Smaller, faster curls inside the bank. Advect them in world space so they
+// pass between the trees instead of following the camera. All frequencies
+// tile over the same 2048-block wrap as drift().
+vec2 billows(vec3 point, vec3 wind, float bank) {
+    vec3 stream = point * vec3(0.3125, 0.5625, 0.3125) + 4.0 * wind;
+    vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
+    float spiral = mist(seam + vec3(20, 10, 4) + wind);
+    vec3 curl = stream + vec3(0.68, 1.25, -0.83) * (spiral - 0.5);
+    curl.y += 1.8 * (bank - 0.5);
+    float lobe = mist(curl);
+    vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + wind;
+    float lace = mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5));
+    float field = 0.70 * lobe + 0.2 * lace + 0.10 * spiral;
+    return vec2(smoothstep(0.32, 0.76, field),
+                smoothstep(0.45, 0.74, field + 0.15 * (lace - 0.5)));
+}
+
 float lanternDistanceSquared(vec3 point) {
     float nearest = 1e6;
     for (int k = 0; k < int(Trace.z); ++k) {
@@ -59,7 +76,8 @@ void main() {
     // Even a player on a clear plateau can look *down* through the entire bank.
     float ceiling = Profile.x;
     float span = max(1.0, ceiling - Profile.y);
-    float entry = 3.0;
+    float nearDensity = smoothstep(0.15, 0.88, (ceiling - Eye.y) / span);
+    float entry = mix(3.0, 1.15, nearDensity);
     float exitDistance = distanceToScene;
     if (Eye.y >= ceiling) {
         if (ray.y >= 0.0) discard;
@@ -71,7 +89,6 @@ void main() {
 
     // Below the cloud deck the first metres matter most. Saturate long rays
     // gradually so mountains near the upper boundary still emerge naturally.
-    float nearDensity = smoothstep(0.15, 0.88, (ceiling - Eye.y) / span);
     float reach = min(exitDistance - entry, mix(144.0, max(78.0, RoofEye.w * 1.5), nearDensity));
     // All clients integrate the same density at the same sample positions.
     int steps = min(14, int(ceil(reach * 0.60)) + 3);
@@ -87,9 +104,12 @@ void main() {
     sky += vec3(0.15, 0.11, 0.065) * glow * day;
     vec3 sunlight = vec3(0.51, 0.21, 0.065) * twilight * (0.27 + 0.73 * glow);
     vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
-    // At unit density 2% of the scene remains at the requested range. Account
-    // for three clear blocks and the four-block smooth ramp (two more blocks).
-    float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - 5.0));
+    // At unit density 2% of the scene remains at the server's reference
+    // distance. Discount the clear region and half the fade-in on each ray.
+    float clearRange = mix(5.0, 2.075, nearDensity);
+    float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - clearRange));
+    vec3 coreLight = sky * vec3(0.27, 0.42, 0.55) + vec3(0.04, 0.04, 0.03);
+    vec3 curlLight = vec3(0.44, 0.40, 0.32) + 0.38 * sky + 0.91 * sunlight;
 
     // Very shallow rays can enter the layer hundreds of blocks away. Fade
     // subpixel detail before distant crests turn into a flickering horizon.
@@ -98,10 +118,20 @@ void main() {
     vec3 scattering = vec3(0.0);
     float previous = entry;
     bool indoors = Trace.y > 0.5;
-    for (int i = 0; i < steps; ++i) {
-        float u = float(i + 1) * invSteps;
-        float next = entry + reach * u * (0.32 + 0.68 * u);
-        float distanceAlongRay = mix(previous, next, 0.4 + jitter * 0.2);
+    // Below the crest, use eight fixed intervals for the first 12.6 blocks.
+    // A wall behind a nearby curl must not change its sample positions.
+    int count = nearDensity > 0.0 ? 16 : steps;
+    float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
+    for (int i = 0; i < count && previous < entry + reach; ++i) {
+        float s = float(i + 1);
+        float u = min(1.0, s * invSteps);
+        float regular = reach * u * (0.32 + 0.68 * u);
+        float inner = s + 1.0;
+        float outer = s - 8.0;
+        float closeStep = s < 8.0 ? inner * (0.52 + 0.074 * inner)
+                : 12.6 + outer * (2.1 + 1.85 * outer);
+        float next = entry + mix(regular, min(reach, closeStep), nearDensity);
+        float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));
         vec3 relative = ray * distanceAlongRay;
         if (indoors) {
             // Until the ray reaches outdoor air it can run the entire length
@@ -130,7 +160,15 @@ void main() {
             density *= smoothstep(0.67, 1.45, lightDistance);
             warmth = 1.0 - smoothstep(0.9, 2.5, lightDistance);
         }
-        float nearAir = smoothstep(entry, entry + 4.0, distanceAlongRay);
+        float nearAir = smoothstep(max(entry, 3.0), max(entry, 3.0) + 4.0, distanceAlongRay);
+        float localCurl = nearDensity * (1.0 - smoothstep(8.0, 15.0, distanceAlongRay));
+        float highlight = 0.0;
+        if (localCurl > 0.0) {
+            vec2 plume = billows(world, wind, layers.y);
+            float veil = smoothstep(1.15, 3.0, distanceAlongRay);
+            nearAir = mix(nearAir, veil * (0.12 + 2.0 * plume.x), localCurl);
+            highlight = plume.y;
+        }
         float opacity = 1.0 - exp(-extinction * density * nearAir * (next - previous));
 
         // Quality affects scattered light only, never transmission.
@@ -148,6 +186,7 @@ void main() {
         }
         shade -= shadow * (1.0 - rim);
         shade += sunlight * (0.17 + 1.12 * rim);
+        shade = mix(shade, coreLight + curlLight * highlight, localCurl);
         shade += vec3(0.26, 0.13, 0.025) * warmth;
         scattering += transmission * opacity * shade;
         transmission *= 1.0 - opacity;

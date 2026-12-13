@@ -23,7 +23,7 @@ jobs:
     concurrency: comparison-comment-${{ github.event.pull_request.number }}
     steps:
       - name: Check out the trusted comparison publisher
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The first alpha predates the publisher. Use its reviewed bootstrap
           # commit for that one base revision and the base itself thereafter.

@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      # Dependabot's "daily" skips weekends.
+      interval: cron
+      cronjob: "15 5 * * *"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: cron
+      cronjob: "30 5 * * *"
+    # Upgrade game, loader, API and optional mods together with the target Minecraft version.
+    allow:
+      - dependency-name: gradle-wrapper
+      - dependency-name: net.fabricmc.fabric-loom
+      - dependency-name: org.junit:junit-bom

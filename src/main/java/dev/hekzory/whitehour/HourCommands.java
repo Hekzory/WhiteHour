@@ -1,7 +1,7 @@
 package dev.hekzory.whitehour;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import dev.hekzory.whitehour.world.WardSystem;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -24,8 +24,8 @@ final class HourCommands {
             phase.then(literal(next.id()).executes(ctx -> enter(ctx.getSource(), next)));
         }
         root.then(phase);
-        root.then(literal("time").then(argument("seconds", IntegerArgumentType.integer(1, 86400)).executes(ctx -> {
-            WhiteHour.weather.remaining = IntegerArgumentType.getInteger(ctx, "seconds") * 20;
+        root.then(literal("time").then(argument("seconds", IntegerArgument.integer(1, 86400)).executes(ctx -> {
+            WhiteHour.weather.remaining = IntegerArgument.getInteger(ctx, "seconds") * 20;
             WhiteHour.weather.setDirty();
             return status(ctx.getSource());
         })));

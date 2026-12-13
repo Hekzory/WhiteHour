@@ -17,3 +17,7 @@ jobs:
           java-version: '25'
           cache: gradle
       - run: ./gradlew --no-daemon build
+      - name: Boot and reopen a disposable Fabric world
+        env:
+          MINECRAFT_EULA: 'true'
+        run: python3 scripts/smoke.py

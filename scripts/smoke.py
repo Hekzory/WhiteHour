@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Boot the built JAR twice with Fabric API in a disposable, loopback-only world."""
+
+import os
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PROPERTIES = """\
+server-ip=127.0.0.1
+server-port=0
+online-mode=false
+white-list=true
+level-type=minecraft:flat
+generator-settings={"layers":[{"block":"minecraft:bedrock","height":1}],"biome":"minecraft:plains"}
+generate-structures=false
+pause-when-empty-seconds=-1
+view-distance=4
+simulation-distance=3
+"""
+
+
+@contextmanager
+def server(directory, classpath):
+    java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java"
+    args = [java, "-Xmx1G", "--enable-native-access=ALL-UNNAMED", "-cp", classpath,
+            "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"]
+    process = subprocess.Popen(args, cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    lines = queue.Queue()
+
+    def drain():
+        for line in process.stdout:
+            if "WHITEHOUR_CHECK_END" not in line:
+                print(line, end="", flush=True)
+            lines.put(line)
+        lines.put(None)
+
+    def wait(marker, timeout):
+        deadline = time.monotonic() + timeout
+        output = []
+        while True:
+            try:
+                line = lines.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise TimeoutError(f"Server did not reach {marker!r}") from None
+            if line is None:
+                if marker is None:
+                    return
+                raise RuntimeError(f"Server exited before {marker!r}")
+            if "/ERROR]" in line or "/FATAL]" in line:
+                raise RuntimeError(line.strip())
+            if marker is not None and marker in line:
+                return "".join(output)
+            output.append(line)
+
+    def check(command, expected, *, retry=False):
+        # The marker separates command results, including commands that produce no output.
+        deadline = time.monotonic() + 30
+        print(f"> {command}", flush=True)
+        while True:
+            process.stdin.write(f"{command}\nsay WHITEHOUR_CHECK_END\n")
+            process.stdin.flush()
+            result = wait("WHITEHOUR_CHECK_END", 30)
+            if expected in result:
+                return
+            if not retry or time.monotonic() >= deadline:
+                raise AssertionError(f"{command!r} expected {expected!r}, received {result!r}")
+            time.sleep(0.1)
+
+    threading.Thread(target=drain, daemon=True).start()
+    try:
+        wait("Done (", 180)
+        yield check
+        process.stdin.write("stop\n")
+        process.stdin.flush()
+        wait(None, 90)
+        if process.wait(timeout=10):
+            raise RuntimeError(f"Server exited with {process.returncode}")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def exercise(directory, classpath):
+    with server(directory, classpath) as check:
+        check("whitehour status", "White Hour · clear")
+        check("forceload add 8 8", "Marked chunk")
+        check("execute if loaded 8 70 8", "Test passed", retry=True)
+        check("setblock 4 69 4 stone_bricks", "Changed the block")
+        check("setblock 4 70 4 whitehour:ward_lantern", "Changed the block")
+        check("execute if block 4 70 4 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+        check("whitehour inspect 6 70 4", "ward=true")
+        check("setblock 5 70 4 stone", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("setblock 5 70 4 glass", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=true")
+
+        check("fill 8 68 8 12 72 12 glass hollow", "Successfully filled")
+        check("whitehour inspect 10 70 10", "shelter=true")
+        check("setblock 8 70 10 air", "Changed the block")
+        check("whitehour inspect 10 70 10", "shelter=false")
+        check("whitehour phase whiteout", "White Hour · whiteout")
+        check("whitehour time 157", "whiteout · 157s")
+
+    # Changing the default mist line must not move existing settlements into fog.
+    (directory / "config/whitehour/server.json").write_text(
+        '{"preparationSeconds": 0, "ceiling": 110}\n', encoding="utf-8"
+    )
+    with server(directory, classpath) as check:
+        check("whitehour status", "whiteout · 157s · Y 96")
+        check("execute if loaded 4 70 4", "Test passed", retry=True)
+        check("whitehour inspect 6 70 4", "ward=true", retry=True)
+        check("setblock 4 69 4 stone", "Changed the block")
+        check("execute if block 4 70 4 whitehour:ward_lantern[stage=0]", "Test passed")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("setblock 4 69 4 stone_bricks", "Changed the block")
+        check("execute if block 4 70 4 whitehour:ward_lantern[stage=1]", "Test passed")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("whitehour status", "whiteout · 157s")
+
+
+def main():
+    if os.environ.get("MINECRAFT_EULA") != "true":
+        raise SystemExit("Set MINECRAFT_EULA=true only if you accept https://aka.ms/MinecraftEULA")
+    subprocess.run(["./gradlew", "--no-daemon", "smokeRuntime"], cwd=ROOT, timeout=360, check=True)
+    mod, api, classpath = (ROOT / "build/smoke-runtime.txt").read_text(encoding="utf-8").splitlines()
+    with tempfile.TemporaryDirectory(prefix="whitehour-") as temp:
+        path = Path(temp)
+        (path / "mods").mkdir()
+        for jar in (mod, api):
+            shutil.copyfile(jar, path / "mods" / Path(jar).name)
+        (path / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+        (path / "server.properties").write_text(PROPERTIES, encoding="utf-8")
+        config = path / "config/whitehour"
+        config.mkdir(parents=True)
+        # No players join, so the clear-weather counter never advances.
+        (config / "server.json").write_text('{"preparationSeconds": 0}\n', encoding="utf-8")
+        exercise(path, classpath)
+    print("White Hour dedicated server checks passed")
+
+
+if __name__ == "__main__":
+    main()

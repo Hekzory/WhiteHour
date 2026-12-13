@@ -47,3 +47,23 @@ test {
 jar {
     from('LICENSE') { rename { 'LICENSE_whitehour' } }
 }
+
+// Smoke tests put the published mod and the aggregate Fabric API JAR in mods/.
+// Keep the API's development modules off the standalone loader's classpath.
+tasks.register('smokeRuntime') {
+    dependsOn tasks.jar
+    def mod = tasks.jar.archiveFile
+    def apiName = "fabric-api-${fabric_api_version}.jar"
+    def runtime = configurations.runtimeClasspath
+    def launcher = runtime.incoming.artifactView {
+        componentFilter { component ->
+            !(component instanceof ModuleComponentIdentifier &&
+                    component.group in ['net.fabricmc.fabric-api', 'io.github.llamalad7'])
+        }
+    }.files
+    def manifest = layout.buildDirectory.file('smoke-runtime.txt')
+    doLast {
+        def api = runtime.filter { it.name == apiName }.singleFile
+        manifest.get().asFile.setText([mod.get().asFile, api, launcher.asPath].join('\n'), 'UTF-8')
+    }
+}

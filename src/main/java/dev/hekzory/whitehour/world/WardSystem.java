@@ -18,6 +18,7 @@ import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -211,20 +212,24 @@ public final class WardSystem {
     }
 
     public static void inspect(ServerPlayer player) {
-        player.sendOverlayMessage(inspection(player.level(), player.getY(), Shelter.check(player, true), warded(player)));
+        showReading(player, inspection(player.level(), player.getY(), Shelter.check(player, true), warded(player)));
     }
 
     static void inspectPost(ServerPlayer player, BlockPos pos) {
-        player.sendOverlayMessage(postInspection(player.level(), pos));
+        showReading(player, postInspection(player.level(), pos));
     }
 
-    static Component postInspection(ServerLevel level, BlockPos pos) {
+    static void showReading(ServerPlayer player, List<Component> lines) {
+        player.sendOverlayMessage(ComponentUtils.formatList(lines, Component.literal(" · ")));
+    }
+
+    static List<Component> postInspection(ServerLevel level, BlockPos pos) {
         return inspection(level, pos.getY(), sheltered(level, pos), warded(level, Vec3.atCenterOf(pos)));
     }
 
-    private static Component inspection(ServerLevel level, double y, boolean sealed, boolean ward) {
-        if (!WhiteHour.enabled(level)) return Component.translatable("whitehour.ward.outside");
-        return Component.translatable("whitehour.ward.inspect", WhiteHour.ceiling(),
+    private static List<Component> inspection(ServerLevel level, double y, boolean sealed, boolean ward) {
+        if (!WhiteHour.enabled(level)) return List.of(Component.translatable("whitehour.ward.outside"));
+        return List.of(Component.translatable("whitehour.ward.inspect", WhiteHour.ceiling()),
                 Component.translatable(y >= WhiteHour.ceiling() ? "whitehour.ward.high"
                         : sealed ? "whitehour.ward.sealed" : "whitehour.ward.exposed"),
                 Component.translatable(ward ? "whitehour.ward.protected" : "whitehour.ward.unprotected"));

@@ -1,0 +1,6 @@
+{
+  "parent": "whitehour:block/ward_lantern",
+  "textures": {
+    "body": "whitehour:block/ward_lantern_ready"
+  }
+}

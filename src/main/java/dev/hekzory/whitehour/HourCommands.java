@@ -2,7 +2,10 @@ package dev.hekzory.whitehour;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import dev.hekzory.whitehour.world.WardSystem;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.permissions.Permissions;
 
@@ -35,6 +38,19 @@ final class HourCommands {
                         return 0;
                     }
                 }));
+        var inspect = literal("inspect").executes(ctx -> {
+            WardSystem.inspect(ctx.getSource().getPlayerOrException());
+            return 1;
+        });
+        inspect.then(argument("pos", BlockPosArgument.blockPos()).executes(ctx -> {
+            var pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos");
+            var level = ctx.getSource().getLevel();
+            boolean shelter = WardSystem.sheltered(level, pos);
+            boolean ward = WardSystem.warded(level, Vec3.atCenterOf(pos));
+            ctx.getSource().sendSuccess(() -> Component.literal("shelter=" + shelter + " ward=" + ward), false);
+            return 1;
+        }));
+        root.then(inspect);
         dispatcher.register(root);
     }
 

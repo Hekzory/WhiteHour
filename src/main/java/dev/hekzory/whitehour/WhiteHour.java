@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.world.WardSystem;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -15,12 +16,16 @@ public final class WhiteHour implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        WardSystem.init();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> reload());
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             weather = server.getDataStorage().computeIfAbsent(Weather.TYPE);
             weather.setDirty();
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> weather = null);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            WardSystem.clear();
+            weather = null;
+        });
         ServerTickEvents.END_SERVER_TICK.register(WhiteHour::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> HourCommands.register(dispatcher));
     }
@@ -34,6 +39,7 @@ public final class WhiteHour implements ModInitializer {
     private static void tick(MinecraftServer server) {
         if (weather == null) return;
         if (weather.tick(config, !server.getPlayerList().getPlayers().isEmpty())) announce(server);
+        WardSystem.tick(server);
     }
 
     static void announce(MinecraftServer server) {

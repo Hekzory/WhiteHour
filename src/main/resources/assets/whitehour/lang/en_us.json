@@ -2,5 +2,16 @@
   "whitehour.phase.clear": "The air is clear.",
   "whitehour.phase.warning": "The mist is rising. Find shelter or take the high road.",
   "whitehour.phase.whiteout": "The White Hour has begun.",
-  "whitehour.phase.retreat": "The mist is lifting."
+  "whitehour.phase.retreat": "The mist is lifting.",
+  "block.whitehour.ward_lantern": "Ward Lantern",
+  "whitehour.ward.active": "Ready · Protects up to %s blocks in clear sight",
+  "whitehour.ward.preparing": "Preparing · %s s of clear weather left",
+  "whitehour.ward.inactive": "Inactive · Set on stone bricks or deepslate bricks",
+  "whitehour.ward.inspect": "Mist line at Y %s · %s · %s",
+  "whitehour.ward.sealed": "Enclosed",
+  "whitehour.ward.exposed": "Open to outside air",
+  "whitehour.ward.high": "Safe above the mist",
+  "whitehour.ward.protected": "Inside ward light",
+  "whitehour.ward.unprotected": "Outside ward light",
+  "whitehour.ward.outside": "No White Hour in this dimension"
 }

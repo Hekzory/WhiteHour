@@ -2,5 +2,16 @@
   "whitehour.phase.clear": "Воздух снова чист.",
   "whitehour.phase.warning": "Поднимается туман. Найдите укрытие или поднимитесь выше.",
   "whitehour.phase.whiteout": "Начался Белый час.",
-  "whitehour.phase.retreat": "Туман отступает."
+  "whitehour.phase.retreat": "Туман отступает.",
+  "block.whitehour.ward_lantern": "Сторожевой фонарь",
+  "whitehour.ward.active": "Готов · До %s блоков в пределах прямой видимости",
+  "whitehour.ward.preparing": "Подготовка · Осталось %s с ясной погоды",
+  "whitehour.ward.inactive": "Неактивен · Установите на каменные или сланцевые кирпичи",
+  "whitehour.ward.inspect": "Межа на Y %s · %s · %s",
+  "whitehour.ward.sealed": "Укрытие закрыто",
+  "whitehour.ward.exposed": "Есть приток воздуха",
+  "whitehour.ward.high": "Выше межи",
+  "whitehour.ward.protected": "Под защитой фонаря",
+  "whitehour.ward.unprotected": "Вне света фонаря",
+  "whitehour.ward.outside": "В этом измерении нет Белого часа"
 }

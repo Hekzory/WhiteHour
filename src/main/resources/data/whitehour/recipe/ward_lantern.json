@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "G": "minecraft:glass_pane",
+    "L": "minecraft:lantern",
+    "S": "minecraft:string"
+  },
+  "pattern": ["ISI", "GLG", "III"],
+  "result": { "id": "whitehour:ward_lantern" }
+}

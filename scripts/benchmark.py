@@ -19,6 +19,7 @@ BUILD = ROOT / "build"
 OPTIONS = """version:5136
 enableVsync:false
 graphicsPreset:"custom"
+vignette:false
 maxFps:260
 preferredGraphicsBackend:"vulkan"
 onboardAccessibility:false

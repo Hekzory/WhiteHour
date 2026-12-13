@@ -27,9 +27,6 @@ public final class Illusions {
     private static Apparition figure;
     private static Vec3 previous;
     private static int time;
-    private static int nextEvent;
-    private static int walking;
-    private static int quietUntil;
 
     private Illusions() {}
 
@@ -37,7 +34,7 @@ public final class Illusions {
         ClientTickEvents.END_CLIENT_TICK.register(Illusions::tick);
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             Apparition visible = figure;
-            if (visible != null && ClientFog.silhouettes() && ClientFog.exposure() > 0) {
+            if (visible != null && ClientFog.exposure() > 0) {
                 visible.submit(context, time);
             }
         });
@@ -52,7 +49,7 @@ public final class Illusions {
         }
         figure = null;
         previous = null;
-        time = walking = nextEvent = quietUntil = 0;
+        time = 0;
     }
 
     private static boolean exposed(LocalPlayer player) {
@@ -67,67 +64,24 @@ public final class Illusions {
         }
         if (client.isPaused()) return;
         if (previous != null && player.position().distanceToSqr(previous) > 16 * 16) clear();
-        if (previous == null) {
-            previous = player.position();
-            nextEvent = 100;
-        }
-
-        time++;
-        boolean moving = player.onGround() && !player.isPassenger()
-                && player.position().subtract(previous).horizontalDistanceSqr() > 0.0025;
-        boolean stopped = !moving && walking >= 12 && player.onGround();
-        walking = moving ? walking + 1 : 0;
         previous = player.position();
-
-        if (figure != null && (time - figure.began() >= figure.lifetime() || !ClientFog.silhouettes())) {
-            figure = null;
-        }
+        time++;
+        if (figure != null && time - figure.began() >= figure.lifetime()) figure = null;
         playDue(client);
-        if (time < quietUntil || time < nextEvent) return;
-        float confusion = ClientFog.disorientation();
-        if (confusion < 0.20f) return;
-
-        // After a long stretch of walking, leave time for the player to stop before using a generic cue.
-        if (stopped && ClientFog.sounds()) {
-            trigger("footsteps");
-        } else if (time - nextEvent >= 120) {
-            trigger(choose(confusion));
-        }
     }
 
-    private static String choose(float confusion) {
-        if (confusion >= 0.60f && ClientFog.silhouettes() && (!ClientFog.sounds() || RANDOM.nextInt(3) == 0)) {
-            return RANDOM.nextBoolean() ? "silhouette" : "crossing";
-        }
-        if (confusion >= 0.80f && RANDOM.nextInt(3) == 0) return "presence";
-        if (confusion < 0.40f) return "rustle";
-        return switch (RANDOM.nextInt(6)) {
-            case 0 -> "parallel";
-            case 1 -> "bell";
-            case 2 -> "rustle";
-            case 3 -> "silence";
-            default -> "creak";
-        };
-    }
-
-    /** Manual test cues obey the same safety and accessibility rules as natural events. */
+    /** Check local geometry at playback time in case the listener has moved since dispatch. */
     public static void trigger(String id) {
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
         if (!exposed(player) || client.level == null) return;
         previous = player.position();
-        int interval = ClientFog.intervalSeconds() * 20;
-        nextEvent = time + RANDOM.nextIntBetweenInclusive(interval * 2 / 3, interval * 4 / 3);
         if (id.equals("silence")) {
             clear();
-            previous = player.position();
-            quietUntil = interval * 2;
             return;
         }
         if (id.equals("silhouette") || id.equals("crossing")) {
-            if (ClientFog.silhouettes()) {
-                figure = Apparition.find(client.level, player, RANDOM, id.equals("crossing"), time);
-            }
+            figure = Apparition.find(client.level, player, RANDOM, id.equals("crossing"), time);
             return;
         }
         if (!ClientFog.sounds() || ClientFog.volume() <= 0) return;

@@ -52,14 +52,22 @@ settings. Missing keys take their defaults.
 
 | File | Options |
 | --- | --- |
-| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
-| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), `sounds`, `silhouettes`, `volume` (0–1) and `intervalSeconds` (5–600) |
+| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), phantom `sounds` and `volume` (0–1) |
 
 `visibilityBlocks` (12–96, default 50) is the distance at which a uniform, fully dense
 bank of mist hides about 98% of the scene before disorientation. The actual view varies
 with altitude, wind and ward light. All lighting presets sample the same density at the
 same points. Use `/whitehour reload` to change this distance for everyone in a running world.
-Fabric checks that both sides have the same White Hour version before joining.
+
+The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
+typical delay. Set `silhouettes` to `false` to disable both still and moving figures.
+The same rules apply in single-player through the integrated server.
+
+**Upgrading from alpha.2** — Update the server and all clients together. Fabric checks
+versions before joining and may label an older installation as missing. Old
+`intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
+the defaults, put these keys in `server.json`.
 
 The two height settings initialize new saves. Existing worlds retain their boundary across reloads
 and updates. Optional Mod Menu and YetAnotherConfigLib (YACL) expose the client settings in Mods → White Hour.

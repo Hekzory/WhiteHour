@@ -14,6 +14,8 @@ public final class ServerConfig {
     public int visibilityBlocks = 50;
     public List<String> dimensions = List.of("minecraft:overworld");
     public int disorientationSeconds = 240;
+    public int intervalSeconds = 45;
+    public boolean silhouettes = true;
     public int shelterRecoverySeconds = 45;
     public int lanternRecoverySeconds = 30;
     public int highlandRecoverySeconds = 15;
@@ -32,6 +34,7 @@ public final class ServerConfig {
         range("ceiling", ceiling, -2030, 2031);
         range("denseBelow", denseBelow, -2031, ceiling - 1);
         range("visibilityBlocks", visibilityBlocks, 12, 96);
+        range("intervalSeconds", intervalSeconds, 5, 600);
         range("loginGraceSeconds", loginGraceSeconds, 0, 600);
         range("lanternRadius", lanternRadius, 1, 32);
         range("preparationSeconds", preparationSeconds, 0, 86400);

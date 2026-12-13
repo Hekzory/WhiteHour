@@ -41,6 +41,7 @@ public final class WhiteHour implements ModInitializer {
     static void reload() {
         ServerConfig next = ConfigFile.read("server.json", new ServerConfig());
         next.validate();
+        if (next.intervalSeconds != config.intervalSeconds) Exposure.resetSchedules();
         config = next;
     }
 

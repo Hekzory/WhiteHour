@@ -8,7 +8,6 @@ import dev.isxander.yacl3.api.YetAnotherConfigLib;
 import dev.isxander.yacl3.api.controller.BooleanControllerBuilder;
 import dev.isxander.yacl3.api.controller.CyclingListControllerBuilder;
 import dev.isxander.yacl3.api.controller.FloatSliderControllerBuilder;
-import dev.isxander.yacl3.api.controller.IntegerSliderControllerBuilder;
 import java.io.IOException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -39,21 +38,12 @@ final class ClientSettingsScreen {
                 .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
                 .addListener((option, event) -> volume.setAvailable(option.pendingValue()))
                 .build();
-        var silhouettes = option("silhouettes", defaults.silhouettes,
-                () -> draft.silhouettes, value -> draft.silhouettes = value)
-                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
-                .build();
-        var interval = option("interval", defaults.intervalSeconds,
-                () -> draft.intervalSeconds, value -> draft.intervalSeconds = value)
-                .controller(option -> IntegerSliderControllerBuilder.create(option).range(5, 600).step(1)
-                        .formatValue(value -> Component.translatable(PREFIX + "seconds", value)))
-                .build();
 
         return YetAnotherConfigLib.createBuilder()
                 .title(Component.translatable(PREFIX + "title"))
                 .category(ConfigCategory.createBuilder()
                         .name(Component.translatable(PREFIX + "category"))
-                        .option(quality).option(silhouettes).option(sounds).option(volume).option(interval)
+                        .option(quality).option(sounds).option(volume)
                         .build())
                 .save(() -> {
                     try {

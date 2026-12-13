@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.random.RandomGenerator;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,9 +14,21 @@ import static dev.hekzory.whitehour.WhiteHour.*;
 
 final class Exposure {
     private static final Map<UUID, FogSnapshot> SENT = new HashMap<>();
+    private static final Map<UUID, IllusionSchedule> SCHEDULES = new HashMap<>();
+    private static final RandomGenerator RANDOM = RandomGenerator.getDefault();
 
-    static void clear() { SENT.clear(); }
-    static void forget(ServerPlayer player) { SENT.remove(player.getUUID()); }
+    static void clear() {
+        SENT.clear();
+        resetSchedules();
+    }
+
+    static void resetSchedules() { SCHEDULES.clear(); }
+
+    static void forget(ServerPlayer player) {
+        SENT.remove(player.getUUID());
+        SCHEDULES.remove(player.getUUID());
+    }
+
     static FogSnapshot current(ServerPlayer player) { return SENT.get(player.getUUID()); }
 
     static void join(ServerPlayer player) {
@@ -58,5 +71,23 @@ final class Exposure {
             ServerPlayNetworking.send(player, value);
             SENT.put(id, value);
         }
+        if (changedLevel || danger == 0 || !player.isAlive()) SCHEDULES.remove(id);
+        if (elapsed > 0 && danger > 0 && player.isAlive()) {
+            var schedule = SCHEDULES.computeIfAbsent(id, key -> new IllusionSchedule());
+            String cue = schedule.tick(config, RANDOM, activeTicks(), elapsed, player.position(),
+                    player.onGround() && !player.isPassenger(), value.disorientation());
+            if (cue != null && ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) {
+                ServerPlayNetworking.send(player, new IllusionCue(cue));
+            }
+        }
+    }
+
+    static boolean request(ServerPlayer player, String cue) {
+        if (!config.silhouettes && (cue.equals("silhouette") || cue.equals("crossing"))) return false;
+        if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return false;
+        var schedule = SCHEDULES.get(player.getUUID());
+        if (schedule != null) schedule.defer(config, RANDOM, activeTicks(), cue);
+        ServerPlayNetworking.send(player, new IllusionCue(cue));
+        return true;
     }
 }

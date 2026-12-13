@@ -30,14 +30,9 @@
   "whitehour.settings.quality.1": "Balanced",
   "whitehour.settings.quality.2": "High",
   "whitehour.settings.quality.description": "Higher settings add sunlit edges and fine threads of light. All levels use the same fog density and visibility set by the server.",
-  "whitehour.settings.silhouettes": "Silhouettes",
-  "whitehour.settings.silhouettes.description": "Show fleeting figures when you spend a long time in the mist. Other players cannot see them.",
   "whitehour.settings.sounds": "Phantom sounds",
   "whitehour.settings.sounds.description": "Play footsteps, creaking doors and distant bells in the mist. Village warning bells still ring when this is off.",
   "whitehour.settings.volume": "Sound volume",
   "whitehour.settings.volume.description": "Adjust the volume of phantom sounds. Minecraft's ambient sound volume also applies.",
-  "whitehour.settings.interval": "Event interval",
-  "whitehour.settings.interval.description": "Typical time between illusions. The delay varies with each event. Higher values give you longer quiet spells.",
-  "whitehour.settings.seconds": "%s s",
   "whitehour.settings.error": "Could not save your settings."
 }

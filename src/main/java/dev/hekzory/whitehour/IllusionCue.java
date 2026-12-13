@@ -6,7 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
-/** An operator can request a test cue. Each client still applies its own accessibility settings. */
+/** The server selects automatic and test cues. Local volume applies during playback. */
 public record IllusionCue(String name) implements CustomPacketPayload {
     static final List<String> NAMES = List.of("footsteps", "parallel", "creak", "bell", "rustle",
             "silhouette", "crossing", "presence", "silence");

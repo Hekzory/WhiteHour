@@ -9,7 +9,10 @@ import sys
 from html import escape
 from pathlib import Path
 
-SCENES = {"menu": "Main menu", "ui": "Settings", "fog": "Fog", "event": "Event"}
+SCENES = {
+    "menu": "Main menu", "ui": "Settings", "fog": "Fog", "event": "Event",
+    "jade_gauge": "Jade · Mist Gauge", "jade_lantern": "Jade · Ward Lantern",
+}
 
 
 def timings(samples):
@@ -38,6 +41,13 @@ def pixels(base, head, output):
         delta.point(lambda v: min(255, v * 3)),
         delta.point(lambda v: v),
     ))
+    total = width * height
+    if base.stem.startswith("jade_"):
+        # GUI scale 2 holds the tooltip at the top centre even in a 1080p run.
+        # Zoom the preview only. Keep the originals and count the full frame.
+        width, height = min(width, 480), min(height, 144)
+        x = (left.width - width) // 2
+        left, right, heat = (panel.crop((x, 0, x + width, height)) for panel in (left, right, heat))
     margin = max(4, width // 125)
     bar = max(22, width // 20)
     font = ImageFont.load_default(size=bar // 2)
@@ -50,7 +60,7 @@ def pixels(base, head, output):
         draw.text((x, bar // 2), caption, fill="#dbeddc", font=font, anchor="lm")
         strip.paste(panel, (x, bar))
     strip.save(output)
-    return changed, width * height
+    return changed, total
 
 
 def load_metrics(folder):
@@ -58,7 +68,7 @@ def load_metrics(folder):
     for side in ("base", "head"):
         raw = json.loads((folder / side / "metrics.json").read_text())
         if set(raw["scenes"]) != set(SCENES):
-            raise ValueError(f"{side} must capture all four scenes")
+            raise ValueError(f"{side} must capture every comparison scene")
         renderer = raw["renderer"]
         if not isinstance(renderer, str) or not re.fullmatch(r"[a-zA-Z0-9., /_():+-]{1,160}", renderer):
             raise ValueError(f"Invalid {side} renderer")
@@ -98,7 +108,8 @@ def rows(folder, changes):
 HEADINGS = ("Scene", "Frames", "Median (ms)", "Δ", "p95 (ms)", "Δ", "Changed pixels")
 NOTES = (
     "Lower frame times are better. p95 uses the nearest rank. "
-    "The pixel count includes any RGB change. Black means identical and brighter colors show larger changes."
+    "The pixel count includes any RGB change in the full frame. Black means identical and brighter colors "
+    "show larger changes. Jade previews zoom in on the tooltip."
 )
 FALLBACK = "* Mod Menu's mod list replaces missing White Hour settings. Timing deltas are omitted for this scene."
 

@@ -92,6 +92,11 @@ def server(directory, classpath, *, java=None):
 def exercise(directory, classpath):
     with server(directory, classpath) as check:
         check("whitehour status", "White Hour · clear")
+        settings = directory / "config/whitehour/server.json"
+        settings.write_text('{"visibilityBlocks": 97}\n', encoding="utf-8")
+        check("whitehour reload", "visibilityBlocks must be in 12..96")
+        settings.write_text('{"preparationSeconds": 0, "visibilityBlocks": 30}\n', encoding="utf-8")
+        check("whitehour reload", "White Hour · clear")
         check("forceload add 8 8", "Marked chunk")
         check("execute if loaded 8 70 8", "Test passed", retry=True)
         check("setblock 4 69 4 stone_bricks", "Changed the block")

@@ -52,8 +52,14 @@ settings. Missing keys take their defaults.
 
 | File | Options |
 | --- | --- |
-| `server.json` | Phase durations, dimensions, density heights, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
-| `client.json` | `quality` (0 light, 1 balanced, 2 detailed), `sounds`, `silhouettes`, `volume` (0–1) and `intervalSeconds` (5–600) |
+| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), `sounds`, `silhouettes`, `volume` (0–1) and `intervalSeconds` (5–600) |
+
+`visibilityBlocks` (12–96, default 50) is the distance at which a uniform, fully dense
+bank of mist hides about 98% of the scene before disorientation. The actual view varies
+with altitude, wind and ward light. All lighting presets sample the same density at the
+same points. Use `/whitehour reload` to change this distance for everyone in a running world.
+Fabric checks that both sides have the same White Hour version before joining.
 
 The two height settings initialize new saves. Existing worlds retain their boundary across reloads
 and updates. Optional Mod Menu and YetAnotherConfigLib (YACL) expose the client settings in Mods → White Hour.

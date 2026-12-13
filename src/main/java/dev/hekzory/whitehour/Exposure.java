@@ -50,7 +50,7 @@ final class Exposure {
                 || (previous.exposure() > 0) != (danger > 0);
         var lights = strength == 0 ? List.<BlockPos>of()
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
-        var value = new FogSnapshot(dimension, ceiling(), denseBelow(), strength, danger,
+        var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
                 config.lanternRadius, lights);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {

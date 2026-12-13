@@ -11,6 +11,9 @@
   },
   "license": "MIT",
   "environment": "*",
+  "custom": {
+    "fabric:mod_protocol_v1": "${version}"
+  },
   "entrypoints": {
     "main": ["dev.hekzory.whitehour.WhiteHour"],
     "client": ["dev.hekzory.whitehour.client.WhiteHourClient"],

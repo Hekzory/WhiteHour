@@ -86,6 +86,7 @@ public final class ClientFog {
     public static boolean sheltered() { return current() != null && last.sheltered(); }
     public static int ceiling() { return last == null ? 96 : last.ceiling(); }
     public static int denseBelow() { return last == null ? 72 : last.denseBelow(); }
+    public static int visibilityBlocks() { return last == null ? 50 : last.visibilityBlocks(); }
     public static int lanternRadius() { return last == null ? 12 : last.lanternRadius(); }
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
     public static int quality() { return prefs.quality; }

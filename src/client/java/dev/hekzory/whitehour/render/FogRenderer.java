@@ -135,7 +135,7 @@ public final class FogRenderer {
         data.putFloat(count).putFloat(ClientFog.lanternRadius());
         data.putFloat(map == null ? 0f : (float) (pos.x - map.x()));
         data.putFloat(map == null ? 0f : (float) (pos.y - map.y()));
-        data.putFloat(map == null ? 0f : (float) (pos.z - map.z())).putFloat(0f);
+        data.putFloat(map == null ? 0f : (float) (pos.z - map.z())).putFloat(ClientFog.visibilityBlocks());
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);

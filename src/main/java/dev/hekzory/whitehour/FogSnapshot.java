@@ -9,16 +9,17 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 /** Clientbound only. Players receive their own conditions, never another player's state. */
-public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, float strength, float exposure,
+public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, int visibilityBlocks, float strength, float exposure,
                           float disorientation, boolean sheltered, boolean obscureMaps, int lanternRadius,
                           List<BlockPos> lanterns) implements CustomPacketPayload {
-    public static final Type<FogSnapshot> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WhiteHour.ID, "fog_v1"));
+    public static final Type<FogSnapshot> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WhiteHour.ID, "fog_v2"));
     public static final StreamCodec<RegistryFriendlyByteBuf, FogSnapshot> CODEC =
             StreamCodec.ofMember(FogSnapshot::write, FogSnapshot::read);
 
     public FogSnapshot {
         lanterns = List.copyOf(lanterns);
         if (lanterns.size() > 8 || denseBelow >= ceiling || lanternRadius < 1 || lanternRadius > 32
+                || visibilityBlocks < 12 || visibilityBlocks > 96
                 || !normalized(strength) || !normalized(exposure) || !normalized(disorientation)) {
             throw new IllegalArgumentException("Invalid fog snapshot");
         }
@@ -32,6 +33,7 @@ public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, flo
         buf.writeIdentifier(dimension);
         buf.writeInt(ceiling);
         buf.writeInt(denseBelow);
+        buf.writeByte(visibilityBlocks);
         buf.writeFloat(strength);
         buf.writeFloat(exposure);
         buf.writeFloat(disorientation);
@@ -45,12 +47,13 @@ public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, flo
     private static FogSnapshot read(RegistryFriendlyByteBuf buf) {
         var dimension = buf.readIdentifier();
         int ceiling = buf.readInt(), dense = buf.readInt();
+        int visibility = buf.readUnsignedByte();
         float strength = buf.readFloat(), exposure = buf.readFloat(), confusion = buf.readFloat();
         boolean shelter = buf.readBoolean(), obscure = buf.readBoolean();
         int radius = buf.readUnsignedByte(), count = buf.readUnsignedByte();
         if (count > 8) throw new IllegalArgumentException("Too many ward lights");
         List<BlockPos> lights = new ArrayList<>(count);
         for (int i = 0; i < count; i++) lights.add(buf.readBlockPos());
-        return new FogSnapshot(dimension, ceiling, dense, strength, exposure, confusion, shelter, obscure, radius, lights);
+        return new FogSnapshot(dimension, ceiling, dense, visibility, strength, exposure, confusion, shelter, obscure, radius, lights);
     }
 }

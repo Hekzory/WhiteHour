@@ -1,0 +1,86 @@
+package dev.hekzory.whitehour.world;
+
+/**
+ * Six-connected flood fill, bounded by the maximum distance mist travels
+ * indoors. Only an opening to the outside matters, never the size of the room.
+ * A server thread reuses the same queue between samples.
+ */
+final class AirSearch {
+    enum Cell { CLOSED, AIR, OPEN_DOOR, OUTSIDE }
+    enum Route { SEALED, DOOR, OPEN }
+
+    @FunctionalInterface
+    interface Room {
+        Cell sample(int x, int y, int z);
+    }
+
+    private final int depth;
+    private final int width;
+    private final int plane;
+    private final int[] steps;
+    private final int[] queue;
+    private final int[] visited;
+    private int generation;
+
+    AirSearch(int depth) {
+        if (depth < 1 || depth > 24) throw new IllegalArgumentException("Invalid fog penetration depth");
+        this.depth = depth;
+        width = depth * 2 + 1;
+        plane = width * width;
+        steps = new int[] {1, -1, width, -width, plane, -plane};
+        queue = new int[plane * width];
+        visited = new int[queue.length];
+    }
+
+    Route route(Room room) {
+        // A missing wall must bypass the grace period even if a door is open nearby.
+        Route first = search(room, false);
+        if (first != Route.DOOR) return first;
+        return search(room, true) == Route.OPEN ? Route.DOOR : Route.SEALED;
+    }
+
+    private Route search(Room room, boolean throughDoors) {
+        if (++generation == 0) {
+            java.util.Arrays.fill(visited, 0);
+            generation++;
+        }
+        queue[0] = (1 + width + plane) * depth;
+        visited[queue[0]] = generation;
+        int head = 0;
+        int tail = 1;
+        boolean foundDoor = false;
+        for (int distance = 0; head < tail; distance++) {
+            int end = tail;
+            while (head < end) {
+                int index = queue[head++];
+                Cell cell = room.sample(index % width - depth, (index / width) % width - depth, index / plane - depth);
+                if (cell == Cell.OUTSIDE) return Route.OPEN;
+                if (cell == Cell.CLOSED) continue;
+                if (cell == Cell.OPEN_DOOR && !throughDoors) {
+                    foundDoor = true;
+                    continue;
+                }
+                // Coordinates on the cube's boundary always have distance >= depth.
+                if (distance == depth) continue;
+                for (int step : steps) {
+                    int next = index + step;
+                    if (visited[next] == generation) continue;
+                    visited[next] = generation;
+                    queue[tail++] = next;
+                }
+            }
+        }
+        return foundDoor ? Route.DOOR : Route.SEALED;
+    }
+
+    /** Only the occupants of a previously sealed room get a short grace period. */
+    static final class DoorGrace {
+        private long lastSealed = -1;
+
+        boolean protectedAt(Route route, long now, int graceTicks) {
+            if (route == Route.SEALED) lastSealed = now;
+            if (route == Route.OPEN) lastSealed = -1;
+            return route == Route.SEALED || lastSealed >= 0 && now - lastSealed < graceTicks;
+        }
+    }
+}

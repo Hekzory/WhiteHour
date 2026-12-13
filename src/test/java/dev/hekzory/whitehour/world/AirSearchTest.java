@@ -1,0 +1,51 @@
+package dev.hekzory.whitehour.world;
+
+import static dev.hekzory.whitehour.world.AirSearch.Cell.*;
+import static dev.hekzory.whitehour.world.AirSearch.Route.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class AirSearchTest {
+    private final AirSearch search = new AirSearch(10);
+
+    @Test
+    void mistRoundsCornersButStopsDeepUnderground() {
+        AirSearch.Room passage = (x, y, z) -> {
+            if (y != 0 || x < 0 || x > 3 || z < 0 || (z > 0 && x != 3)) return CLOSED;
+            return z == 7 ? OUTSIDE : AIR;
+        };
+        assertEquals(OPEN, search.route(passage));
+        assertEquals(SEALED, new AirSearch(9).route(passage));
+    }
+
+    @Test
+    void overhangsAndSealedRoomsHaveDifferentResults() {
+        assertEquals(OPEN, search.route((x, y, z) -> Math.abs(x) == 3 ? OUTSIDE : AIR));
+        assertEquals(SEALED, search.route((x, y, z) -> Math.abs(x) == 3 ? CLOSED : AIR));
+        assertEquals(OPEN, search.route((x, y, z) -> y == 2 ? OUTSIDE : AIR));
+        assertEquals(SEALED, search.route((x, y, z) -> x != 0 && z != 0 ? OUTSIDE
+                : x == 0 && z == 0 ? AIR : CLOSED));
+    }
+
+    @Test
+    void draftThroughDoorOnlyIfItLeadsOutdoors() {
+        assertEquals(DOOR, search.route((x, y, z) -> x == 1 ? OPEN_DOOR : x > 1 ? OUTSIDE : AIR));
+        assertEquals(OPEN, search.route((x, y, z) -> x == 1 && y == 0 ? OPEN_DOOR : x > 1 ? OUTSIDE : AIR));
+        assertEquals(SEALED, search.route((x, y, z) -> x == 1 ? OPEN_DOOR : AIR));
+    }
+
+    @Test
+    void graceFollowsRoomOccupantsUntilTheyStepOutside() {
+        AirSearch.DoorGrace door = new AirSearch.DoorGrace();
+        assertFalse(door.protectedAt(DOOR, 0, 100));
+        assertTrue(door.protectedAt(SEALED, 1, 100));
+        assertTrue(door.protectedAt(DOOR, 100, 100));
+        assertFalse(door.protectedAt(DOOR, 101, 100));
+        assertTrue(door.protectedAt(SEALED, 102, 100));
+        assertFalse(door.protectedAt(OPEN, 103, 100));
+        assertFalse(door.protectedAt(DOOR, 104, 100));
+    }
+}

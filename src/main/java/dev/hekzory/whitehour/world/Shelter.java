@@ -1,0 +1,116 @@
+package dev.hekzory.whitehour.world;
+
+import dev.hekzory.whitehour.WhiteHour;
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+final class Shelter {
+    private static final TagKey<Block> SEALED = tag("sealed");
+    private static final TagKey<Block> PERMEABLE = tag("permeable");
+    private static final TagKey<Block> DOORS = tag("doors");
+    private static final Map<ServerPlayer, Shelter> CACHE = new WeakHashMap<>();
+    private static AirSearch search;
+    private static int depth;
+
+    private final ServerLevel level;
+    private final AirSearch.DoorGrace door = new AirSearch.DoorGrace();
+    private BlockPos lastPosition;
+    private long checkedAt;
+    private boolean sheltered;
+
+    private Shelter(ServerLevel level) {
+        this.level = level;
+    }
+
+    static TagKey<Block> tag(String name) {
+        return TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath("whitehour", name));
+    }
+
+    static void clear() {
+        CACHE.clear();
+    }
+
+    static boolean check(ServerPlayer player, boolean inspect) {
+        ServerLevel level = player.level();
+        if (!WhiteHour.enabled(level) || player.getY() >= WhiteHour.ceiling()) {
+            CACHE.remove(player);
+            return false;
+        }
+        Shelter entry = CACHE.get(player);
+        if (entry == null || entry.level != level) {
+            entry = new Shelter(level);
+            CACHE.put(player, entry);
+        }
+        // Sample above floor slabs, even for characters with unusual heights.
+        double y = Math.min(WhiteHour.ceiling() - 0.01, player.getY() + Math.min(0.8, player.getBbHeight() / 2));
+        BlockPos at = BlockPos.containing(player.getX(), y, player.getZ());
+        long now = WhiteHour.activeTicks();
+        if (inspect || !at.equals(entry.lastPosition) || now - entry.checkedAt >= 5) {
+            AirSearch.Route route = sample(level, at);
+            entry.sheltered = entry.door.protectedAt(route, now, WhiteHour.config().doorGraceSeconds * 20);
+            entry.lastPosition = at;
+            entry.checkedAt = now;
+        }
+        return entry.sheltered;
+    }
+
+    static boolean enclosed(ServerLevel level, BlockPos pos) {
+        return sample(level, pos) == AirSearch.Route.SEALED;
+    }
+
+    private static AirSearch.Route sample(ServerLevel level, BlockPos pos) {
+        if (search == null || depth != WhiteHour.config().penetrationDepth) {
+            depth = WhiteHour.config().penetrationDepth;
+            search = new AirSearch(depth);
+        }
+        return search.route(new Room(level, pos, WhiteHour.ceiling()));
+    }
+
+    private static final class Room implements AirSearch.Room {
+        private final ServerLevel level;
+        private final BlockPos origin;
+        private final int ceiling;
+        private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+        Room(ServerLevel level, BlockPos origin, int ceiling) {
+            this.level = level;
+            this.origin = origin;
+            this.ceiling = ceiling;
+        }
+
+        @Override
+        public AirSearch.Cell sample(int dx, int dy, int dz) {
+            pos.setWithOffset(origin, dx, dy, dz);
+            if (pos.getY() >= ceiling || pos.getY() < level.getMinY()) return AirSearch.Cell.CLOSED;
+            int x = pos.getX(), z = pos.getZ();
+            LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (chunk == null) return AirSearch.Cell.CLOSED;
+
+            BlockState block = chunk.getBlockState(pos);
+            if (!block.isAir()) {
+                if (block.is(DOORS)) {
+                    return block.getValueOrElse(BlockStateProperties.OPEN, false)
+                            ? AirSearch.Cell.OPEN_DOOR : AirSearch.Cell.CLOSED;
+                }
+                if (!block.is(PERMEABLE) && (block.is(SEALED)
+                        || block.getBlock() instanceof StainedGlassPaneBlock || !block.getFluidState().isEmpty()
+                        || block.isCollisionShapeFullBlock(chunk, pos))) return AirSearch.Cell.CLOSED;
+            }
+            // Glass roofs block motion but need not block skylight. Tree canopies should let fog in.
+            int roof = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            return pos.getY() > roof ? AirSearch.Cell.OUTSIDE : AirSearch.Cell.AIR;
+        }
+    }
+}

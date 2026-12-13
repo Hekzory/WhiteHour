@@ -14,6 +14,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,6 +25,8 @@ public final class Illusions {
     private static final RandomSource RANDOM = RandomSource.create();
     private static final List<Cue> pending = new ArrayList<>();
     private static final List<SoundInstance> playing = new ArrayList<>();
+    private static final FootstepEcho echo = new FootstepEcho();
+    private static boolean echoPending;
     private static Apparition figure;
     private static Vec3 previous;
     private static int time;
@@ -42,6 +45,8 @@ public final class Illusions {
 
     /** Cancel delayed footsteps as well as sounds already playing, without muting any other source. */
     public static void clear() {
+        echo.clear();
+        echoPending = false;
         pending.clear();
         if (!playing.isEmpty()) {
             playing.forEach(Minecraft.getInstance().getSoundManager()::stop);
@@ -63,11 +68,39 @@ public final class Illusions {
             return;
         }
         if (client.isPaused()) return;
-        if (previous != null && player.position().distanceToSqr(previous) > 16 * 16) clear();
-        previous = player.position();
         time++;
+        if (updateListener(player) && echo.advance(time, player.moveDist)) rememberStep(player);
         if (figure != null && time - figure.began() >= figure.lifetime()) figure = null;
         playDue(client);
+    }
+
+    private static boolean updateListener(LocalPlayer player) {
+        double movedSqr = previous == null ? 0 : player.position().distanceToSqr(previous);
+        if (movedSqr > 16 * 16) clear();
+        previous = player.position();
+        if (movedSqr <= 2 * 2 && player.onGround() && !player.isPassenger() && !player.isDiscrete()
+                && !player.getAbilities().flying && !player.isFallFlying() && !player.isSwimming() && !player.isInLiquid()
+                && ClientFog.sounds() && ClientFog.volume() > 0) return true;
+        echo.clear();
+        if (echoPending) {
+            pending.clear();
+            echoPending = false;
+        }
+        return false;
+    }
+
+    private static void rememberStep(LocalPlayer player) {
+        var level = player.level();
+        // Entity.move still uses this position for sounds, distinct from the vibration source.
+        @SuppressWarnings("deprecation") BlockPos support = player.getOnPosLegacy();
+        var block = level.getBlockState(support);
+        if (block.isAir()) return;
+        // Match the player's primary step sound on thin coverings such as snow.
+        var cover = level.getBlockState(support.above());
+        if (cover.is(BlockTags.INSIDE_STEP_SOUND_BLOCKS) || cover.is(BlockTags.COMBINATION_STEP_SOUND_BLOCKS)) {
+            block = cover;
+        }
+        block.getSounds(level).stepSound().ifPresent(sound -> echo.remember(time, sound.value()));
     }
 
     /** Check local geometry at playback time in case the listener has moved since dispatch. */
@@ -75,7 +108,7 @@ public final class Illusions {
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
         if (!exposed(player) || client.level == null) return;
-        previous = player.position();
+        updateListener(player);
         if (id.equals("silence")) {
             clear();
             return;
@@ -90,8 +123,9 @@ public final class Illusions {
         Vec3 side = forward.cross(Vec3.Y_AXIS).scale(RANDOM.nextBoolean() ? 1 : -1);
         Vec3 nearby = previous.add(side.scale(5)).add(forward.scale(RANDOM.nextInt(9) - 4));
         pending.clear();
+        echoPending = id.equals("footsteps");
         switch (id) {
-            case "footsteps" -> steps(previous.subtract(forward.scale(2)), forward.reverse(), 3);
+            case "footsteps" -> echoSteps(previous.subtract(forward.scale(2)), forward.reverse());
             case "parallel" -> steps(nearby.subtract(forward.scale(3)), forward, 5);
             case "creak" -> cue(0, nearby.add(0, 1, 0), SoundEvents.WOODEN_DOOR_OPEN, 0.35f, 0.72f);
             // The vanilla bell sample has a built-in 12x gain.
@@ -104,6 +138,19 @@ public final class Illusions {
             }
         }
         playDue(client);
+    }
+
+    private static void echoSteps(Vec3 origin, Vec3 direction) {
+        if (echo.idle(time)) {
+            steps(origin, direction, 3);
+            return;
+        }
+        var sequence = echo.take();
+        for (int i = 0; i < sequence.size(); i++) {
+            var step = sequence.get(i);
+            int delay = 5 + step.tick() - sequence.getFirst().tick();
+            cue(delay, origin.add(direction.scale(i * 0.86)), step.sound(), 0.44f - i * 0.05f, 0.95f);
+        }
     }
 
     private static void steps(Vec3 origin, Vec3 direction, int count) {
@@ -141,5 +188,6 @@ public final class Illusions {
             playing.add(sound);
             return true;
         });
+        if (pending.isEmpty()) echoPending = false;
     }
 }

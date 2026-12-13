@@ -40,7 +40,7 @@ final class IllusionSchedule {
 
     private static String choose(ServerConfig config, RandomGenerator random, float confusion) {
         if (confusion >= 0.60f && config.silhouettes && random.nextInt(3) == 0) {
-            return random.nextBoolean() ? "silhouette" : "crossing";
+            return IllusionCue.VISUAL.get(random.nextInt(IllusionCue.VISUAL.size()));
         }
         if (confusion >= 0.80f && random.nextInt(3) == 0) return "presence";
         if (confusion < 0.40f) return "rustle";

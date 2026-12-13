@@ -40,12 +40,10 @@ class FootstepEchoTest {
         echo.remember(8, WOOD);
         echo.remember(14, WOOD);
         echo.advance(40, 1.1f);
-        assertTrue(echo.idle(40));
         assertTrue(echo.take().isEmpty());
         echo.remember(41, GRAVEL);
         echo.remember(48, WOOD);
         echo.clear();
-        assertFalse(echo.idle(100));
         assertFalse(echo.advance(100, 22.8f));
         echo.remember(102, WOOD);
         assertTrue(echo.take().isEmpty());

@@ -12,6 +12,8 @@ layout(std140) uniform Volume {
     vec4 Light;     // solar direction XY, rain brightness, disorientation
     vec4 Trace;     // quality, shelter, lantern count and radius
     vec4 RoofEye;   // camera position relative to the local outdoor height field, server visibility
+    vec4 Trail;     // first footfall relative to the camera, time in strides (-1 when inactive)
+    vec4 Stride;    // displacement per step, fraction of a puff lifetime per stride
     vec4 Lanterns[8];
 };
 
@@ -63,6 +65,32 @@ float lanternDistanceSquared(vec3 point) {
         nearest = min(nearest, dot(delta, delta));
     }
     return nearest / max(1.0, Trace.w * Trace.w);
+}
+
+// A footprint is smaller than a march interval. Sample each eddy at the
+// closest point on the visible ray so a moving camera never skips a step.
+float footfalls(vec3 ray, float limit) {
+    float haze = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        float age = (Trail.w - float(i)) * Stride.w;
+        if (age <= 0.0 || age >= 1.0) continue;
+        vec3 foot = Trail.xyz + Stride.xyz * float(i);
+        vec3 center = foot + vec3(0, 0.09 + 0.59 * age, 0);
+        float d = dot(center, ray);
+        if (d < 1.0 || d > limit + 0.45) continue;
+        float width = 0.23 + 0.56 * age;
+        vec3 p = (ray * d - center) / vec3(width, 0.14 + 0.78 * age, width);
+        float r2 = dot(p, p);
+        if (r2 > 1.6 || (Trace.z > 0.0 && lanternDistanceSquared(foot) <= 1.0)) continue;
+        vec3 flow = p + vec3(13.0 * float(i), -2.0 * age, age);
+        float curl = mist(flow * 1.6);
+        float fringe = mist(flow * 3.2 + vec3(-2, 1, 2) * curl);
+        float body = 1.0 - smoothstep(0.10, 1.3, r2 + 0.85 * (curl - 0.5));
+        float fade = smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(0.22, 1.0, age));
+        fade *= smoothstep(-0.4, 0.25, limit - d) * (1.0 - smoothstep(10.0, 17.0, d));
+        haze += body * fade * (0.25 + 0.54 * fringe);
+    }
+    return min(haze, 0.75);
 }
 
 void main() {
@@ -180,13 +208,13 @@ void main() {
         // Quality affects scattered light only, never transmission.
         // Fine strands follow that light without repeating the detail octaves.
         float relief = 0.0;
-        if (Trace.x > 0.5 && crest > 0.0) {
+        if (Trace.x > 0.5 && crest > 0.0 && localCurl < 1.0) {
             float towardSun = mist((world + sun * 5.0) * vec3(0.0625, 0.125, 0.0625) + wind);
             relief = detail * clamp(layers.x - towardSun, -0.42, 0.42);
         }
         float rim = crest * (0.56 + 0.44 * n + 1.3 * relief);
         vec3 shade = sky * (0.63 + 0.27 * n + 0.34 * rim);
-        if (Trace.x > 1.5) {
+        if (Trace.x > 1.5 && localCurl < 1.0) {
             float strands = mist(world * vec3(0.4375, 0.875, 0.4375) + 5.0 * wind);
             shade += sky * (0.09 * detail * (strands - 0.5));
         }
@@ -198,6 +226,11 @@ void main() {
         transmission *= 1.0 - opacity;
         previous = next;
         if (transmission < 0.004) break;
+    }
+    if (Trail.w >= 0.0) {
+        float haze = footfalls(ray, exitDistance) * Profile.z;
+        scattering = mix(scattering, coreLight + curlLight, haze);
+        transmission *= 1.0 - haze;
     }
     fog = vec4(scattering, 1.0 - transmission);
 }

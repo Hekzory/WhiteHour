@@ -48,7 +48,7 @@ class IllusionScheduleTest {
         }
     }
 
-    @Test void serverCanDisableBothKindsOfFigureWhileKeepingOtherCues() {
+    @Test void serverCanDisableVisualCuesWhileKeepingOtherCues() {
         long time = 0;
         assertNull(tick(time, 0, 1));
         for (boolean enabled : new boolean[]{true, false}) {
@@ -61,6 +61,7 @@ class IllusionScheduleTest {
             }
             assertEquals(enabled, cues.contains("silhouette"));
             assertEquals(enabled, cues.contains("crossing"));
+            assertEquals(enabled, cues.contains("passerby"));
             assertTrue(cues.contains("presence"));
         }
     }

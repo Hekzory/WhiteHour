@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.illusion;
 import dev.hekzory.whitehour.client.ClientFog;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
@@ -16,6 +17,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /** Private to one listener. No observations of other players or of the sound engine are required. */
@@ -23,15 +25,35 @@ public final class Illusions {
     private record Cue(int due, Vec3 point, SoundEvent sound, float gain, float pitch) {}
 
     private static final RandomSource RANDOM = RandomSource.create();
+    private static final double STRIDE = 0.86;
+    private static final int FIRST_STEP = 5;
+    private static final int STEP_INTERVAL = 7;
     private static final List<Cue> pending = new ArrayList<>();
     private static final List<SoundInstance> playing = new ArrayList<>();
     private static final FootstepEcho echo = new FootstepEcho();
     private static boolean echoPending;
     private static Apparition figure;
+    private static Passerby passerby;
     private static Vec3 previous;
     private static int time;
 
     private Illusions() {}
+
+    /** The same four footfalls drive both the surface sounds and the curls in the fog. */
+    public record Passerby(Vec3 start, Vec3 stride, int firstTick) {
+        static final int COUNT = 4;
+        static final int FADE = 23;
+
+        public float age(float partialTick) {
+            return (time - firstTick + partialTick) / STEP_INTERVAL;
+        }
+
+        public float interval() { return (float) STEP_INTERVAL / FADE; }
+
+        boolean finished() { return time - firstTick >= (COUNT - 1) * STEP_INTERVAL + FADE; }
+    }
+
+    public static Passerby passerby() { return ClientFog.exposure() > 0 ? passerby : null; }
 
     public static void init() {
         ClientTickEvents.END_CLIENT_TICK.register(Illusions::tick);
@@ -53,6 +75,7 @@ public final class Illusions {
             playing.clear();
         }
         figure = null;
+        passerby = null;
         previous = null;
         time = 0;
     }
@@ -71,6 +94,7 @@ public final class Illusions {
         time++;
         if (updateListener(player) && echo.advance(time, player.moveDist)) rememberStep(player);
         if (figure != null && time - figure.began() >= figure.lifetime()) figure = null;
+        if (passerby != null && passerby.finished()) passerby = null;
         playDue(client);
     }
 
@@ -90,17 +114,20 @@ public final class Illusions {
     }
 
     private static void rememberStep(LocalPlayer player) {
-        var level = player.level();
         // Entity.move still uses this position for sounds, distinct from the vibration source.
         @SuppressWarnings("deprecation") BlockPos support = player.getOnPosLegacy();
+        surfaceSound(player.level(), support).ifPresent(sound -> echo.remember(time, sound.value()));
+    }
+
+    private static Optional<Holder<SoundEvent>> surfaceSound(Level level, BlockPos support) {
         var block = level.getBlockState(support);
-        if (block.isAir()) return;
+        if (block.isAir()) return Optional.empty();
         // Match the player's primary step sound on thin coverings such as snow.
         var cover = level.getBlockState(support.above());
         if (cover.is(BlockTags.INSIDE_STEP_SOUND_BLOCKS) || cover.is(BlockTags.COMBINATION_STEP_SOUND_BLOCKS)) {
             block = cover;
         }
-        block.getSounds(level).stepSound().ifPresent(sound -> echo.remember(time, sound.value()));
+        return block.getSounds(level).stepSound();
     }
 
     /** Check local geometry at playback time in case the listener has moved since dispatch. */
@@ -108,7 +135,8 @@ public final class Illusions {
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
         if (!exposed(player) || client.level == null) return;
-        updateListener(player);
+        boolean onFoot = updateListener(player);
+        if (id.equals("footsteps") && !onFoot) return;
         if (id.equals("silence")) {
             clear();
             return;
@@ -117,10 +145,20 @@ public final class Illusions {
             figure = Apparition.find(client.level, player, RANDOM, id.equals("crossing"), time);
             return;
         }
-        if (!ClientFog.sounds() || ClientFog.volume() <= 0) return;
-
         Vec3 forward = Vec3.directionFromRotation(0, player.getYRot());
         Vec3 side = forward.cross(Vec3.Y_AXIS).scale(RANDOM.nextBoolean() ? 1 : -1);
+        if (id.equals("passerby")) {
+            Vec3 stride = side.scale(STRIDE);
+            Vec3 start = Apparition.findTrail(client.level, player, RANDOM, forward, side,
+                    stride.scale(Passerby.COUNT - 1), true);
+            if (start == null) return;
+            passerby = new Passerby(start, stride, time + FIRST_STEP);
+            pending.clear();
+            echoPending = false;
+            if (ClientFog.sounds() && ClientFog.volume() > 0) steps(start, side, Passerby.COUNT);
+            return;
+        }
+        if (!ClientFog.sounds() || ClientFog.volume() <= 0) return;
         Vec3 nearby = previous.add(side.scale(5)).add(forward.scale(RANDOM.nextInt(9) - 4));
         pending.clear();
         echoPending = id.equals("footsteps");
@@ -141,26 +179,28 @@ public final class Illusions {
     }
 
     private static void echoSteps(Vec3 origin, Vec3 direction) {
-        if (echo.idle(time)) {
+        var sequence = echo.take();
+        // The server can detect a stop after only one or two steps. Keep the
+        // original cue for short walks and stationary operator requests.
+        if (sequence.isEmpty()) {
             steps(origin, direction, 3);
             return;
         }
-        var sequence = echo.take();
         for (int i = 0; i < sequence.size(); i++) {
             var step = sequence.get(i);
-            int delay = 5 + step.tick() - sequence.getFirst().tick();
-            cue(delay, origin.add(direction.scale(i * 0.86)), step.sound(), 0.44f - i * 0.05f, 0.95f);
+            int delay = FIRST_STEP + step.tick() - sequence.getFirst().tick();
+            cue(delay, origin.add(direction.scale(i * STRIDE)), step.sound(), 0.44f - i * 0.05f, 0.95f);
         }
     }
 
     private static void steps(Vec3 origin, Vec3 direction, int count) {
         var level = Minecraft.getInstance().level;
         for (int i = 0; i < count; i++) {
-            Vec3 step = origin.add(direction.scale(i * 0.86));
-            var block = level.getBlockState(BlockPos.containing(step.add(0, -0.1, 0)));
-            SoundEvent sound = block.getSounds(level).stepSound().or(SoundEvents.GRAVEL::stepSound)
+            Vec3 step = origin.add(direction.scale(i * STRIDE));
+            SoundEvent sound = surfaceSound(level, BlockPos.containing(step.add(0, -0.1, 0)))
+                    .or(SoundEvents.GRAVEL::stepSound)
                     .map(Holder::value).orElse(SoundEvents.CREAKING_STEP);
-            cue(5 + i * 7, step, sound, 0.44f - i * 0.05f, 0.87f + RANDOM.nextFloat() * 0.16f);
+            cue(FIRST_STEP + i * STEP_INTERVAL, step, sound, 0.44f - i * 0.05f, 0.87f + RANDOM.nextFloat() * 0.16f);
         }
     }
 

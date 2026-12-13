@@ -11,7 +11,6 @@ final class FootstepEcho {
     private static final int TIMEOUT = 24;
     private final List<Step> history = new ArrayList<>(4);
     private float distance = -1;
-    private int lastMotion;
 
     void clear() {
         history.clear();
@@ -22,7 +21,6 @@ final class FootstepEcho {
     boolean advance(int now, float moveDist) {
         if (moveDist < distance) clear();
         if (!history.isEmpty() && now - history.getLast().tick() > TIMEOUT) history.clear();
-        if (moveDist != distance) lastMotion = now;
         boolean step = distance >= 0 && moveDist > Math.max(1, Math.ceil(distance));
         distance = moveDist;
         return step;
@@ -31,11 +29,6 @@ final class FootstepEcho {
     void remember(int now, SoundEvent sound) {
         if (history.size() == 4) history.removeFirst();
         history.add(new Step(now, sound));
-    }
-
-    /** A stationary operator can request the original test cue without walking first. */
-    boolean idle(int now) {
-        return distance >= 0 && now - lastMotion > TIMEOUT;
     }
 
     List<Step> take() {

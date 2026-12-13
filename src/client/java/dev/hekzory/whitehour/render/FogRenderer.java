@@ -17,6 +17,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.illusion.Illusions;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Optional;
@@ -36,7 +37,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 5 + MAX_LANTERNS) * 16;
+    private static final int UNIFORM_BYTES = (4 + 7 + MAX_LANTERNS) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPipeline VOLUME = RenderPipeline.builder()
             .withLocation(Identifier.fromNamespaceAndPath("whitehour", "pipeline/valley"))
@@ -136,6 +137,18 @@ public final class FogRenderer {
         data.putFloat(map == null ? 0f : (float) (pos.x - map.x()));
         data.putFloat(map == null ? 0f : (float) (pos.y - map.y()));
         data.putFloat(map == null ? 0f : (float) (pos.z - map.z())).putFloat(ClientFog.visibilityBlocks());
+        var trail = Illusions.passerby();
+        if (trail == null) {
+            data.putFloat(0).putFloat(0).putFloat(0).putFloat(-1);
+            data.putFloat(0).putFloat(0).putFloat(0).putFloat(0);
+        } else {
+            Vec3 start = trail.start().subtract(pos);
+            Vec3 step = trail.stride();
+            data.putFloat((float) start.x).putFloat((float) start.y).putFloat((float) start.z)
+                    .putFloat(trail.age(level.worldPartialTicks));
+            data.putFloat((float) step.x).putFloat((float) step.y).putFloat((float) step.z)
+                    .putFloat(trail.interval());
+        }
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);

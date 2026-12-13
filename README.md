@@ -1,12 +1,89 @@
 # White Hour
 
-A Fabric mod about mist-filled valleys, highland refuges and the roads between them.
-In development for Minecraft 26.4. The mod targets both the client and the dedicated server.
+When the bell sounds, there are two minutes to get home. Mist rolls over the low roads,
+footsteps follow you around corners and a figure might cross the trail. The hilltops stay clear.
+
+White Hour is a Fabric mod for **Minecraft 26.4**. Install the same main JAR and
+[Fabric API](https://modrinth.com/mod/fabric-api) on the client and server. Use Java 25,
+Fabric Loader 0.20.1 or later and Fabric API 0.169.3+26.4. The alpha supports single-player
+and dedicated worlds. Back up your world before installing or upgrading.
+
+## Living with the mist
+
+* The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
+  by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.
+  Empty servers pause the cycle. Sleeping and daylight commands leave it alone.
+* Look down from **Y 96** to see the fog bank from safety. A tower works just as well as a hill.
+  The fog is thickest at Y 72 and below. Only the Overworld is affected by default.
+* A closed house or a deep cellar protects its occupants. Outdoor air can reach up to
+  12 blocks into a passage. Open the door briefly and the room stays protected for five seconds.
+  A breach in a wall immediately lets mist in.
+* Use a **Mist Gauge** to check a building site. A **White Hour Clock** indicates the phase
+  and reports the time left when used. Nearby village bells sound at the warning.
+* Place a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
+  chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
+  state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
+  Moving the lantern or removing its base resets it. There is no fuel cost.
+* On exposed ground, disorientation builds over about four minutes. Take shelter to
+  recover. On a first login during a dense wave you have 30 seconds before further buildup.
+  A reconnect cannot renew the grace period. No damage, movement changes or teleportation.
+* With Xaero's Minimap or World Map installed, exposed players lose sight of the map,
+  compass and waypoint overlays during the dense phase. Shelter, ward light or sufficient
+  height restores access. Map files and individual preferences are left untouched.
+
+The renderer integrates animated density along each view ray up to the visible surface.
+It runs without an external shader pack. Iris and individual shader packs can affect depth
+and lighting. The indoor height approximation and the eight nearest visible light sources
+are visual aids. The server independently checks protection through walls.
+
+No microphone access, voice recording or Origins installation is required. The alpha
+uses game sounds and temporary client-side silhouettes. Voice memory and custom origins
+are outside this version.
+
+## Configuration
+
+Files are created under `config/whitehour/`. Existing files retain administrator and player
+settings. Missing keys take their defaults.
+
+| File | Options |
+| --- | --- |
+| `server.json` | Phase durations, dimensions, density heights, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
+| `client.json` | `quality` (0 light, 1 balanced, 2 detailed), `sounds`, `silhouettes`, `volume` (0–1) and `intervalSeconds` (5–600) |
+
+The two height settings initialize new saves. Existing worlds retain their boundary across reloads
+and updates. Restart the client to apply personal settings. Block tags in `data/whitehour/tags/block`
+allow datapacks to adjust door, wall and base rules.
+
+## Operator checks
+
+Try these commands in a disposable world. A test cue requires exposed ground during a dense wave.
+Visual cues also need enough level ground ahead.
+
+```text
+/whitehour status
+/whitehour start
+/whitehour phase whiteout
+/whitehour time 600
+/whitehour debug
+/whitehour inspect
+/whitehour inspect 12 70 15
+/whitehour exposure @s 80
+/whitehour event @s crossing
+/whitehour integrations
+/whitehour stop
+/whitehour reload
+```
 
 ## Development
 
-Use JDK 25 and run `./gradlew build`. The output is in `build/libs/`.
-Use `./gradlew runClient` to launch a development instance.
+Use JDK 25. Run `./gradlew build` for the JARs and unit tests, or `./gradlew runClient`
+for a development client. After accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA),
+run `MINECRAFT_EULA=true python3 scripts/smoke.py` to boot the packaged mod twice in a temporary
+Fabric world and check shelter, lanterns and saved state.
+
+Version tags such as `v0.1.0-alpha.1+26.4` must match the built mod exactly. CI publishes the
+tested JAR, sources, `release.json` and `SHA512SUMS` to GitHub Releases. Alpha and beta tags
+produce prereleases.
 
 ## License
 

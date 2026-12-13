@@ -1,0 +1,78 @@
+package dev.hekzory.whitehour.client;
+
+import com.mojang.logging.LogUtils;
+import dev.isxander.yacl3.api.ConfigCategory;
+import dev.isxander.yacl3.api.Option;
+import dev.isxander.yacl3.api.OptionDescription;
+import dev.isxander.yacl3.api.YetAnotherConfigLib;
+import dev.isxander.yacl3.api.controller.BooleanControllerBuilder;
+import dev.isxander.yacl3.api.controller.CyclingListControllerBuilder;
+import dev.isxander.yacl3.api.controller.FloatSliderControllerBuilder;
+import dev.isxander.yacl3.api.controller.IntegerSliderControllerBuilder;
+import java.io.IOException;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+final class ClientSettingsScreen {
+    private static final String PREFIX = "whitehour.settings.";
+    private static final SystemToast.SystemToastId SAVE_ERROR = new SystemToast.SystemToastId();
+
+    private ClientSettingsScreen() {}
+
+    static Screen create(Screen parent) {
+        var defaults = new ClientFog.Preferences();
+        var draft = ClientFog.edit();
+        var quality = option("quality", defaults.quality, () -> draft.quality, value -> draft.quality = value)
+                .controller(option -> CyclingListControllerBuilder.create(option).values(0, 1, 2)
+                        .formatValue(value -> Component.translatable(PREFIX + "quality." + value)))
+                .build();
+        var volume = option("volume", defaults.volume, () -> draft.volume, value -> draft.volume = value)
+                .controller(option -> FloatSliderControllerBuilder.create(option).range(0f, 1f).step(0.01f)
+                        .formatValue(value -> Component.literal(Math.round(value * 100) + "%")))
+                .available(draft.sounds)
+                .build();
+        var sounds = option("sounds", defaults.sounds, () -> draft.sounds, value -> draft.sounds = value)
+                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
+                .addListener((option, event) -> volume.setAvailable(option.pendingValue()))
+                .build();
+        var silhouettes = option("silhouettes", defaults.silhouettes,
+                () -> draft.silhouettes, value -> draft.silhouettes = value)
+                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
+                .build();
+        var interval = option("interval", defaults.intervalSeconds,
+                () -> draft.intervalSeconds, value -> draft.intervalSeconds = value)
+                .controller(option -> IntegerSliderControllerBuilder.create(option).range(5, 600).step(1)
+                        .formatValue(value -> Component.translatable(PREFIX + "seconds", value)))
+                .build();
+
+        return YetAnotherConfigLib.createBuilder()
+                .title(Component.translatable(PREFIX + "title"))
+                .category(ConfigCategory.createBuilder()
+                        .name(Component.translatable(PREFIX + "category"))
+                        .option(quality).option(silhouettes).option(sounds).option(volume).option(interval)
+                        .build())
+                .save(() -> {
+                    try {
+                        ClientFog.save(draft);
+                    } catch (IOException e) {
+                        LogUtils.getLogger().error("Could not save White Hour client settings", e);
+                        var gui = Minecraft.getInstance().gui;
+                        gui.setScreen(parent);
+                        SystemToast.addOrUpdate(gui.toastManager(), SAVE_ERROR,
+                                Component.translatable(PREFIX + "title"), Component.translatable(PREFIX + "error"));
+                    }
+                })
+                .build().generateScreen(parent);
+    }
+
+    private static <T> Option.Builder<T> option(String key, T initial, Supplier<T> read, Consumer<T> set) {
+        return Option.<T>createBuilder()
+                .binding(initial, read, set)
+                .name(Component.translatable(PREFIX + key))
+                .description(OptionDescription.of(Component.translatable(PREFIX + key + ".description")));
+    }
+}

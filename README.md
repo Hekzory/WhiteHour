@@ -51,7 +51,8 @@ settings. Missing keys take their defaults.
 | `client.json` | `quality` (0 light, 1 balanced, 2 detailed), `sounds`, `silhouettes`, `volume` (0–1) and `intervalSeconds` (5–600) |
 
 The two height settings initialize new saves. Existing worlds retain their boundary across reloads
-and updates. Restart the client to apply personal settings. Block tags in `data/whitehour/tags/block`
+and updates. Optional Mod Menu and YetAnotherConfigLib (YACL) expose the client settings in Mods → White Hour.
+Saving there applies the values immediately. Restart after manual edits. Block tags in `data/whitehour/tags/block`
 allow datapacks to adjust door, wall and base rules.
 
 ## Operator checks

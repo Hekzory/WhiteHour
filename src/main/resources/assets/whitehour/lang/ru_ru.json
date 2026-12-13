@@ -20,5 +20,22 @@
   "whitehour.clock.warning": "Туман поднимается · До Белого часа %s мин %s с",
   "whitehour.clock.whiteout": "Белый час · Туман начнёт отступать через %s мин %s с",
   "whitehour.clock.retreat": "Воздух очистится через %s мин %s с",
-  "whitehour.map.obscured": "Туман скрыл ориентиры. Найдите укрытие."
+  "whitehour.map.obscured": "Туман скрыл ориентиры. Найдите укрытие.",
+  "whitehour.settings.title": "Белый час",
+  "whitehour.settings.category": "Туман и иллюзии",
+  "whitehour.settings.quality": "Детализация тумана",
+  "whitehour.settings.quality.0": "Низкая",
+  "whitehour.settings.quality.1": "Средняя",
+  "whitehour.settings.quality.2": "Высокая",
+  "whitehour.settings.quality.description": "Чем выше детализация, тем плавнее переходы между слоями тумана и больше нагрузка на видеокарту. Если во время Белого часа игра тормозит, попробуйте снизить детализацию.",
+  "whitehour.settings.silhouettes": "Силуэты",
+  "whitehour.settings.silhouettes.description": "При долгом блуждании в тумане на пути могут мелькать силуэты. Их видите только вы.",
+  "whitehour.settings.sounds": "Призрачные звуки",
+  "whitehour.settings.sounds.description": "В тумане слышны шаги, скрип дверей и далёкий звон. Даже если отключить эти звуки, деревенские колокола предупредят о начале Белого часа.",
+  "whitehour.settings.volume": "Громкость звуков",
+  "whitehour.settings.volume.description": "Громкость призрачных звуков. На неё также влияет громкость окружающей среды в настройках Minecraft.",
+  "whitehour.settings.interval": "Интервал событий",
+  "whitehour.settings.interval.description": "Примерное время между иллюзиями. Длительность каждой паузы немного отличается. Увеличьте интервал, чтобы иллюзии возникали реже.",
+  "whitehour.settings.seconds": "%s с",
+  "whitehour.settings.error": "Не удалось сохранить настройки."
 }

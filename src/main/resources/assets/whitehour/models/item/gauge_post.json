@@ -1,6 +1,30 @@
 {
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "whitehour:item/gauge_post"
+  "parent": "whitehour:block/gauge_post",
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [43, 12, 0],
+      "translation": [0, 2.55, 2],
+      "scale": [0.78, 0.78, 0.78]
+    },
+    "firstperson_righthand": {
+      "rotation": [-4, -8, -5],
+      "translation": [1.75, 3.9, -3.2],
+      "scale": [0.475, 0.475, 0.475]
+    },
+    "gui": {
+      "rotation": [15, 205, 0],
+      "translation": [0, 0, 0],
+      "scale": [0.88, 0.88, 0.88]
+    },
+    "ground": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 3, 0],
+      "scale": [0.4, 0.4, 0.4]
+    },
+    "fixed": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8]
+    }
   }
 }

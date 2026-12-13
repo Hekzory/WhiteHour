@@ -25,12 +25,12 @@ jobs:
       - name: Check out the trusted comparison publisher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Alpha.2 accepts only four scenes. Pin the six-scene reporter for
+          # Alpha.3 accepts only six scenes. Pin the twelve-scene reporter for
           # this transition only. Never run PR head scripts with the token.
           ref: >-
-            ${{ github.event.pull_request.number == 2
-                && github.event.pull_request.base.sha == '50fb2b52956da2055c96150572eceb62f6a270e4'
-                && '94181a9e8616657110d94182b246e045130f8bdb'
+            ${{ github.event.pull_request.number == 4
+                && github.event.pull_request.base.sha == 'cd09e086fae6f5dbe255e61e02cc782ffd39a446'
+                && '5a711001bfd0adef4a6bdc160e9f36aec874d0b2'
                 || github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Download the captures and measurements from this run

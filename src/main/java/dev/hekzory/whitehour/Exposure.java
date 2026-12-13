@@ -83,7 +83,7 @@ final class Exposure {
     }
 
     static boolean request(ServerPlayer player, String cue) {
-        if (!config.silhouettes && (cue.equals("silhouette") || cue.equals("crossing"))) return false;
+        if (!config.silhouettes && IllusionCue.VISUAL.contains(cue)) return false;
         if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return false;
         var schedule = SCHEDULES.get(player.getUUID());
         if (schedule != null) schedule.defer(config, RANDOM, activeTicks(), cue);

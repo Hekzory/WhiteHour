@@ -12,6 +12,9 @@ from pathlib import Path
 SCENES = {
     "menu": "Main menu", "ui": "Settings", "fog": "Fog", "event": "Event",
     "jade_gauge": "Jade · Mist Gauge", "jade_lantern": "Jade · Ward Lantern",
+    "hands_gauge": "First person · Lantern and gauge", "hands_clock": "First person · Clock and lantern",
+    "lantern_front": "Third person · Two lanterns", "lantern_side": "Third person · Three-quarter view",
+    "passerby": "Illusion · Unseen passerby", "echo": "Illusion · Footstep echo",
 }
 
 
@@ -22,6 +25,30 @@ def timings(samples):
         raise ValueError("Expected positive, finite frame times in milliseconds")
     ordered = sorted(samples)
     return statistics.median(ordered), ordered[math.ceil(0.95 * len(ordered)) - 1]
+
+
+def echo_timeline(path, width):
+    """Draw the measured cue queue below the screenshot, outside the pixel count."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    trace = json.loads(path.read_text())
+    materials = {"minecraft:block.wood.step": ("Wood", "#f0bf80"),
+                 "minecraft:block.gravel.step": ("Gravel", "#a9cedb")}
+    panel = Image.new("RGB", (width, width // 5), "#17292e")
+    draw = ImageDraw.Draw(panel)
+    font = ImageFont.load_default(size=max(5, width // 31))
+    for row, (key, title) in enumerate((("input", "Walk"), ("echo", "Echo"))):
+        y = int(width * (0.05 + row * 0.1))
+        draw.text((width * 0.02, y), title, fill="#ecf1e9", font=font, anchor="lm")
+        for beat in trace[key]:
+            tick = beat["tick"]
+            material, color = materials[beat["sound"]]
+            x = int(width * (0.2 + tick * 0.025))
+            draw.rounded_rectangle((x - width * 0.073, y - width * 0.04, x + width * 0.073, y + width * 0.04),
+                                   radius=width // 110, fill=color)
+            draw.text((x, y - width * 0.017), material, fill="#122027", font=font, anchor="mm")
+            draw.text((x, y + width * 0.019), str(tick), fill="#122027", font=font, anchor="mm")
+    return panel, len(trace["echo"])
 
 
 def pixels(base, head, output):
@@ -51,7 +78,9 @@ def pixels(base, head, output):
     margin = max(4, width // 125)
     bar = max(22, width // 20)
     font = ImageFont.load_default(size=bar // 2)
-    strip = Image.new("RGB", (width * 3 + margin * 4, height + bar + margin), "#101c22")
+    timeline = base.stem == "echo"
+    extra = width // 5 if timeline else 0
+    strip = Image.new("RGB", (width * 3 + margin * 4, height + bar + margin + extra), "#101c22")
     draw = ImageDraw.Draw(strip)
     for index, (caption, panel) in enumerate((
         ("Before", left), ("After", right), ("Pixel difference", heat),
@@ -59,6 +88,17 @@ def pixels(base, head, output):
         x = margin + (width + margin) * index
         draw.text((x, bar // 2), caption, fill="#dbeddc", font=font, anchor="lm")
         strip.paste(panel, (x, bar))
+    if timeline:
+        counts = []
+        for index, frame in enumerate((base, head)):
+            panel, count = echo_timeline(frame.with_name("echo-trace.json"), width)
+            counts.append(count)
+            strip.paste(panel, (margin + index * (width + margin), bar + height))
+        x = margin * 3 + 2 * width + width // 2
+        y = bar + height + extra // 2
+        label = f"Queued steps   {counts[0]} before, {counts[1]} after\nTiming in game ticks"
+        draw.multiline_text((x, y), label, fill="#dbeddc", font=ImageFont.load_default(size=width // 27),
+                            spacing=margin, anchor="mm", align="center")
     strip.save(output)
     return changed, total
 
@@ -109,7 +149,9 @@ HEADINGS = ("Scene", "Frames", "Median (ms)", "Δ", "p95 (ms)", "Δ", "Changed p
 NOTES = (
     "Lower frame times are better. p95 uses the nearest rank. "
     "The pixel count includes any RGB change in the full frame. Black means identical and brighter colors "
-    "show larger changes. Jade previews zoom in on the tooltip."
+    "show larger changes. Jade previews zoom in on the tooltip. "
+    "The echo preview adds a timeline of the input and queued steps below the game frame. "
+    "Frame times and pixel counts exclude this chart."
 )
 FALLBACK = "* Mod Menu's mod list replaces missing White Hour settings. Timing deltas are omitted for this scene."
 
@@ -151,7 +193,7 @@ a{color:#c3efbd}img{width:100%;display:block}section{margin-block:3rem}
     html.append("</table></div>")
     html.extend(f"<p>{escape(note)}</p>" for note in notes)
     for scene, name in SCENES.items():
-        html.append(f'<section><h2>{name}</h2><a href="{scene}.png">'
+        html.append(f'<section id="{scene}"><h2>{name}</h2><a href="{scene}.png">'
                     f'<img src="{scene}.png" alt="{name} before, after and pixel difference"></a></section>')
     return "\n".join(html) + "\n</html>\n"
 

@@ -40,6 +40,11 @@ class ComparisonTests(unittest.TestCase):
                 "uiFallback": side == "base",
                 "scenes": {name: [4, 8, 24] if side == "base" else [5, 6, 30] for name in report.SCENES},
             }))
+            steps = [{"tick": tick, "sound": f"minecraft:block.{material}.step"}
+                     for tick, material in zip((0, 7, 15, 23), ("wood", "wood", "gravel", "gravel"))]
+            replay = ([{"tick": tick, "sound": "minecraft:block.gravel.step"} for tick in (5, 12, 19)]
+                      if side == "base" else [s | {"tick": s["tick"] + 5} for s in steps])
+            (path / "echo-trace.json").write_text(json.dumps({"input": steps, "echo": replay}))
 
     def test_timings(self):
         self.assertEqual(report.timings(list(range(20, 0, -1))), (10.5, 19))
@@ -58,6 +63,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(md.count("n/a"), 2)
         html = (self.output / "index.html").read_text()
         for scene in report.SCENES:
+            self.assertIn(f'id="{scene}"', html)
             self.assertIn(f'src="{scene}.png"', html)
             self.assertTrue((self.output / f"{scene}.png").is_file())
         with Image.open(self.output / "fog.png") as strip:
@@ -92,6 +98,21 @@ class ComparisonTests(unittest.TestCase):
             with Image.open(self.output / f"{scene}.png") as strip:
                 self.assertEqual(strip.size, (3 * 480 + 16, 144 + 24 + 4))
                 self.assertEqual(strip.getpixel((8 + 480 + 240, 24 + 70)), (255, 255, 255))
+
+    def test_echo_chart_shows_actual_materials_and_ticks_without_changing_scene_metrics(self):
+        for side in ("base", "head"):
+            Image.new("RGB", (960, 540)).save(self.folder / side / "echo.png")
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        self.assertEqual(changes["echo"], [0, 960 * 540])
+        with Image.open(self.output / "echo.png") as strip:
+            self.assertEqual(strip.height, 48 + 540 + 192 + 7)
+            # First queued beat, then the fourth one that only the new recording contains.
+            for tick, left, right in ((5, "#a9cedb", "#f0bf80"), (28, "#17292e", "#a9cedb")):
+                x = 7 + int(960 * (0.2 + tick * 0.025)) - 61
+                y = 48 + 540 + 144
+                self.assertEqual(strip.getpixel((x, y)), tuple(bytes.fromhex(left[1:])))
+                self.assertEqual(strip.getpixel((x + 967, y)), tuple(bytes.fromhex(right[1:])))
 
     def publish(self, comments, sha=SHA, *, upload_denied=False):
         writes, uploads = [], []
@@ -128,7 +149,7 @@ class ComparisonTests(unittest.TestCase):
     def test_default_token_is_tried_before_linking_the_artifact(self):
         report.generate(self.folder)
         writes, uploads = self.publish([[]])
-        self.assertEqual(uploads, ["job", "job"])
+        self.assertEqual(uploads, ["job"] * 3)
         self.assertIn(URL, writes[0][2])
         self.assertNotIn(ARTIFACT, writes[0][2])
 
@@ -136,11 +157,14 @@ class ComparisonTests(unittest.TestCase):
         report.generate(self.folder)
         os.environ["BENCHMARK_ATTACHMENTS_TOKEN"] = "upload"
         writes, uploads = self.publish([[]])
-        self.assertEqual(uploads, ["upload", "upload"])  # Identical strips share an upload.
+        self.assertEqual(uploads, ["upload"] * 3)  # Identical strips share an upload.
         body = writes[0][2]
         self.assertEqual(body.count(f"]({URL})"), len(report.SCENES))
         self.assertIn("#### Jade · Mist Gauge", body)
         self.assertIn("#### Jade · Ward Lantern", body)
+        self.assertEqual(len(report.SCENES), 12)
+        for name in ("hands_gauge", "hands_clock", "lantern_front", "lantern_side", "passerby", "echo"):
+            self.assertIn("#### " + report.SCENES[name], body)
         human = {"id": 5, "user": {"login": "human"}, "body": body}
         bot = {"id": 7, "user": {"login": "github-actions[bot]"}, "body": body}
         writes, uploads = self.publish([[human], [bot]])

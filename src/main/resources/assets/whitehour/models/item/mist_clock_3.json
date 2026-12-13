@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "whitehour:item/mist_clock",
   "textures": {
     "layer0": "whitehour:item/mist_clock_3"
   }

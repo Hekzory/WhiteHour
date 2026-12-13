@@ -180,6 +180,7 @@ public final class Illusions {
         pending.removeIf(cue -> {
             if (cue.due > time) return false;
             Vec3 pos = cue.point;
+            if (ClientFog.nearLight(pos) || pos.y >= ClientFog.ceiling()) return true;
             var sound = new SimpleSoundInstance(cue.sound, SoundSource.AMBIENT,
                     cue.gain * ClientFog.volume(), cue.pitch, SoundInstance.createUnseededRandom(), pos.x, pos.y, pos.z);
             manager.play(sound);

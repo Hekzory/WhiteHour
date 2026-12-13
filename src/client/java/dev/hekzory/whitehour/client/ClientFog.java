@@ -5,6 +5,7 @@ import dev.hekzory.whitehour.FogSnapshot;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 public final class ClientFog {
     private static final class Preferences {
@@ -42,6 +43,15 @@ public final class ClientFog {
         var level = Minecraft.getInstance().level;
         FogSnapshot fog = last;
         return level != null && fog != null && level.dimension().identifier().equals(fog.dimension()) ? fog : null;
+    }
+
+    /** Avoid placing illusions inside a visible ward, even for an observer outside it. */
+    public static boolean nearLight(Vec3 point) {
+        int radius = lanternRadius();
+        for (BlockPos pos : lanterns()) {
+            if (point.distanceToSqr(Vec3.atCenterOf(pos)) <= radius * radius) return true;
+        }
+        return false;
     }
 
     public static boolean obscureMaps() { return current() != null && last.obscureMaps() && exposure() > 0; }

@@ -1,16 +1,16 @@
 package dev.hekzory.whitehour;
 
 import com.mojang.brigadier.CommandDispatcher;
-import net.minecraft.commands.arguments.IntegerArgument;
-import net.minecraft.commands.arguments.EntityArgument;
 import dev.hekzory.whitehour.world.WardSystem;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.network.chat.Component;
-import net.minecraft.commands.Commands;
 import net.minecraft.commands.CommandPermissionLevels;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec3;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -53,7 +53,25 @@ final class HourCommands {
             ctx.getSource().sendSuccess(() -> Component.literal("shelter=" + shelter + " ward=" + ward), false);
             return 1;
         }));
+        for (String part : new String[]{"lantern", "shelter"}) {
+            inspect.then(literal(part).executes(ctx -> {
+                WardSystem.inspect(ctx.getSource().getPlayerOrException());
+                return 1;
+            }));
+        }
         root.then(inspect);
+        root.then(literal("debug").executes(ctx -> {
+            var player = ctx.getSource().getPlayerOrException();
+            Exposure.update(player, 0);
+            WhiteHour.conditions(player).ifPresent(value -> ctx.getSource().sendSuccess(
+                    () -> Component.literal(value.toString()), false));
+            return status(ctx.getSource());
+        }));
+        root.then(literal("integrations").executes(ctx -> {
+            ctx.getSource().sendSuccess(() -> Component.literal("Xaero map hiding on supported clients: "
+                    + WhiteHour.config().obscureXaeroMaps), false);
+            return 1;
+        }));
         root.then(literal("exposure").then(argument("player", EntityArgument.player())
                 .then(argument("value", IntegerArgument.integer(0, 100)).executes(ctx -> {
                     var player = EntityArgument.getPlayer(ctx, "player");

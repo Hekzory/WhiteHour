@@ -58,7 +58,8 @@ record Apparition(Vec3 start, Vec3 travel, float rotation, int began, int lifeti
             Vec3 feet = start.add(travel.scale((double) i / Math.max(1, steps)));
             BlockPos pos = BlockPos.containing(feet);
             BlockPos ground = pos.below();
-            if (pos.getY() >= ClientFog.ceiling() || !level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
+            if (pos.getY() >= ClientFog.ceiling() || ClientFog.nearLight(feet)
+                    || !level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
                     || !level.getBlockState(ground).isFaceSturdy(level, ground, Direction.UP)
                     || !level.getFluidState(pos).isEmpty()
                     || !level.noCollision(AABB.ofSize(feet.add(0, 1, 0), 0.72, 1.99, 0.72))) {

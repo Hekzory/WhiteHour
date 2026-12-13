@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 
 import static dev.hekzory.whitehour.WhiteHour.*;
@@ -45,14 +46,16 @@ final class Exposure {
             weather.players.put(id, state);
             weather.setDirty();
         }
-        boolean refreshLights = changedLevel || previous.strength() == 0 || activeTicks() % 20 == 0;
-        var lights = strength == 0 ? List.<net.minecraft.core.BlockPos>of()
+        boolean refreshLights = changedLevel || previous.strength() == 0 || activeTicks() % 20 == 0
+                || (previous.exposure() > 0) != (danger > 0);
+        var lights = strength == 0 ? List.<BlockPos>of()
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
                 config.lanternRadius, lights);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {
-            if (ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) ServerPlayNetworking.send(player, value);
+            if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return;
+            ServerPlayNetworking.send(player, value);
             SENT.put(id, value);
         }
     }

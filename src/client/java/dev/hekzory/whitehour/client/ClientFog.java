@@ -12,17 +12,13 @@ public final class ClientFog {
     static final class Preferences {
         int quality = 1;
         boolean sounds = true;
-        boolean silhouettes = true;
         float volume = 0.6f;
-        int intervalSeconds = 45;
 
         Preferences copy() {
             var copy = new Preferences();
             copy.quality = Math.clamp(quality, 0, 2);
             copy.sounds = sounds;
-            copy.silhouettes = silhouettes;
             if (Float.isFinite(volume)) copy.volume = Math.clamp(volume, 0, 1);
-            copy.intervalSeconds = Math.clamp(intervalSeconds, 5, 600);
             return copy;
         }
     }
@@ -86,11 +82,10 @@ public final class ClientFog {
     public static boolean sheltered() { return current() != null && last.sheltered(); }
     public static int ceiling() { return last == null ? 96 : last.ceiling(); }
     public static int denseBelow() { return last == null ? 72 : last.denseBelow(); }
+    public static int visibilityBlocks() { return last == null ? 50 : last.visibilityBlocks(); }
     public static int lanternRadius() { return last == null ? 12 : last.lanternRadius(); }
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
     public static int quality() { return prefs.quality; }
     public static boolean sounds() { return prefs.sounds; }
-    public static boolean silhouettes() { return prefs.silhouettes; }
     public static float volume() { return prefs.volume; }
-    public static int intervalSeconds() { return prefs.intervalSeconds; }
 }

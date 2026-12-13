@@ -20,11 +20,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.util.RandomSource;
 
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
-    private static final String[] NAMES = {"menu", "ui", "fog", "event"};
+    private static final String[] NAMES = {"menu", "ui", "fog", "event", "jade_gauge", "jade_lantern"};
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
     private static final List<Double> samples = new ArrayList<>();
     private static int scene;
@@ -56,7 +55,9 @@ public final class Scenes {
             }
             if (scene == 3) age.setInt(null, heldAge);
             game.gui.toastManager().clear();
-            if (now - since < (scene == 2 ? 4000 : 2000) * 1_000_000L) return;
+            // Let the clear-weather announcement fade before timing the first Jade view.
+            int warmup = scene == 2 || scene == 4 ? 4000 : 2000;
+            if (now - since < warmup * 1_000_000L) return;
             if (previous != 0) samples.add((now - previous) / 1e6);
             previous = now;
             if (samples.size() < FRAMES) return;
@@ -79,7 +80,12 @@ public final class Scenes {
     private static boolean ready(Minecraft game) {
         if (scene == 0) return game.gui.screen() instanceof TitleScreen;
         if (scene == 1) return game.gui.screen() == settings;
-        if (game.level == null || game.player == null || game.gui.screen() != null || ClientFog.strength() < 0.99) return false;
+        if (game.level == null || game.player == null || game.gui.screen() != null) return false;
+        if (scene >= 4) {
+            if (game.gui.hud.isHidden()) game.gui.hud.toggle();
+            return JadeCapture.rendered(NAMES[scene]) && ClientFog.strength() == 0;
+        }
+        if (ClientFog.strength() < 0.99) return false;
         if (!game.gui.hud.isHidden()) game.gui.hud.toggle();
         double y = scene == 2 ? 103 : 70;
         return game.player.position().distanceToSqr(0.5, y, 0.5) < 0.01
@@ -104,15 +110,13 @@ public final class Scenes {
                 ConnectScreen.startConnecting(new TitleScreen(), game, ServerAddress.parseString(host),
                         new ServerData("Capture", host, ServerData.Type.OTHER), false, null);
             }
-            case 3 -> { /* The controller moves us down to the road. */ }
+            case 3, 4, 5 -> { /* The controller moves us to the next camera. */ }
             default -> game.stop();
         }
     }
 
     // Keep the real short-lived apparition visible for the full measurement, even on a slow GPU.
     private static void stageSilhouette() throws ReflectiveOperationException {
-        Field seed = field("RANDOM");
-        ((RandomSource) seed.get(null)).setSeed(681);
         age = field("time");
         heldAge = age.getInt(null) + 15;
         Illusions.trigger("silhouette");

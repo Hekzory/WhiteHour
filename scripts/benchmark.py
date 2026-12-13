@@ -9,14 +9,17 @@ import socket
 import subprocess
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
+from report import SCENES
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
 OPTIONS = """version:5136
 enableVsync:false
 graphicsPreset:"custom"
+vignette:false
 maxFps:260
 preferredGraphicsBackend:"vulkan"
 onboardAccessibility:false
@@ -32,6 +35,7 @@ renderDistance:6
 renderClouds:"false"
 guiScale:2
 soundCategory_master:0.0
+chatVisibility:2
 realmsNotifications:false
 """
 PROPERTIES = """server-ip=127.0.0.1
@@ -92,9 +96,9 @@ def install(directory, jars):
         shutil.copyfile(jar, directory / "mods" / Path(jar).name)
 
 
-def capture(directory, output, runtime, mod, frames, size):
+def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
     client, world = directory / "client", directory / "server"
-    jars = [mod, runtime["api"]]
+    jars = [mod, runtime["api"], runtime["jade"]]
     install(world, jars)
     install(client, [*jars, *runtime["ui"], BUILD / "benchmark/capture.jar"])
     (client / "options.txt").write_text(OPTIONS)
@@ -104,8 +108,15 @@ def capture(directory, output, runtime, mod, frames, size):
         sock.bind(("127.0.0.1", 0))
         port = runtime.get("port", sock.getsockname()[1])
     (world / "eula.txt").write_text("eula=true\n")
+    (world / "config/whitehour").mkdir(parents=True)
+    (world / "config/whitehour/server.json").write_text('{"preparationSeconds":0}')
     (world / "server.properties").write_text(PROPERTIES + f"server-port={port}\n")
+    # Historical baselines such as alpha.2 only have Jade's standard block tooltip.
+    # The candidate must always supply its readings, even if its entrypoint is missing.
+    with zipfile.ZipFile(mod) as jar:
+        plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
+            f"-Dcapture.plainJade={str(plain).lower()}",
             "-Drenderpearl.vulkan.allowcpudevice=true", f"-Dcapture.frames={frames}", f"-Dcapture.port={port}",
             "-cp", runtime["client"], "net.fabricmc.loader.impl.launch.knot.KnotClient",
             "--gameDir", ".", "--assetsDir", runtime["assets"], "--assetIndex", runtime["index"],
@@ -123,6 +134,16 @@ def capture(directory, output, runtime, mod, frames, size):
                 wait_for(process, client / "fog.png")
                 check("tp Capture 0.5 70 0.5 0 5", "Teleported")
                 wait_for(process, client / "event.png")
+                # Stage these after the encounter so ward protection cannot suppress it.
+                check("whitehour stop", "White Hour · clear")
+                check("setblock 0 69 3 stone_bricks", "Changed the block")
+                check("setblock 0 70 3 whitehour:ward_lantern", "Changed the block")
+                check("execute if block 0 70 3 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+                check("setblock 3 70 3 whitehour:gauge_post", "Changed the block")
+                check("tp Capture 3.5 70 0.5 0 20", "Teleported")
+                wait_for(process, client / "jade_gauge.png")
+                check("tp Capture 0.5 70 0.5 0 20", "Teleported")
+                wait_for(process, client / "jade_lantern.png")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -137,7 +158,7 @@ def capture(directory, output, runtime, mod, frames, size):
         raise RuntimeError("Expected Vulkan, refusing to compare a fallback renderer")
     output.mkdir(parents=True, exist_ok=True)
     results = {"renderer": "Vulkan " + device[1], "scenes": {}}
-    for scene in ("menu", "ui", "fog", "event"):
+    for scene in SCENES:
         data = json.loads((client / f"{scene}.json").read_text())
         if len(data["samples"]) != frames:
             raise RuntimeError(f"Incomplete measurement for {scene}")
@@ -166,7 +187,8 @@ def main():
     head, runtime = environment()
     for side, mod in (("base", args.base), ("head", head)):
         with tempfile.TemporaryDirectory(prefix="capture-") as work:
-            capture(Path(work), BUILD / "comparison" / side, runtime, mod, args.frames, args.width)
+            capture(Path(work), BUILD / "comparison" / side, runtime, mod, args.frames, args.width,
+                    baseline=side == "base")
 
 
 if __name__ == "__main__":

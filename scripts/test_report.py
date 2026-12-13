@@ -77,6 +77,22 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different dimensions"):
             report.generate(self.folder)
 
+    def test_jade_previews_focus_on_the_tooltip_but_count_the_whole_frame(self):
+        for scene in ("jade_gauge", "jade_lantern"):
+            before = Image.new("RGB", (960, 540))
+            after = before.copy()
+            after.putpixel((480, 70), (255, 255, 255))
+            after.putpixel((0, 500), (255, 255, 255))
+            before.save(self.folder / "base" / f"{scene}.png")
+            after.save(self.folder / "head" / f"{scene}.png")
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        for scene in ("jade_gauge", "jade_lantern"):
+            self.assertEqual(changes[scene], [2, 960 * 540])
+            with Image.open(self.output / f"{scene}.png") as strip:
+                self.assertEqual(strip.size, (3 * 480 + 16, 144 + 24 + 4))
+                self.assertEqual(strip.getpixel((8 + 480 + 240, 24 + 70)), (255, 255, 255))
+
     def publish(self, comments, sha=SHA, *, upload_denied=False):
         writes, uploads = [], []
 
@@ -120,9 +136,11 @@ class ComparisonTests(unittest.TestCase):
         report.generate(self.folder)
         os.environ["BENCHMARK_ATTACHMENTS_TOKEN"] = "upload"
         writes, uploads = self.publish([[]])
-        self.assertEqual(uploads, ["upload", "upload"])  # Three identical strips, one changed.
+        self.assertEqual(uploads, ["upload", "upload"])  # Identical strips share an upload.
         body = writes[0][2]
-        self.assertEqual(body.count(f"]({URL})"), 4)
+        self.assertEqual(body.count(f"]({URL})"), len(report.SCENES))
+        self.assertIn("#### Jade · Mist Gauge", body)
+        self.assertIn("#### Jade · Ward Lantern", body)
         human = {"id": 5, "user": {"login": "human"}, "body": body}
         bot = {"id": 7, "user": {"login": "github-actions[bot]"}, "body": body}
         writes, uploads = self.publish([[human], [bot]])

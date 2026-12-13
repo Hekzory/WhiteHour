@@ -1,0 +1,9 @@
+{
+  "match": {
+    "type": "minecraft:player",
+    "slots": {
+      "weapon.*": { "items": "whitehour:ward_lantern" }
+    }
+  },
+  "luminance": 9
+}

@@ -24,6 +24,11 @@ and dedicated worlds. Back up your world before installing or upgrading.
   chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
   state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
   Moving the lantern or removing its base resets it. There is no fuel cost.
+* With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
+  in either hand lights the path at level 9. Only a placed, ready lantern holds back the mist.
+* With [Jade](https://modrinth.com/mod/jade) on both sides, look at a lantern or gauge
+  within reach to read the same information as a manual inspection. The server checks
+  your line of sight. Reading the tooltip does not activate the instrument.
 * On exposed ground, disorientation builds over about four minutes. Take shelter to
   recover. On a first login during a dense wave you have 30 seconds before further buildup.
   A reconnect cannot renew the grace period. No damage, movement changes or teleportation.
@@ -47,8 +52,22 @@ settings. Missing keys take their defaults.
 
 | File | Options |
 | --- | --- |
-| `server.json` | Phase durations, dimensions, density heights, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
-| `client.json` | `quality` (0 light, 1 balanced, 2 detailed), `sounds`, `silhouettes`, `volume` (0–1) and `intervalSeconds` (5–600) |
+| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), phantom `sounds` and `volume` (0–1) |
+
+`visibilityBlocks` (12–96, default 50) is the distance at which a uniform, fully dense
+bank of mist hides about 98% of the scene before disorientation. The actual view varies
+with altitude, wind and ward light. All lighting presets sample the same density at the
+same points. Use `/whitehour reload` to change this distance for everyone in a running world.
+
+The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
+typical delay. Set `silhouettes` to `false` to disable both still and moving figures.
+The same rules apply in single-player through the integrated server.
+
+**Upgrading from alpha.2** — Update the server and all clients together. Fabric checks
+versions before joining and may label an older installation as missing. Old
+`intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
+the defaults, put these keys in `server.json`.
 
 The two height settings initialize new saves. Existing worlds retain their boundary across reloads
 and updates. Optional Mod Menu and YetAnotherConfigLib (YACL) expose the client settings in Mods → White Hour.
@@ -87,9 +106,15 @@ Fabric world and check shelter, lanterns and saved state.
 Each PR runs a clean client and loopback server twice on one runner, first at the base SHA,
 then at the PR head. A separate capture mod pins wind time, light flicker, camera and the
 apparition's pose. It is absent from both release JARs. The main menu, White Hour settings,
-a view over the fog and a roadside encounter each get a warm-up and 100 consecutive frame
-intervals. Screenshots are taken afterwards. Older versions without settings show the Mod
-Menu list in that scene.
+a view over the fog, a roadside encounter and two Jade tooltips each get a warm-up and
+100 consecutive frame intervals. Screenshots are taken afterwards. Older versions without
+settings show the Mod Menu list in that scene.
+
+Both runs install the same Jade build on client and server. After the encounter the
+camera looks at a Mist Gauge and a ready Ward Lantern in turn. Capture waits for Jade
+to draw the correct block name and all three readings. A baseline without the integration
+shows Jade's standard block tooltip. The report enlarges the tooltip area for readability
+and counts changed pixels across the full frame.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

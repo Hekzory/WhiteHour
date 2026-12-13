@@ -2,7 +2,6 @@ package dev.hekzory.whitehour;
 
 import com.mojang.brigadier.CommandDispatcher;
 import dev.hekzory.whitehour.world.WardSystem;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -88,8 +87,10 @@ final class HourCommands {
         for (String id : IllusionCue.NAMES) {
             target.then(literal(id).executes(ctx -> {
                 var player = EntityArgument.getPlayer(ctx, "player");
-                if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return 0;
-                ServerPlayNetworking.send(player, new IllusionCue(id));
+                if (!Exposure.request(player, id)) {
+                    ctx.getSource().sendFailure(Component.literal("Cue disabled or unavailable: " + id));
+                    return 0;
+                }
                 ctx.getSource().sendSuccess(() -> Component.literal("Requested " + id), false);
                 return 1;
             }));

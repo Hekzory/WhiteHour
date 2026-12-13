@@ -98,7 +98,7 @@ def publish(folder):
         artifact = os.environ["ARTIFACT_URL"]
         if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/actions/runs/\d+/artifacts/\d+", artifact):
             raise ValueError("Invalid comparison artifact link")
-        body += (f"\n[Download all four scene comparisons]({artifact}). "
+        body += (f"\n[Download all scene comparisons]({artifact}). "
                  "Unzip and open `report/index.html` to see the before, after and pixel difference views.\n")
     if previous:
         endpoint = f"repos/{repo}/issues/comments/{previous['id']}"

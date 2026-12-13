@@ -11,7 +11,7 @@ layout(std140) uniform Volume {
     vec4 Profile;   // ceiling, dense height, wave strength, local exposure
     vec4 Light;     // solar direction XY, rain brightness, disorientation
     vec4 Trace;     // quality, shelter, lantern count and radius
-    vec4 RoofEye;   // camera position relative to the local outdoor height field
+    vec4 RoofEye;   // camera position relative to the local outdoor height field, server visibility
     vec4 Lanterns[8];
 };
 
@@ -34,14 +34,9 @@ vec2 drift(vec3 point) {
     vec3 p = point * vec3(0.0625, 0.125, 0.0625);
     vec3 wind = vec3(256.0, 0.0, 128.0) * Eye.w;
     float bank = mist(p + wind);
-    float n = bank;
-    if (Trace.x > 0.5) {
-        vec3 folds = 3.0 * p.zyx + 2.0 * wind.zyx + vec3(6, 11, 37);
-        folds.y += (bank - 0.5) * 1.8;
-        n = mix(bank, mist(folds), 0.36);
-    }
-    if (Trace.x > 1.5) n = mix(n, mist(7.0 * p + 5.0 * wind), 0.18);
-    return vec2(bank, n);
+    vec3 folds = 3.0 * p.zyx + 2.0 * wind.zyx + vec3(6, 11, 37);
+    folds.y += (bank - 0.5) * 1.8;
+    return vec2(bank, mix(bank, mist(folds), 0.36));
 }
 
 float lanternDistanceSquared(vec3 point) {
@@ -77,9 +72,9 @@ void main() {
     // Below the cloud deck the first metres matter most. Saturate long rays
     // gradually so mountains near the upper boundary still emerge naturally.
     float nearDensity = smoothstep(0.15, 0.88, (ceiling - Eye.y) / span);
-    float reach = min(exitDistance - entry, mix(144.0, 78.0, nearDensity));
-    int budget = Trace.x < 0.5 ? 7 : (Trace.x < 1.5 ? 14 : 26);
-    int steps = min(budget, int(ceil(reach * 0.60)) + 3);
+    float reach = min(exitDistance - entry, mix(144.0, max(78.0, RoofEye.w * 1.5), nearDensity));
+    // All clients integrate the same density at the same sample positions.
+    int steps = min(14, int(ceil(reach * 0.60)) + 3);
     float invSteps = 1.0 / float(steps);
     float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
     float day = smoothstep(-0.2, 0.35, Light.y);
@@ -92,7 +87,9 @@ void main() {
     sky += vec3(0.15, 0.11, 0.065) * glow * day;
     vec3 sunlight = vec3(0.51, 0.21, 0.065) * twilight * (0.27 + 0.73 * glow);
     vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
-    float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z;
+    // At unit density 2% of the scene remains at the requested range. Account
+    // for three clear blocks and the four-block smooth ramp (two more blocks).
+    float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - 5.0));
 
     // Very shallow rays can enter the layer hundreds of blocks away. Fade
     // subpixel detail before distant crests turn into a flickering horizon.
@@ -136,7 +133,7 @@ void main() {
         float nearAir = smoothstep(entry, entry + 4.0, distanceAlongRay);
         float opacity = 1.0 - exp(-extinction * density * nearAir * (next - previous));
 
-        // One coarse probe gives crests a sunward rim and a cool lee side.
+        // Quality affects scattered light only, never transmission.
         // Fine strands follow that light without repeating the detail octaves.
         float relief = 0.0;
         if (Trace.x > 0.5 && crest > 0.0) {
@@ -145,6 +142,10 @@ void main() {
         }
         float rim = crest * (0.56 + 0.44 * n + 1.3 * relief);
         vec3 shade = sky * (0.63 + 0.27 * n + 0.34 * rim);
+        if (Trace.x > 1.5) {
+            float strands = mist(world * vec3(0.4375, 0.875, 0.4375) + 5.0 * wind);
+            shade += sky * (0.09 * detail * (strands - 0.5));
+        }
         shade -= shadow * (1.0 - rim);
         shade += sunlight * (0.17 + 1.12 * rim);
         shade += vec3(0.26, 0.13, 0.025) * warmth;

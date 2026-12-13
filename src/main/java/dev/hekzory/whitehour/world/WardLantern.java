@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.WhiteHour;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -47,15 +48,23 @@ final class WardLantern extends BlockEntity {
 
     void inspect(ServerPlayer player) {
         refresh(player.level());
+        WardSystem.showReading(player, inspection());
+        if (active()) WardSystem.showField(player, getBlockPos());
+    }
+
+    List<Component> inspection() {
         if (active()) {
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.active", WhiteHour.config().lanternRadius));
-            WardSystem.showField(player, getBlockPos());
-        } else if (charge.deadline() >= 0) {
-            long remaining = (charge.deadline() - WhiteHour.clearTicks() + 19) / 20;
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.preparing", remaining));
-        } else {
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.inactive"));
+            return List.of(Component.translatable("whitehour.ward.active"),
+                    Component.translatable("whitehour.ward.range", WhiteHour.config().lanternRadius),
+                    Component.translatable("whitehour.ward.sight"));
         }
+        if (charge.deadline() >= 0) {
+            long remaining = (charge.deadline() - WhiteHour.clearTicks() + 19) / 20;
+            return List.of(Component.translatable("whitehour.ward.preparing"),
+                    Component.translatable("whitehour.ward.remaining", remaining));
+        }
+        return List.of(Component.translatable("whitehour.ward.inactive"),
+                Component.translatable("whitehour.ward.base"));
     }
 
     @Override

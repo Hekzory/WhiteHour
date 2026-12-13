@@ -80,3 +80,5 @@ tasks.register('smokeRuntime') {
         manifest.get().asFile.setText([mod.get().asFile, api, launcher.asPath].join('\n'), 'UTF-8')
     }
 }
+
+apply from: 'gradle/comparison.gradle'

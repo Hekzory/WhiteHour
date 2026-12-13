@@ -1,0 +1,49 @@
+name: Publish the frame comparison
+
+on:
+  workflow_call:
+    inputs:
+      artifact-url:
+        required: true
+        type: string
+    secrets:
+      BENCHMARK_ATTACHMENTS_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: comparison-comment-${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out the trusted comparison publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # The first alpha predates the publisher. Use its reviewed bootstrap
+          # commit for that one base revision and the base itself thereafter.
+          ref: >-
+            ${{ github.event.pull_request.base.sha == 'b070a3aa1dcec2457a82a5dcb072af1bd096eb5d'
+                && '047e0925e92193a713c527b90e693cc2df09e10d'
+                || github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Download the captures and measurements from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name whitehour-comparison --dir "$RUNNER_TEMP/comparison"
+      - name: Update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BENCHMARK_ATTACHMENTS_TOKEN: ${{ secrets.BENCHMARK_ATTACHMENTS_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_URL: ${{ inputs.artifact-url }}
+        run: python3 scripts/report_comment.py "$RUNNER_TEMP/comparison"

@@ -82,6 +82,29 @@ for a development client. After accepting the [Minecraft EULA](https://aka.ms/Mi
 run `MINECRAFT_EULA=true python3 scripts/smoke.py` to boot the packaged mod twice in a temporary
 Fabric world and check shelter, lanterns and saved state.
 
+## Comparing a change
+
+Each PR runs a clean client and loopback server twice on one runner, first at the base SHA,
+then at the PR head. A separate capture mod pins wind time, light flicker, camera and the
+apparition's pose. It is absent from both release JARs. The main menu, White Hour settings,
+a view over the fog and a roadside encounter each get a warm-up and 100 consecutive frame
+intervals. Screenshots are taken afterwards. Older versions without settings show the Mod
+Menu list in that scene.
+
+The PR comment links the comparison or embeds the images. The Actions artifact contains
+`report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at
+960×540. Treat the median and p95 deltas as a regression signal on that runner. They
+include the game loop and frame presentation, so GPU-only timings require a separate profiler.
+
+To repeat on a Vulkan desktop with Java 25, Python 3 and Pillow 10.1+, build the base
+JAR separately, then run these commands after accepting the Minecraft EULA.
+
+```sh
+./gradlew prepareComparison downloadAssets
+MINECRAFT_EULA=true python3 scripts/benchmark.py /path/to/base.jar --width 1920 --frames 2000
+BASE_SHA=$(git rev-parse origin/main) HEAD_SHA=$(git rev-parse HEAD) python3 scripts/report.py build/comparison
+```
+
 ## Releases
 
 Update `version` in `gradle.properties` and open a PR to `main` from a branch such as

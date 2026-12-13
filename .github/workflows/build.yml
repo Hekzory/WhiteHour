@@ -50,8 +50,75 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  comparison:
+    if: github.event_name == 'pull_request' && (github.event.action != 'closed' || (github.event.pull_request.merged && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || github.event.pull_request.head.sha }}
+      MINECRAFT_EULA: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Install software Vulkan and a virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 python3-pil
+          /usr/bin/python3 -m unittest discover -s scripts
+      - name: Build both revisions and one capture harness
+        run: |
+          ./gradlew -p base jar
+          ./gradlew prepareComparison downloadAssets
+      - name: Capture the four scenes on the same Vulkan device
+        env:
+          SDL_VIDEO_DRIVER: x11
+          ALSOFT_DRIVERS: 'null'
+          SDL_AUDIODRIVER: dummy
+        run: |
+          base_jar=$(find base/build/libs -maxdepth 1 -name 'whitehour-*.jar' ! -name '*-sources.jar')
+          test -f "$base_jar"
+          xvfb-run -a -s '-screen 0 1280x720x24 +extension GLX' python3 scripts/benchmark.py "$base_jar"
+          /usr/bin/python3 scripts/report.py build/comparison
+          cat build/comparison/report/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Save captures, frame samples and visual comparisons
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: whitehour-comparison
+          path: build/comparison/
+          retention-days: 7
+          if-no-files-found: error
+
+  comment:
+    needs: comparison
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    uses: ./.github/workflows/report-comment.yml
+    with:
+      artifact-url: ${{ needs.comparison.outputs.artifact-url }}
+    secrets:
+      BENCHMARK_ATTACHMENTS_TOKEN: ${{ secrets.BENCHMARK_ATTACHMENTS_TOKEN }}
+
   publish:
-    needs: build
+    needs: [build, comparison]
     if: github.event.action == 'closed' && github.event.pull_request.merged && needs.build.outputs.tag != '' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -80,4 +147,4 @@ jobs:
           gh release create "$TAG" --verify-tag "${args[@]}" \
             --title "White Hour ${TAG#v}" --generate-notes \
             --notes "Install the main JAR on both client and server with Fabric API. The sources JAR is for developers." \
-            *.jar release.json SHA512SUMS
+            ./*.jar release.json SHA512SUMS

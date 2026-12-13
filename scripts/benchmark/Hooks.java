@@ -1,0 +1,56 @@
+package dev.hekzory.capture.mixin;
+
+import com.mojang.blaze3d.platform.FramerateLimitTracker;
+import dev.hekzory.capture.Scenes;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
+import net.minecraft.client.renderer.GameRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(Minecraft.class)
+abstract class FrameHook {
+    @Inject(method = "renderFrame", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;render()V", shift = At.Shift.AFTER))
+    private void capture(boolean tick, CallbackInfo info) {
+        Scenes.frame((Minecraft) (Object) this);
+    }
+}
+
+@Mixin(FramerateLimitTracker.class)
+abstract class Uncapped {
+    // Menus normally have an independent 60 FPS ceiling.
+    @Inject(method = "getFramerateLimit", at = @At("HEAD"), cancellable = true)
+    private void uncap(CallbackInfoReturnable<Integer> result) {
+        result.setReturnValue(260);
+    }
+}
+
+@Mixin(GameRenderer.class)
+abstract class FixedClock {
+    @Inject(method = "render", at = @At("HEAD"))
+    private void fixWind(CallbackInfo info) {
+        var frame = ((GameRenderer) (Object) this).gameRenderState();
+        frame.lightmapRenderState.blockFactor = 1.4f; // Remove random torch flicker.
+        var level = frame.levelRenderState;
+        level.gameTime = 12600;
+        level.worldPartialTicks = 0;
+    }
+}
+
+@Mixin(MouseHandler.class)
+abstract class FixedMouse {
+    @Inject(method = {"getScaledXPos(Lcom/mojang/blaze3d/platform/Window;)D",
+            "getScaledYPos(Lcom/mojang/blaze3d/platform/Window;)D"}, at = @At("HEAD"), cancellable = true)
+    private void noHover(CallbackInfoReturnable<Double> result) {
+        result.setReturnValue(-1.0);
+    }
+
+    @Inject(method = {"grabMouse", "handleAccumulatedMovement"}, at = @At("HEAD"), cancellable = true)
+    private void fixedView(CallbackInfo info) {
+        info.cancel();
+    }
+}

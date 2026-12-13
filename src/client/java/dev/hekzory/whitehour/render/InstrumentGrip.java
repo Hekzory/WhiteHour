@@ -14,8 +14,8 @@ import org.joml.Vector3f;
 
 /** Offsets in blocks from the displayed model centre to the grip in the right hand. */
 public record InstrumentGrip(float outward, float height, float depth) {
-    // Let the outer end of the bail meet the underside of the fist, clear of the lid.
-    private static final InstrumentGrip LANTERN = new InstrumentGrip(0.108f, 0.315f, -0.04f);
+    // The carried lantern has a taller handle than the block placed in the world.
+    private static final InstrumentGrip LANTERN = new InstrumentGrip(0.065f, 0.34f, 0.03f);
     private static final InstrumentGrip GAUGE = new InstrumentGrip(0.075f, -0.085f, -0.035f);
     private static final InstrumentGrip CLOCK = new InstrumentGrip(0.085f, -0.10f, -0.045f);
 

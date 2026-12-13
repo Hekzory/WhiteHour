@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "whitehour_capture",
+  "name": "White Hour Capture",
+  "version": "1.0.0",
+  "environment": "client",
+  "mixins": ["capture.mixins.json"],
+  "depends": {"whitehour": "*", "modmenu": "*", "yet_another_config_lib_v3": "*"}
+}

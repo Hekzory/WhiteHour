@@ -1,0 +1,40 @@
+// The same test-only Fabric mod drives both packaged revisions. It is never in the release JAR.
+def benchmarkClasses = tasks.register('compileBenchmark', JavaCompile) {
+    source fileTree('scripts/benchmark') { include '*.java' }
+    classpath = sourceSets.client.compileClasspath + sourceSets.client.output
+    destinationDirectory = layout.buildDirectory.dir('benchmark-classes')
+    options.compilerArgs.add('-proc:none')
+}
+
+def benchmarkJar = tasks.register('benchmarkJar', Jar) {
+    from(benchmarkClasses) { include '**/*.class' }
+    from('scripts/benchmark') { include '*.json' }
+    archiveFileName = 'capture.jar'
+    destinationDirectory = layout.buildDirectory.dir('benchmark')
+}
+
+tasks.register('prepareComparison') {
+    dependsOn tasks.smokeRuntime, benchmarkJar
+    def runtime = configurations.clientRuntimeClasspath.incoming.artifactView {
+        componentFilter { component ->
+            !(component instanceof ModuleComponentIdentifier &&
+                component.group in ['net.fabricmc.fabric-api', 'io.github.llamalad7'])
+        }
+    }.files
+    def ui = configurations.clientCompileClasspath.filter {
+        it.name.startsWith('modmenu-') || it.name.startsWith('yet-another-config-lib-')
+    }
+    doLast {
+        def path = layout.buildDirectory.dir('benchmark').get().asFile
+        def loomCache = new File(gradle.gradleUserHomeDir, 'caches/fabric-loom')
+        def vanilla = new File(loomCache, "${minecraft_version}/minecraft-client.jar")
+        def info = new groovy.json.JsonSlurper().parse(new File(vanilla.parent, 'mojang_minecraft_info.json'))
+        // Use the official complete game JAR, as a launcher would, instead of Loom's split JARs.
+        def cp = runtime.filter { !it.name.startsWith('minecraft-') } + files(vanilla)
+        assert vanilla.isFile() && ui.files.size() == 2
+        new File(path, 'runtime.json').text = groovy.json.JsonOutput.toJson([
+            client: cp.asPath, ui: ui.files*.absolutePath, version: minecraft_version,
+            assets: new File(loomCache, 'assets').absolutePath, index: info.assetIndex.id
+        ])
+    }
+}

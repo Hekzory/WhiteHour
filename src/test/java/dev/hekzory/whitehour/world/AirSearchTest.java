@@ -38,6 +38,33 @@ class AirSearchTest {
     }
 
     @Test
+    void directExitNeedsOnePassButASeparateBreachStillWins() {
+        int[] starts = {0};
+        AirSearch.Room hallway = (x, y, z) -> {
+            if (y != 0 || z != 0) return CLOSED;
+            if (x == 0) starts[0]++;
+            return x == 2 ? OPEN_DOOR : x == 3 ? OUTSIDE : AIR;
+        };
+        assertEquals(DOOR, search.route(hallway));
+        assertEquals(1, starts[0]);
+        assertEquals(OPEN, search.route((x, y, z) -> x == -6 ? OUTSIDE : hallway.sample(x, y, z)));
+    }
+
+    @Test
+    void doorAndPorchRespectTheRemainingTravelDistance() {
+        AirSearch.Room porch = (x, y, z) -> {
+            if (y != 0 || z != 0 || x < 0) return CLOSED;
+            return x == 2 ? OPEN_DOOR : x == 4 ? OUTSIDE : AIR;
+        };
+        assertEquals(SEALED, new AirSearch(2).route((x, y, z) -> {
+            assertTrue(Math.abs(x) + Math.abs(y) + Math.abs(z) <= 2);
+            return porch.sample(x, y, z);
+        }));
+        assertEquals(SEALED, new AirSearch(3).route(porch));
+        assertEquals(DOOR, new AirSearch(4).route(porch));
+    }
+
+    @Test
     void graceFollowsRoomOccupantsUntilTheyStepOutside() {
         AirSearch.DoorGrace door = new AirSearch.DoorGrace();
         assertFalse(door.protectedAt(DOOR, 0, 100));

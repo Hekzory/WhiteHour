@@ -82,6 +82,7 @@ final class Shelter {
         private final ServerLevel level;
         private final BlockPos origin;
         private final int ceiling;
+        private BlockState lastWall;
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
         Room(ServerLevel level, BlockPos origin, int ceiling) {
@@ -100,13 +101,18 @@ final class Shelter {
 
             BlockState block = chunk.getBlockState(pos);
             if (!block.isAir()) {
+                if (block == lastWall) return AirSearch.Cell.CLOSED;
                 if (block.is(DOORS)) {
                     return block.getValueOrElse(BlockStateProperties.OPEN, false)
                             ? AirSearch.Cell.OPEN_DOOR : AirSearch.Cell.CLOSED;
                 }
                 if (!block.is(PERMEABLE) && (block.is(SEALED)
                         || block.getBlock() instanceof StainedGlassPaneBlock || !block.getFluidState().isEmpty()
-                        || block.isCollisionShapeFullBlock(chunk, pos))) return AirSearch.Cell.CLOSED;
+                        || block.isCollisionShapeFullBlock(chunk, pos))) {
+                    // Repeated wall material is common. Only reuse static shapes within this search.
+                    if (!block.getBlock().hasDynamicShape()) lastWall = block;
+                    return AirSearch.Cell.CLOSED;
+                }
             }
             // Glass roofs block motion but need not block skylight. Tree canopies should let fog in.
             int roof = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);

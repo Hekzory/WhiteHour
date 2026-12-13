@@ -20,5 +20,22 @@
   "whitehour.clock.warning": "Mist is rising · White Hour in %s min %s s",
   "whitehour.clock.whiteout": "White Hour · %s min %s s until the mist recedes",
   "whitehour.clock.retreat": "Clearing in %s min %s s",
-  "whitehour.map.obscured": "The fog hides your bearings. Find shelter."
+  "whitehour.map.obscured": "The fog hides your bearings. Find shelter.",
+  "whitehour.settings.title": "White Hour",
+  "whitehour.settings.category": "Mist and illusions",
+  "whitehour.settings.quality": "Mist detail",
+  "whitehour.settings.quality.0": "Low",
+  "whitehour.settings.quality.1": "Balanced",
+  "whitehour.settings.quality.2": "High",
+  "whitehour.settings.quality.description": "Higher detail smooths the layers of mist and uses more GPU time. Try Low if the game slows down during a White Hour.",
+  "whitehour.settings.silhouettes": "Silhouettes",
+  "whitehour.settings.silhouettes.description": "Show fleeting figures when you spend a long time in the mist. Other players cannot see them.",
+  "whitehour.settings.sounds": "Phantom sounds",
+  "whitehour.settings.sounds.description": "Play footsteps, creaking doors and distant bells in the mist. Village warning bells still ring when this is off.",
+  "whitehour.settings.volume": "Sound volume",
+  "whitehour.settings.volume.description": "Adjust the volume of phantom sounds. Minecraft's ambient sound volume also applies.",
+  "whitehour.settings.interval": "Event interval",
+  "whitehour.settings.interval.description": "Typical time between illusions. The delay varies with each event. Higher values give you longer quiet spells.",
+  "whitehour.settings.seconds": "%s s",
+  "whitehour.settings.error": "Could not save your settings."
 }

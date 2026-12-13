@@ -1,0 +1,149 @@
+"""Frame comparison and bot comment checks. No GitHub writes."""
+
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import report
+import report_comment as comment
+from PIL import Image
+
+SHA = "a" * 40
+URL = "https://github.com/user-attachments/assets/7b321c58-2e13-4998-b7ed-083c15a93ae8"
+ARTIFACT = "https://github.com/test/mod/actions/runs/99/artifacts/42"
+
+
+class ComparisonTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.output = self.folder / "report"
+        self.enterContext(patch.dict(
+            os.environ, HEAD_SHA=SHA, BASE_SHA="b" * 40, GITHUB_REPOSITORY="test/mod",
+            GITHUB_REPOSITORY_ID="45", ARTIFACT_URL=ARTIFACT, PR_NUMBER="2", BENCHMARK_ATTACHMENTS_TOKEN="", GH_TOKEN="job",
+        ))
+        for side in ("base", "head"):
+            path = self.folder / side
+            path.mkdir()
+            for scene in report.SCENES:
+                image = Image.new("RGB", (192, 96))
+                if side == "head" and scene == "fog":
+                    image.putpixel((1, 1), (0, 0, 1))
+                image.save(path / f"{scene}.png")
+            (path / "metrics.json").write_text(json.dumps({
+                "renderer": "Vulkan (Mesa llvmpipe)",
+                "uiFallback": side == "base",
+                "scenes": {name: [4, 8, 24] if side == "base" else [5, 6, 30] for name in report.SCENES},
+            }))
+
+    def test_timings(self):
+        self.assertEqual(report.timings(list(range(20, 0, -1))), (10.5, 19))
+        for bad in ([], [0], [-4], [True], [float("inf")], [float("nan")], ["10"], 8):
+            with self.assertRaises(ValueError):
+                report.timings(bad)
+
+    def test_gallery_and_native_pixel_count(self):
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        self.assertEqual(changes["fog"], [1, 192 * 96])
+        self.assertEqual(changes["menu"], [0, 192 * 96])
+        md = (self.output / "report.md").read_text()
+        self.assertIn("8.00 → 6.00 | -25.0%", md)
+        self.assertIn("24.00 → 30.00 | +25.0%", md)
+        self.assertEqual(md.count("n/a"), 2)
+        html = (self.output / "index.html").read_text()
+        for scene in report.SCENES:
+            self.assertIn(f'src="{scene}.png"', html)
+            self.assertTrue((self.output / f"{scene}.png").is_file())
+        with Image.open(self.output / "fog.png") as strip:
+            self.assertEqual(strip.getpixel((4 + 1, 22 + 1)), (0, 0, 0))
+            self.assertEqual(strip.getpixel((8 + 192 + 1, 22 + 1)), (0, 0, 1))
+            self.assertEqual(strip.getpixel((12 + 384 + 1, 22 + 1)), (8, 3, 1))
+
+    def test_bad_inputs_are_not_comparable(self):
+        path = self.folder / "head" / "metrics.json"
+        valid = json.loads(path.read_text())
+        for patch_data in ({"renderer": "Other GPU"}, {"renderer": "foo\n@user"}, {"scenes": {}}, {"uiFallback": 1}):
+            path.write_text(json.dumps(valid | patch_data))
+            with self.assertRaises(ValueError):
+                report.load_metrics(self.folder)
+        path.write_text(json.dumps(valid))
+        Image.new("RGB", (128, 64)).save(self.folder / "head/menu.png")
+        with self.assertRaisesRegex(ValueError, "different dimensions"):
+            report.generate(self.folder)
+
+    def publish(self, comments, sha=SHA, *, upload_denied=False):
+        writes, uploads = [], []
+
+        def api(method, endpoint, *args, **kwargs):
+            if endpoint.endswith("/pulls/2"):
+                return {"state": "open", "head": {"sha": sha}}
+            if method == "GET":
+                return comments
+            if endpoint.startswith("https://uploads.github.com"):
+                uploads.append(kwargs["token"])
+                if upload_denied:
+                    raise subprocess.CalledProcessError(1, ["gh", "api"], stderr="HTTP 403")
+                return {"url": URL}
+            writes.append((method, endpoint, json.loads(kwargs["body"])["body"]))
+
+        with patch.object(comment, "api", side_effect=api), patch("builtins.print"):
+            comment.publish(self.folder)
+        return writes, uploads
+
+    def test_untrusted_markdown_is_never_posted_and_stale_runs_are_skipped(self):
+        report.generate(self.folder)
+        (self.output / "report.md").write_text("untrusted @mention")
+        writes, uploads = self.publish([[]], upload_denied=True)
+        self.assertEqual(uploads, ["job"])
+        self.assertEqual(writes[0][:2], ("POST", "repos/test/mod/issues/2/comments"))
+        self.assertIn(ARTIFACT, writes[0][2])
+        self.assertNotIn("@mention", writes[0][2])
+        self.assertEqual(self.publish([[]], sha="old"), ([], []))
+        os.environ["ARTIFACT_URL"] = "https://other.invalid"
+        with self.assertRaises(ValueError):
+            self.publish([[]], upload_denied=True)
+
+    def test_default_token_is_tried_before_linking_the_artifact(self):
+        report.generate(self.folder)
+        writes, uploads = self.publish([[]])
+        self.assertEqual(uploads, ["job", "job"])
+        self.assertIn(URL, writes[0][2])
+        self.assertNotIn(ARTIFACT, writes[0][2])
+
+    def test_native_attachments_are_cached_and_only_bot_comments_are_edited(self):
+        report.generate(self.folder)
+        os.environ["BENCHMARK_ATTACHMENTS_TOKEN"] = "upload"
+        writes, uploads = self.publish([[]])
+        self.assertEqual(uploads, ["upload", "upload"])  # Three identical strips, one changed.
+        body = writes[0][2]
+        self.assertEqual(body.count(f"]({URL})"), 4)
+        human = {"id": 5, "user": {"login": "human"}, "body": body}
+        bot = {"id": 7, "user": {"login": "github-actions[bot]"}, "body": body}
+        writes, uploads = self.publish([[human], [bot]])
+        self.assertEqual(uploads, [])
+        self.assertEqual(writes[0][:2], ("PATCH", "repos/test/mod/issues/comments/7"))
+        self.assertFalse(comment.cached(body.replace("github.com", "other.invalid")))
+        (self.output / "fog.png").write_bytes(b"not a PNG")
+        with self.assertRaises(ValueError):
+            self.publish([[bot]])
+
+    def test_only_uploads_get_the_attachment_credential(self):
+        os.environ.update(GH_TOKEN="job", BENCHMARK_ATTACHMENTS_TOKEN="secret", GH_DEBUG="api")
+        with patch.object(subprocess, "run") as process:
+            process.return_value.stdout = "{}"
+            for token in (None, "secret"):
+                comment.api("GET", "endpoint", token=token)
+                env = process.call_args.kwargs["env"]
+                self.assertEqual(env["GH_TOKEN"], token or "job")
+                self.assertNotIn("BENCHMARK_ATTACHMENTS_TOKEN", env)
+                self.assertNotIn("GH_DEBUG", env)
+
+
+if __name__ == "__main__":
+    unittest.main()

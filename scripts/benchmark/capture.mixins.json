@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.hekzory.capture.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["FrameHook", "Uncapped", "FixedClock", "FixedMouse"],
+  "injectors": {"defaultRequire": 1}
+}

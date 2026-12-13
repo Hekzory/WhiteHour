@@ -13,12 +13,17 @@
   "environment": "*",
   "entrypoints": {
     "main": ["dev.hekzory.whitehour.WhiteHour"],
-    "client": ["dev.hekzory.whitehour.client.WhiteHourClient"]
+    "client": ["dev.hekzory.whitehour.client.WhiteHourClient"],
+    "modmenu": ["dev.hekzory.whitehour.client.WhiteHourModMenu"]
   },
   "mixins": [
     {"config": "whitehour.illusion.mixins.json", "environment": "client"},
     {"config": "whitehour.render.mixins.json", "environment": "client"}
   ],
+  "suggests": {
+    "modmenu": "*",
+    "yet_another_config_lib_v3": "*"
+  },
   "depends": {
     "minecraft": "26.4",
     "java": ">=25",

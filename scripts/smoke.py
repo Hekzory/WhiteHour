@@ -27,8 +27,8 @@ simulation-distance=3
 
 
 @contextmanager
-def server(directory, classpath):
-    java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java"
+def server(directory, classpath, *, java=None):
+    java = java or (str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java")
     args = [java, "-Xmx1G", "--enable-native-access=ALL-UNNAMED", "-cp", classpath,
             "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"]
     process = subprocess.Popen(args, cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

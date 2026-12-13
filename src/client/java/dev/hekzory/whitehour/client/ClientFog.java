@@ -2,25 +2,45 @@ package dev.hekzory.whitehour.client;
 
 import dev.hekzory.whitehour.ConfigFile;
 import dev.hekzory.whitehour.FogSnapshot;
+import java.io.IOException;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 public final class ClientFog {
-    private static final class Preferences {
+    static final class Preferences {
         int quality = 1;
         boolean sounds = true;
         boolean silhouettes = true;
         float volume = 0.6f;
         int intervalSeconds = 45;
+
+        Preferences copy() {
+            var copy = new Preferences();
+            copy.quality = Math.clamp(quality, 0, 2);
+            copy.sounds = sounds;
+            copy.silhouettes = silhouettes;
+            if (Float.isFinite(volume)) copy.volume = Math.clamp(volume, 0, 1);
+            copy.intervalSeconds = Math.clamp(intervalSeconds, 5, 600);
+            return copy;
+        }
     }
 
-    private static final Preferences prefs = ConfigFile.read("client.json", new Preferences());
+    private static volatile Preferences prefs = ConfigFile.read("client.json", new Preferences()).copy();
     private static volatile FogSnapshot last;
     private static volatile float shown;
 
     private ClientFog() {}
+
+    static Preferences edit() { return prefs.copy(); }
+
+    static void save(Preferences draft) throws IOException {
+        // The screen can stay open after saving. Keep subsequent edits separate from live settings.
+        Preferences next = draft.copy();
+        ConfigFile.write("client.json", next);
+        prefs = next;
+    }
 
     static void receive(FogSnapshot value) {
         if (last == null || !last.dimension().equals(value.dimension())) shown = value.strength();
@@ -68,9 +88,9 @@ public final class ClientFog {
     public static int denseBelow() { return last == null ? 72 : last.denseBelow(); }
     public static int lanternRadius() { return last == null ? 12 : last.lanternRadius(); }
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
-    public static int quality() { return Math.clamp(prefs.quality, 0, 2); }
+    public static int quality() { return prefs.quality; }
     public static boolean sounds() { return prefs.sounds; }
     public static boolean silhouettes() { return prefs.silhouettes; }
-    public static float volume() { return Math.clamp(prefs.volume, 0, 1); }
-    public static int intervalSeconds() { return Math.clamp(prefs.intervalSeconds, 5, 600); }
+    public static float volume() { return prefs.volume; }
+    public static int intervalSeconds() { return prefs.intervalSeconds; }
 }

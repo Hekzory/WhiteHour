@@ -2,6 +2,7 @@ package dev.hekzory.whitehour;
 
 import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.EntityArgument;
 import dev.hekzory.whitehour.world.WardSystem;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -52,6 +53,18 @@ final class HourCommands {
             return 1;
         }));
         root.then(inspect);
+        root.then(literal("exposure").then(argument("player", EntityArgument.player())
+                .then(argument("value", IntegerArgument.integer(0, 100)).executes(ctx -> {
+                    var player = EntityArgument.getPlayer(ctx, "player");
+                    int value = IntegerArgument.getInteger(ctx, "value");
+                    var records = WhiteHour.weather.players;
+                    var old = records.getOrDefault(player.getUUID(), Weather.Traveller.NEW);
+                    records.put(player.getUUID(), new Weather.Traveller(value / 100.0, old.graceUntil()));
+                    WhiteHour.weather.setDirty();
+                    Exposure.update(player, 0);
+                    ctx.getSource().sendSuccess(() -> Component.literal("Disorientation " + value + "%"), false);
+                    return 1;
+                }))));
         dispatcher.register(root);
     }
 

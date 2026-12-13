@@ -1,0 +1,56 @@
+package dev.hekzory.whitehour;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+
+/** Clientbound only. Players receive their own conditions, never another player's state. */
+public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, float strength, float exposure,
+                          float disorientation, boolean sheltered, boolean obscureMaps, int lanternRadius,
+                          List<BlockPos> lanterns) implements CustomPacketPayload {
+    public static final Type<FogSnapshot> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WhiteHour.ID, "fog_v1"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, FogSnapshot> CODEC =
+            StreamCodec.ofMember(FogSnapshot::write, FogSnapshot::read);
+
+    public FogSnapshot {
+        lanterns = List.copyOf(lanterns);
+        if (lanterns.size() > 8 || denseBelow >= ceiling || lanternRadius < 1 || lanternRadius > 32
+                || !normalized(strength) || !normalized(exposure) || !normalized(disorientation)) {
+            throw new IllegalArgumentException("Invalid fog snapshot");
+        }
+    }
+
+    private static boolean normalized(float n) { return n >= 0 && n <= 1; }
+
+    @Override public Type<FogSnapshot> type() { return TYPE; }
+
+    private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeIdentifier(dimension);
+        buf.writeInt(ceiling);
+        buf.writeInt(denseBelow);
+        buf.writeFloat(strength);
+        buf.writeFloat(exposure);
+        buf.writeFloat(disorientation);
+        buf.writeBoolean(sheltered);
+        buf.writeBoolean(obscureMaps);
+        buf.writeByte(lanternRadius);
+        buf.writeByte(lanterns.size());
+        for (BlockPos pos : lanterns) buf.writeBlockPos(pos);
+    }
+
+    private static FogSnapshot read(RegistryFriendlyByteBuf buf) {
+        var dimension = buf.readIdentifier();
+        int ceiling = buf.readInt(), dense = buf.readInt();
+        float strength = buf.readFloat(), exposure = buf.readFloat(), confusion = buf.readFloat();
+        boolean shelter = buf.readBoolean(), obscure = buf.readBoolean();
+        int radius = buf.readUnsignedByte(), count = buf.readUnsignedByte();
+        if (count > 8) throw new IllegalArgumentException("Too many ward lights");
+        List<BlockPos> lights = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) lights.add(buf.readBlockPos());
+        return new FogSnapshot(dimension, ceiling, dense, strength, exposure, confusion, shelter, obscure, radius, lights);
+    }
+}

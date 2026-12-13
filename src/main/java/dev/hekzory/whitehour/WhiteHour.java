@@ -5,7 +5,10 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 
@@ -17,12 +20,16 @@ public final class WhiteHour implements ModInitializer {
     @Override
     public void onInitialize() {
         WardSystem.init();
+        PayloadTypeRegistry.clientboundPlay().register(FogSnapshot.TYPE, FogSnapshot.CODEC);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Exposure.join(handler.player));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> Exposure.forget(handler.player));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> reload());
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             weather = server.getDataStorage().computeIfAbsent(Weather.TYPE);
             weather.setDirty();
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            Exposure.clear();
             WardSystem.clear();
             weather = null;
         });
@@ -38,15 +45,26 @@ public final class WhiteHour implements ModInitializer {
 
     private static void tick(MinecraftServer server) {
         if (weather == null) return;
-        if (weather.tick(config, !server.getPlayerList().getPlayers().isEmpty())) announce(server);
+        var players = server.getPlayerList().getPlayers();
+        boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);
+        if (changed) announce(server);
+        if (activeTicks() % 5 == 0) {
+            for (var player : players) Exposure.update(player, 5);
+        }
     }
 
     static void announce(MinecraftServer server) {
         if (weather.phase == Phase.WARNING) WardSystem.warn(server);
         for (var player : server.getPlayerList().getPlayers()) {
+            Exposure.update(player, 0);
             if (enabled(player.level())) player.sendOverlayMessage(Component.translatable("whitehour.phase." + phase()));
         }
+    }
+
+    /** Most recent conditions on the server thread. Empty before a player joins. */
+    public static java.util.Optional<FogSnapshot> conditions(ServerPlayer player) {
+        return java.util.Optional.ofNullable(Exposure.current(player));
     }
 
     public static ServerConfig config() { return config; }

@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.client;
 
 import dev.hekzory.whitehour.FogSnapshot;
+import dev.hekzory.whitehour.render.FogRenderer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -12,5 +13,6 @@ public final class WhiteHourClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(FogSnapshot.TYPE, (data, context) -> ClientFog.receive(data));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientFog.clear());
         ClientTickEvents.END_CLIENT_TICK.register(ClientFog::tick);
+        FogRenderer.init();
     }
 }

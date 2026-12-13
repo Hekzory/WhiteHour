@@ -15,6 +15,9 @@
     "main": ["dev.hekzory.whitehour.WhiteHour"],
     "client": ["dev.hekzory.whitehour.client.WhiteHourClient"]
   },
+  "mixins": [
+    {"config": "whitehour.render.mixins.json", "environment": "client"}
+  ],
   "depends": {
     "minecraft": "26.4",
     "java": ">=25",

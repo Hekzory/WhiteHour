@@ -19,5 +19,6 @@
   "whitehour.clock.clear": "White Hour in %s min %s s",
   "whitehour.clock.warning": "Mist is rising · White Hour in %s min %s s",
   "whitehour.clock.whiteout": "White Hour · %s min %s s until the mist recedes",
-  "whitehour.clock.retreat": "Clearing in %s min %s s"
+  "whitehour.clock.retreat": "Clearing in %s min %s s",
+  "whitehour.map.obscured": "The fog hides your bearings. Find shelter."
 }

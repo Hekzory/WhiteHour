@@ -19,5 +19,6 @@
   "whitehour.clock.clear": "До Белого часа %s мин %s с",
   "whitehour.clock.warning": "Туман поднимается · До Белого часа %s мин %s с",
   "whitehour.clock.whiteout": "Белый час · Туман начнёт отступать через %s мин %s с",
-  "whitehour.clock.retreat": "Воздух очистится через %s мин %s с"
+  "whitehour.clock.retreat": "Воздух очистится через %s мин %s с",
+  "whitehour.map.obscured": "Туман скрыл ориентиры. Найдите укрытие."
 }

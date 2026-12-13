@@ -16,6 +16,7 @@
     "client": ["dev.hekzory.whitehour.client.WhiteHourClient"]
   },
   "mixins": [
+    {"config": "whitehour.illusion.mixins.json", "environment": "client"},
     {"config": "whitehour.render.mixins.json", "environment": "client"}
   ],
   "depends": {

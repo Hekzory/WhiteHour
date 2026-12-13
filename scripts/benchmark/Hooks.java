@@ -5,9 +5,11 @@ import dev.hekzory.capture.Scenes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.util.RandomSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -52,5 +54,14 @@ abstract class FixedMouse {
     @Inject(method = {"grabMouse", "handleAccumulatedMovement"}, at = @At("HEAD"), cancellable = true)
     private void fixedView(CallbackInfo info) {
         info.cancel();
+    }
+}
+
+// Draw the same apparition even when a revision consumes random numbers to schedule cues.
+@Mixin(targets = "dev.hekzory.whitehour.illusion.Apparition")
+abstract class FixedApparition {
+    @ModifyVariable(method = "find", at = @At("HEAD"), argsOnly = true)
+    private static RandomSource placement(RandomSource original) {
+        return RandomSource.create(681);
     }
 }

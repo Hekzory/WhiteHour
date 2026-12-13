@@ -20,7 +20,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.util.RandomSource;
 
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
@@ -111,8 +110,6 @@ public final class Scenes {
 
     // Keep the real short-lived apparition visible for the full measurement, even on a slow GPU.
     private static void stageSilhouette() throws ReflectiveOperationException {
-        Field seed = field("RANDOM");
-        ((RandomSource) seed.get(null)).setSeed(681);
         age = field("time");
         heldAge = age.getInt(null) + 15;
         Illusions.trigger("silhouette");

@@ -117,17 +117,27 @@ Fabric world and check shelter, lanterns and saved state.
 ## Comparing a change
 
 Each PR runs a clean client and loopback server twice on one runner, first at the base SHA,
-then at the PR head. A separate capture mod pins wind time, light flicker, camera and the
-apparition's pose. It is absent from both release JARs. The main menu, White Hour settings,
-a view over the fog, a roadside encounter and two Jade tooltips each get a warm-up and
-100 consecutive frame intervals. Screenshots are taken afterwards. Older versions without
-settings show the Mod Menu list in that scene.
+then at the PR head. A separate capture mod pins wind time, light flicker, camera and
+poses. It is absent from both release JARs. Each of the twelve scenes gets a warm-up,
+100 consecutive frame intervals and a screenshot. The first four show the main menu,
+White Hour settings, a view over the fog and a roadside apparition. Older versions
+without settings show the Mod Menu list in that scene.
 
 Both runs install the same Jade build on client and server. After the encounter the
 camera looks at a Mist Gauge and a ready Ward Lantern in turn. Capture waits for Jade
 to draw the correct block name and all three readings. A baseline without the integration
 shows Jade's standard block tooltip. The report enlarges the tooltip area for readability
 and counts changed pixels across the full frame.
+
+Two first-person views pair the lantern with the gauge and clock, swapping hands
+between shots. The front view shows two lanterns. The three-quarter view pairs
+a lantern with the gauge.
+
+The unseen passerby is held mid-stride. Earlier versions show the same empty road.
+For the sound-only echo, the capture mod simulates four steps from planks to gravel
+and records the sounds each version queues in `echo-trace.json`. The report plots
+their timing and materials below the screenshot. The chart stays outside the game
+and the pixel comparison.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

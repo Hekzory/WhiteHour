@@ -64,6 +64,7 @@ def stage(check):
     check("weather clear", "clear")
     check("setblock 0 102 0 stone", "Changed the block")
     check("fill -2 69 -8 2 69 64 gravel", "Successfully filled")
+    check("fill -2 69 -8 2 69 -6 oak_planks", "Successfully filled")
     for x, z, height in [(-7, 6, 8), (9, 8, 11), (-8, 18, 12), (7, 25, 16), (-20, 32, 24),
                          (-13, 47, 21), (18, 48, 23), (28, 42, 18), (-37, 45, 28), (32, 31, 26)]:
         top = 70 + height
@@ -109,14 +110,15 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
         port = runtime.get("port", sock.getsockname()[1])
     (world / "eula.txt").write_text("eula=true\n")
     (world / "config/whitehour").mkdir(parents=True)
-    (world / "config/whitehour/server.json").write_text('{"preparationSeconds":0}')
+    # Keep automatic illusions out of long captures. Only the harness triggers cues.
+    (world / "config/whitehour/server.json").write_text('{"preparationSeconds":0,"disorientationSeconds":86400}')
     (world / "server.properties").write_text(PROPERTIES + f"server-port={port}\n")
     # Historical baselines such as alpha.2 only have Jade's standard block tooltip.
     # The candidate must always supply its readings, even if its entrypoint is missing.
     with zipfile.ZipFile(mod) as jar:
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
-            f"-Dcapture.plainJade={str(plain).lower()}",
+            f"-Dcapture.plainJade={str(plain).lower()}", f"-Dcapture.baseline={str(baseline).lower()}",
             "-Drenderpearl.vulkan.allowcpudevice=true", f"-Dcapture.frames={frames}", f"-Dcapture.port={port}",
             "-cp", runtime["client"], "net.fabricmc.loader.impl.launch.knot.KnotClient",
             "--gameDir", ".", "--assetsDir", runtime["assets"], "--assetIndex", runtime["index"],
@@ -134,6 +136,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
                 wait_for(process, client / "fog.png")
                 check("tp Capture 0.5 70 0.5 0 5", "Teleported")
                 wait_for(process, client / "event.png")
+                check("tp Capture 0.5 70 0.5 0 13", "Teleported")
+                wait_for(process, client / "passerby.png")
+                # Turn around only after the client has scheduled the steps behind it.
+                wait_for(process, client / "echo-trace.json")
+                check("tp Capture 0.5 70 0.5 180 19", "Teleported")
+                wait_for(process, client / "echo.png")
                 # Stage these after the encounter so ward protection cannot suppress it.
                 check("whitehour stop", "White Hour · clear")
                 check("setblock 0 69 3 stone_bricks", "Changed the block")
@@ -144,6 +152,20 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
                 wait_for(process, client / "jade_gauge.png")
                 check("tp Capture 0.5 70 0.5 0 20", "Teleported")
                 wait_for(process, client / "jade_lantern.png")
+                check("time set 11000", "11000")
+                check("tp Capture 0.5 70 6.5 0 8", "Teleported")
+                equip = "item replace entity Capture weapon."
+                check(equip + "mainhand with whitehour:ward_lantern", "Replaced")
+                check(equip + "offhand with whitehour:gauge_post", "Replaced")
+                wait_for(process, client / "hands_gauge.png")
+                check(equip + "mainhand with whitehour:mist_clock", "Replaced")
+                check(equip + "offhand with whitehour:ward_lantern", "Replaced")
+                wait_for(process, client / "hands_clock.png")
+                check("tp Capture 0.5 70 11.5 180 -7", "Teleported")
+                check(equip + "mainhand with whitehour:ward_lantern", "Replaced")
+                wait_for(process, client / "lantern_front.png")
+                check(equip + "offhand with whitehour:gauge_post", "Replaced")
+                wait_for(process, client / "lantern_side.png")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -166,6 +188,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
         shutil.copyfile(client / f"{scene}.png", output / f"{scene}.png")
+    shutil.copyfile(client / "echo-trace.json", output / "echo-trace.json")
     (output / "metrics.json").write_text(json.dumps(results, indent=2))
 
 

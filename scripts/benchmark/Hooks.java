@@ -40,6 +40,7 @@ abstract class FixedClock {
         var level = frame.levelRenderState;
         level.gameTime = 12600;
         level.worldPartialTicks = 0;
+        Scenes.prepareRender(level);
     }
 }
 

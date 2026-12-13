@@ -144,6 +144,10 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
                 wait_for(process, client / "echo.png")
                 # Stage these after the encounter so ward protection cannot suppress it.
                 check("whitehour stop", "White Hour · clear")
+                # Vanilla lantern textures animate independently of the frozen world clock.
+                # Remove the lanterns first so breaking their supports drops no items.
+                check("fill 4 73 4 4 73 30 air replace lantern", "Successfully filled 3 block")
+                check("fill 4 70 4 4 72 30 air replace spruce_fence", "Successfully filled 9 block")
                 check("setblock 0 69 3 stone_bricks", "Changed the block")
                 check("setblock 0 70 3 whitehour:ward_lantern", "Changed the block")
                 check("execute if block 0 70 3 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)

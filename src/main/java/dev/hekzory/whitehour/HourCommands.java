@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.arguments.EntityArgument;
 import dev.hekzory.whitehour.world.WardSystem;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.world.phys.Vec3;
@@ -65,6 +66,17 @@ final class HourCommands {
                     ctx.getSource().sendSuccess(() -> Component.literal("Disorientation " + value + "%"), false);
                     return 1;
                 }))));
+        var target = argument("player", EntityArgument.player());
+        for (String id : IllusionCue.NAMES) {
+            target.then(literal(id).executes(ctx -> {
+                var player = EntityArgument.getPlayer(ctx, "player");
+                if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return 0;
+                ServerPlayNetworking.send(player, new IllusionCue(id));
+                ctx.getSource().sendSuccess(() -> Component.literal("Requested " + id), false);
+                return 1;
+            }));
+        }
+        root.then(literal("event").then(target));
         dispatcher.register(root);
     }
 

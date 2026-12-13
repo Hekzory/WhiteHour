@@ -1,6 +1,8 @@
 package dev.hekzory.whitehour.client;
 
 import dev.hekzory.whitehour.FogSnapshot;
+import dev.hekzory.whitehour.IllusionCue;
+import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.render.FogRenderer;
 import dev.hekzory.whitehour.illusion.XaeroMaps;
 import net.fabricmc.api.ClientModInitializer;
@@ -12,9 +14,14 @@ public final class WhiteHourClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientPlayNetworking.registerGlobalReceiver(FogSnapshot.TYPE, (data, context) -> ClientFog.receive(data));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientFog.clear());
+        ClientPlayNetworking.registerGlobalReceiver(IllusionCue.TYPE, (data, context) -> Illusions.trigger(data.name()));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientFog.clear();
+            Illusions.clear();
+        });
         ClientTickEvents.END_CLIENT_TICK.register(ClientFog::tick);
         FogRenderer.init();
         XaeroMaps.init();
+        Illusions.init();
     }
 }

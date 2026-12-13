@@ -1,0 +1,52 @@
+package dev.hekzory.whitehour;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.Permissions;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+final class HourCommands {
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        var root = literal("whitehour").requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+        root.then(literal("status").executes(ctx -> status(ctx.getSource())));
+        root.then(literal("start").executes(ctx -> enter(ctx.getSource(), Phase.WARNING)));
+        root.then(literal("stop").executes(ctx -> enter(ctx.getSource(), Phase.CLEAR)));
+        var phase = literal("phase");
+        for (Phase next : Phase.values()) {
+            phase.then(literal(next.id()).executes(ctx -> enter(ctx.getSource(), next)));
+        }
+        root.then(phase);
+        root.then(literal("time").then(argument("seconds", IntegerArgumentType.integer(1, 86400)).executes(ctx -> {
+            WhiteHour.weather.remaining = IntegerArgumentType.getInteger(ctx, "seconds") * 20;
+            WhiteHour.weather.setDirty();
+            return status(ctx.getSource());
+        })));
+        root.then(literal("reload").requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+                .executes(ctx -> {
+                    try {
+                        WhiteHour.reload();
+                        return status(ctx.getSource());
+                    } catch (IllegalArgumentException ex) {
+                        ctx.getSource().sendFailure(Component.literal(ex.getMessage()));
+                        return 0;
+                    }
+                }));
+        dispatcher.register(root);
+    }
+
+    private static int status(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.literal("White Hour · " + WhiteHour.phase() + " · "
+                + WhiteHour.secondsLeft() + "s · Y " + WhiteHour.ceiling()), false);
+        return 1;
+    }
+
+    private static int enter(CommandSourceStack source, Phase phase) {
+        WhiteHour.weather.enter(phase, WhiteHour.config());
+        WhiteHour.announce(source.getServer());
+        return status(source);
+    }
+}

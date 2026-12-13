@@ -1,0 +1,104 @@
+package dev.hekzory.whitehour;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+/** One clock for the whole save, independent of the daylight cycle and weather. */
+final class Weather extends SavedData {
+    static final Codec<Weather> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.STRING.fieldOf("phase").forGetter(w -> w.phase.id()),
+            Codec.intRange(1, 1728000).fieldOf("remaining").forGetter(w -> w.remaining),
+            Codec.LONG.fieldOf("active_ticks").forGetter(w -> w.activeTicks),
+            Codec.LONG.fieldOf("clear_ticks").forGetter(w -> w.clearTicks),
+            Codec.INT.fieldOf("ceiling").forGetter(w -> w.ceiling),
+            Codec.INT.fieldOf("dense_below").forGetter(w -> w.denseBelow),
+            Codec.unboundedMap(UUIDUtil.STRING_CODEC, Traveller.CODEC).fieldOf("players").forGetter(w -> w.players)
+    ).apply(i, Weather::new));
+
+    static final SavedDataType<Weather> TYPE = new SavedDataType<>(
+            Identifier.fromNamespaceAndPath(WhiteHour.ID, "weather"),
+            () -> new Weather(WhiteHour.config()), CODEC, null);
+
+    final int ceiling;
+    final int denseBelow;
+    Phase phase;
+    int remaining;
+    long activeTicks;
+    long clearTicks;
+    // The map belongs to this wave only. Clearing it also expires offline players' effects.
+    final Map<UUID, Traveller> players;
+
+    Weather(ServerConfig config) {
+        this("clear", Phase.CLEAR.ticks(config), 0, 0, config.ceiling, config.denseBelow, Map.of());
+    }
+
+    private Weather(String phase, int remaining, long activeTicks, long clearTicks, int ceiling, int denseBelow,
+                    Map<UUID, Traveller> players) {
+        this.phase = Phase.valueOf(phase.toUpperCase(java.util.Locale.ROOT));
+        this.remaining = remaining;
+        this.activeTicks = activeTicks;
+        this.clearTicks = clearTicks;
+        this.ceiling = ceiling;
+        this.denseBelow = denseBelow;
+        this.players = new HashMap<>(players);
+    }
+
+    boolean tick(ServerConfig config, boolean occupied) {
+        if (!occupied) return false;
+        activeTicks++;
+        if (phase == Phase.CLEAR) clearTicks++;
+        setDirty();
+        if (--remaining > 0) return false;
+        enter(phase.next(), config);
+        return true;
+    }
+
+    void enter(Phase next, ServerConfig config) {
+        phase = next;
+        remaining = phase.ticks(config);
+        if (phase == Phase.CLEAR || phase == Phase.WARNING) players.clear();
+        setDirty();
+    }
+
+    float strength(ServerConfig config) {
+        float t = Math.clamp((float) remaining / phase.ticks(config), 0, 1);
+        return switch (phase) {
+            case CLEAR -> 0;
+            case WARNING -> (1 - t) * 0.65f;
+            case WHITEOUT -> 0.65f + 0.35f * Math.min(1, (phase.ticks(config) - remaining) / 400f);
+            case RETREAT -> t;
+        };
+    }
+
+    float density(double y) {
+        float t = (float) Math.clamp((ceiling - y) / (ceiling - denseBelow), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    // An absolute deadline keeps reconnects from extending the grace period.
+    record Traveller(double confusion, long graceUntil) {
+        static final Traveller NEW = new Traveller(0, -1);
+        static final Codec<Traveller> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.doubleRange(0, 1).fieldOf("confusion").forGetter(Traveller::confusion),
+                Codec.LONG.fieldOf("grace_until").forGetter(Traveller::graceUntil)
+        ).apply(i, Traveller::new));
+
+        Traveller join(long now, ServerConfig config) {
+            return graceUntil < 0 ? new Traveller(confusion, now + 20L * config.loginGraceSeconds) : this;
+        }
+
+        Traveller update(ServerConfig config, long now, float density, int recoverySeconds, int elapsed) {
+            double change = density > 0
+                    ? density * Math.clamp(now - graceUntil, 0L, (long) elapsed) / (20.0 * config.disorientationSeconds)
+                    : -elapsed / (20.0 * recoverySeconds);
+            return new Traveller(Math.clamp(confusion + change, 0, 1), graceUntil);
+        }
+    }
+}

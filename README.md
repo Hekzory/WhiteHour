@@ -115,6 +115,16 @@ for a development client. After accepting the [Minecraft EULA](https://aka.ms/Mi
 run `MINECRAFT_EULA=true python3 scripts/smoke.py` to boot the packaged mod twice in a temporary
 Fabric world and check shelter, lanterns and saved state.
 
+For a quick check of the comparison report scripts, run this from the repository root
+with Python 3.11+ and Pillow 10.1+ built with FreeType:
+
+```sh
+python3 -m unittest discover -s scripts
+```
+
+The tests generate their own inputs and mock GitHub calls. They do not need Java,
+Minecraft assets, Vulkan or Minecraft EULA acceptance.
+
 ## Comparing a change
 
 Each PR runs a clean client and loopback server twice on one runner, first at the base SHA,

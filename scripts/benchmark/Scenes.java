@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -30,7 +31,12 @@ import net.minecraft.util.RandomSource;
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "passerby", "echo",
-            "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side"};
+            "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side",
+            "bridge", "forest", "ward", "shelter", "breach", "ceiling", "ceiling_high", "water",
+            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion", "companion_safe"};
+    private static final Set<String> STILLS = Set.of(
+            "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe");
+    private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
     private static final List<Double> samples = new ArrayList<>();
@@ -42,6 +48,7 @@ public final class Scenes {
     private static Field age;
     private static int heldAge;
     private static boolean portraitReady;
+    private static boolean companionReady;
 
     private Scenes() {}
 
@@ -65,12 +72,16 @@ public final class Scenes {
             }
             game.gui.toastManager().clear();
             // Let phase announcements and item name overlays fade before timing.
-            int warmup = name.equals("fog") || name.equals("jade_gauge") || name.startsWith("hands_") ? 4000 : 2000;
+            int warmup = name.equals("fog") || name.equals("jade_gauge") || name.startsWith("hands_")
+                    || name.startsWith("companion") ? 4000 : 2000;
             if (now - since < warmup * 1_000_000L) return;
-            if (previous != 0) samples.add((now - previous) / 1e6);
-            previous = now;
-            if (samples.size() < FRAMES) return;
-            Files.writeString(Path.of(name + ".json"), new Gson().toJson(Map.of("samples", samples, "fallback", fallback)));
+            if (!STILLS.contains(name)) {
+                if (previous != 0) samples.add((now - previous) / 1e6);
+                previous = now;
+                if (samples.size() < FRAMES) return;
+                Files.writeString(Path.of(name + ".json"),
+                        new Gson().toJson(Map.of("samples", samples, "fallback", fallback)));
+            }
             saving = true;
             Screenshot.takeScreenshot(game.gameRenderer.mainRenderTarget(), image -> {
                 try (image) {
@@ -89,7 +100,7 @@ public final class Scenes {
         if (name.equals("menu")) return game.gui.screen() instanceof TitleScreen;
         if (name.equals("ui")) return game.gui.screen() == settings;
         if (game.level == null || game.player == null || game.gui.screen() != null) return false;
-        boolean hide = !name.startsWith("jade_") && !name.startsWith("hands_");
+        boolean hide = !name.startsWith("jade_") && !name.startsWith("hands_") && !name.startsWith("companion");
         if (game.gui.hud.isHidden() != hide) game.gui.hud.toggle();
         if (name.startsWith("jade_")) return JadeCapture.rendered(name) && ClientFog.strength() == 0;
 
@@ -103,12 +114,37 @@ public final class Scenes {
                     && BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()).toString().equals("whitehour:" + main)
                     && BuiltInRegistries.ITEM.getKey(player.getOffhandItem().getItem()).toString().equals("whitehour:" + off);
         }
+        // The controller advances only after the previous screenshot has landed.
+        // Confirm both the camera and the received server state before timing.
+        BlockPos at = player.blockPosition();
+        if (name.equals("transition")) {
+            return at.equals(new BlockPos(72, 71, 3)) && ClientFog.exposure() == 0
+                    && Math.abs(ClientFog.strength() - 0.4875f) < 0.01f;
+        }
         if (ClientFog.strength() < 0.99) return false;
+        if (name.equals("bridge")) return at.equals(new BlockPos(72, 71, 0)) && game.level.hasChunk(4, 2);
+        if (name.equals("water")) return at.equals(new BlockPos(84, 70, 11));
+        if (name.equals("transition_peak")) return at.equals(new BlockPos(72, 71, 3)) && ClientFog.exposure() > 0;
+        if (name.startsWith("wind")) return at.equals(new BlockPos(72, 71, 8)) && ClientFog.exposure() > 0;
+        if (name.equals("ceiling")) return at.equals(new BlockPos(0, 95, -14)) && ClientFog.exposure() > 0;
+        if (name.equals("ceiling_high")) return at.equals(new BlockPos(0, 96, -14)) && ClientFog.exposure() == 0;
+        if (name.equals("shelter") || name.equals("breach")) {
+            boolean inside = name.equals("shelter");
+            return at.equals(new BlockPos(0, 70, -10)) && ClientFog.sheltered() == inside
+                    && (ClientFog.exposure() == 0) == inside;
+        }
+        if (name.equals("ward")) return at.equals(new BlockPos(0, 70, 2))
+                && ClientFog.lanterns().contains(new BlockPos(4, 73, 17));
+        if (name.startsWith("companion")) {
+            return at.equals(new BlockPos(0, 70, 9)) && companionReady && ClientFog.exposure() == 0
+                    && ClientFog.lanterns().contains(new BlockPos(0, 70, 3))
+                    && ClientFog.lanterns().contains(new BlockPos(-2, 70, 23)) == name.equals("companion_safe");
+        }
         if (!game.level.hasChunk(0, 1)) return false;
         if (name.equals("fog")) return player.position().distanceToSqr(0.5, 103, 0.5) < 0.01;
         if (ClientFog.exposure() <= 0 || player.position().distanceToSqr(0.5, 70, 0.5) >= 0.01) return false;
         return switch (name) {
-            case "event" -> player.getXRot() == 5;
+            case "event", "forest" -> player.getXRot() == 5;
             case "passerby" -> player.getXRot() == 13;
             case "echo" -> player.getXRot() == 19;
             default -> throw new IllegalStateException(name);
@@ -147,6 +183,10 @@ public final class Scenes {
                 game.options.fov().set(70);
                 EchoCapture.capture(game, BASELINE);
             }
+            case "bridge" -> {
+                game.options.setCameraType(CameraType.FIRST_PERSON);
+                game.options.fov().set(70);
+            }
             case "lantern_front" -> {
                 game.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
                 game.options.fov().set(32);
@@ -180,7 +220,26 @@ public final class Scenes {
                 throw new IllegalStateException(error);
             }
         }
-        if (scene >= NAMES.length || !NAMES[scene].startsWith("lantern_")) return;
+        if (scene >= NAMES.length) return;
+        String name = NAMES[scene];
+        if (name.equals("wind_1")) level.gameTime += 20;
+        if (name.equals("wind_2")) level.gameTime += 40;
+        if (name.startsWith("companion")) {
+            companionReady = false;
+            for (var entity : level.entityRenderStates) {
+                if (!(entity instanceof AvatarRenderState avatar) || Math.abs(avatar.z - 16.5) > 0.01) continue;
+                if (!BuiltInRegistries.ITEM.getKey(avatar.rightHandItemStack.getItem()).toString()
+                        .equals("whitehour:ward_lantern")) continue;
+                // Keep the real renderer's name tag and the server's tracking state.
+                // Only freeze the idle animation, as in the two portraits.
+                avatar.ageInTicks = 20;
+                boolean hidden = HIDDEN_NAMES && name.equals("companion");
+                companionReady = hidden ? avatar.nameTag == null && avatar.scoreText == null
+                        : avatar.nameTag != null && avatar.nameTag.getString().contains("Walker");
+            }
+            return;
+        }
+        if (!name.startsWith("lantern_")) return;
         portraitReady = false;
         for (var entity : level.entityRenderStates) {
             if (!(entity instanceof AvatarRenderState avatar)) continue;

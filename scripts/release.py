@@ -14,11 +14,16 @@ def prepare(root, tag):
     if not match:
         raise ValueError(f"Invalid White Hour release tag {tag}")
     version, channel, game = match.groups()
+    # The tag names the compile target. Only a minor baseline can declare its patch line.
+    accepted = {game}
+    if game.count(".") == 1:
+        accepted.add(f"{game}.x")
     binary = root / "build/libs" / f"whitehour-{version}.jar"
     sources = binary.with_stem(binary.stem + "-sources")
     with zipfile.ZipFile(binary) as archive:
         mod = json.loads(archive.read("fabric.mod.json"))
-        if mod["id"] != "whitehour" or mod["version"] != version or mod["depends"]["minecraft"] != game:
+        minecraft_range = mod["depends"]["minecraft"]
+        if mod["id"] != "whitehour" or mod["version"] != version or minecraft_range not in accepted:
             raise ValueError("The tag and tested mod must match")
         for entry in ("dev/hekzory/whitehour/WhiteHour.class", "dev/hekzory/whitehour/client/WhiteHourClient.class",
                       "assets/whitehour/shaders/core/valley.fsh", "LICENSE_whitehour"):
@@ -37,7 +42,7 @@ def prepare(root, tag):
     manifest = out / "release.json"
     manifest.write_text(json.dumps({
         "id": mod["id"], "version": version, "channel": channel or "release", "minecraft": game,
-        "loader": "fabric", "filename": binary.name, "sha512": sha512(binary),
+        "minecraft_range": minecraft_range, "loader": "fabric", "filename": binary.name, "sha512": sha512(binary),
     }, indent=2) + "\n")
     (out / "SHA512SUMS").write_text("".join(
         f"{sha512(file)}  {file.name}\n" for file in (binary, sources, manifest)

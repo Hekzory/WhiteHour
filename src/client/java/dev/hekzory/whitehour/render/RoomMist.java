@@ -12,13 +12,19 @@ import net.minecraft.world.phys.Vec3;
 /** Visual response only. Gameplay protection always follows the latest server snapshot. */
 record RoomMist(BlockPos opening, float plume, float fill, float angle) {
     static final RoomMist OUTSIDE = new RoomMist(null, 0, 1, 0);
+    private static final RoomMist SEALED = new RoomMist(null, 0, 0, 0);
 
     static RoomMist tick(ClientLevel level, Vec3 eye, RoomMist previous) {
         BlockPos at = ClientFog.opening();
         boolean sheltered = ClientFog.sheltered();
         if (at == null && !sheltered) return OUTSIDE;
         boolean nearby = previous != null && previous.opening != null && previous.opening.distToCenterSqr(eye) < 26 * 26;
-        if (at == null && nearby) at = previous.opening;
+        // Only a previously observed opening leaves mist behind. Entering a
+        // sealed shelter must not carry the full outdoor density into the room.
+        if (at == null) {
+            if (!nearby) return SEALED;
+            at = previous.opening;
+        }
         boolean same = nearby && previous.opening.equals(at);
         float fill = previous == null ? (sheltered ? 0 : 1) : previous.fill;
         // A door lets in wisps during grace. A breach starts filling the room

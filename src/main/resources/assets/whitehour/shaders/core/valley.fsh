@@ -223,14 +223,18 @@ float incoming(vec3 p, vec3 wind, float fill) {
     vec2 axis = vec2(cos(Cycle.w), sin(Cycle.w));
     float along = dot(d.xz, axis);
     float reach = 0.35 + Inlet.w * 2.25 + 2.0 * fill;
-    if (along < -0.75 || along > reach || abs(d.y) > 2.5) return 0.0;
     float side = dot(d.xz, vec2(axis.y, -axis.x));
+    float fall = min(0.55 * max(0.0, along), max(0.0, Inlet.y + 1.1));
+    // Both noise samples are in [0,1]. Reject points outside even the widest
+    // possible sheet before reading either texture.
+    float widest = 0.5 + 0.22 * max(along, 0.0) + 0.30 + 0.425;
+    if (along < -0.75 || along > reach || abs(side) > widest
+            || abs(d.y + fall + 0.18) > 0.35 + 0.5 + 0.25) return 0.0;
     float flow = mist(d * vec3(0.75, 1.25, 0.75) + wind * 3.0);
     float fringe = mist(d * 2.0 + wind * 5.0 + flow);
     side += 0.85 * (flow - 0.5);
     float width = 0.5 + 0.22 * max(along, 0.0) + 0.30 * fringe;
     float edge = 1.0 - smoothstep(0.18, 1.0, abs(side) / width);
-    float fall = min(0.55 * max(0.0, along), max(0.0, Inlet.y + 1.1));
     float height = d.y + fall + 0.18 - 0.5 * (flow - 0.5);
     float sheet = 1.0 - smoothstep(0.02, 0.35 + 0.5 * fringe, abs(height));
     float lengthFade = smoothstep(-0.75, 0.05, along) * (1.0 - smoothstep(0.36 * reach, reach, along));
@@ -376,9 +380,11 @@ void main() {
         vec3 relative = ray * distanceAlongRay;
         if (Inlet.w > 0.0) {
             float plume = incoming(relative, wind, 1.0 - Trace.y);
-            float wet = 1.0 - exp(-1.04 * Profile.z * plume * (next - previous));
-            scattering += transmission * wet * (sky * 0.7 + vec3(0.22, 0.26, 0.29));
-            transmission *= 1.0 - wet;
+            if (plume > 0.0) {
+                float wet = 1.0 - exp(-1.04 * Profile.z * plume * (next - previous));
+                scattering += transmission * wet * (sky * 0.7 + vec3(0.22, 0.26, 0.29));
+                transmission *= 1.0 - wet;
+            }
         }
         if (indoors) {
             // Until the ray reaches outdoor air it can run the entire length

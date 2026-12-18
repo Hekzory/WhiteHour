@@ -7,6 +7,8 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.BiomeTags;
 
 /** Keep the shadow faces and their positions together across the client/render thread boundary. */
@@ -27,6 +29,26 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shad
         LocalLights.clear();
     }
 
+    private static void droplets(ClientLevel level, BlockPos center, float moisture) {
+        var random = java.util.concurrent.ThreadLocalRandom.current();
+        if (random.nextFloat() >= moisture * 0.22f) return;
+        for (int i = 0; i < 4; i++) {
+            var pos = center.offset(random.nextInt(17) - 8, 2, random.nextInt(17) - 8);
+            var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) continue;
+            for (int j = 0; j < 10 && pos.getY() < ClientFog.ceiling(); j++, pos = pos.above()) {
+                var state = chunk.getBlockState(pos);
+                if (state.isAir()) continue;
+                if (state.is(BlockTags.LEAVES) && chunk.getBlockState(pos.below()).isAir()) {
+                    level.addParticle(ParticleTypes.DRIPPING_WATER, pos.getX() + random.nextDouble(),
+                            pos.getY() - 0.05, pos.getZ() + random.nextDouble(), 0, 0, 0);
+                    return;
+                }
+                break;
+            }
+        }
+    }
+
     static void tick(Minecraft client) {
         var level = client.level;
         if (world != level) clear();
@@ -41,6 +63,8 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shad
         world = level;
         var last = current;
         var pos = client.player.blockPosition();
+        float moisture = Math.max(ClientFog.afterglow(), ClientFog.retreatProgress());
+        if (moisture > 0 && pos.getY() < ClientFog.ceiling()) droplets(level, pos, moisture);
         // The server ranks by distance, but moving past a pair must not invalidate both shadow maps.
         if (wards.size() > 1) wards = wards.stream().sorted().toList();
         int radius = ClientFog.lanternRadius();

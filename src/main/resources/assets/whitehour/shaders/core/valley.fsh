@@ -18,7 +18,7 @@ layout(std140) uniform Volume {
     vec4 Wind;      // lattice displacement XZ, wave pattern and emitter count
     vec4 Tint;      // forest, coast, vanilla lightning flash, gauge held
     vec4 Inlet;     // nearby opening relative to the camera, plume strength
-    vec4 Cycle;     // warning and retreat progress (-1 inactive), residual moisture
+    vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
     vec4 Lanterns[8];
     vec4 Emitters[24]; // alternating relative position/radius and color/intensity
 };
@@ -237,6 +237,52 @@ float incoming(vec3 p, vec3 wind, float fill) {
     return Inlet.w * edge * sheet * lengthFade * (0.25 + 0.75 * flow);
 }
 
+// A short, separate near-field pass. Once the bank lifts, only disconnected
+// pools remain where the surface holds moisture. Never dim the horizon.
+vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
+    float moisture = max(Cycle.z, smoothstep(0.35, 1.0, Cycle.y));
+    if (moisture <= 0.0) return vec4(0);
+    // A separate clock keeps the last wisps moving through the moment
+    // the server retires this wave's wind seed.
+    vec3 wind = vec3(2.4, 0.0, 1.2) * (Cycle.y >= 0.0 ? Cycle.y - 1.0 : 1.0 - Cycle.z);
+    float amount = 0.0;
+    float glint = 0.0;
+    float upper = min(limit, 24.0);
+    for (int j = 0; j < 7; ++j) {
+        float t = (float(j) + 0.5) * (upper / 7.0);
+        vec3 p = ray * t;
+        vec3 local = RoofEye.xyz + p;
+        if (any(lessThan(local.xz, vec2(0.5))) || any(greaterThan(local.xz, vec2(63.5)))) break;
+        vec4 field = textureLod(Roof, local.xz / vec2(textureSize(Roof, 0)), 0.0);
+        float y = local.y - field.g * 255.0;
+        if (y <= -0.15 || y > 1.8 || Eye.y + p.y >= Profile.x) continue;
+        float wet = max(field.b, smoothstep(0.51, 0.85, field.a));
+        if (wet <= 0.0) continue;
+        vec3 q = (Eye.xyz + p) * vec3(0.25, 1.0, 0.25);
+        float eddy = mist(q + wind);
+        float veil = smoothstep(-0.15, 0.05, y) * (1.0 - smoothstep(0.15, 0.45 + eddy * 1.28, y));
+        veil *= wet * smoothstep(0.22, 0.77, eddy) * smoothstep(0.5, 3.0, t);
+        amount += veil;
+        float shaft = mist(q - sun * y * 0.8 - wind);
+        glint += veil * smoothstep(0.5, 0.78, shaft);
+    }
+    float opacity = 1.0 - exp(-amount * moisture * upper * 0.024);
+    vec3 pearl = mix(vec3(0.33, 0.45, 0.55), vec3(0.76, 0.86, 0.90), day);
+    vec3 rgb = pearl * opacity + vec3(0.08, 0.067, 0.04) * day * glint * moisture * Light.z;
+    // The thin highlight only lands on geometry at the lantern, never in front of it.
+    if (limit < 18.0 && ray.y < 0.8) {
+        for (int k = 0; k < int(Wind.w); ++k) {
+            vec4 source = Emitters[k * 2];
+            if (source.w != 3.4) continue;
+            vec3 relative = ray * limit - source.xyz;
+            if (dot(relative, relative) > 0.15) continue;
+            float beads = mist(relative * 16.0 + wind);
+            rgb += moisture * vec3(0.32, 0.39, 0.41) * smoothstep(0.7, 0.96, beads);
+        }
+    }
+    return vec4(rgb, opacity);
+}
+
 void main() {
     float depth = texelFetch(SceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     vec4 view = mix(farPoint, nearPoint, depth);
@@ -245,8 +291,12 @@ void main() {
     vec3 ray = endpoint / max(distanceToScene, 1e-5);
 
     vec4 contour = Tint.w > 0.5 ? gaugeContour(endpoint) : vec4(0);
+    float day = smoothstep(-0.2, 0.35, Light.y);
+    vec3 sun = vec3(Light.x, max(0.24, Light.y), 0.0);
+    vec3 wind = vec3(Wind.x, 0.0, Wind.y);
+    vec4 residue = dew(ray, distanceToScene, sun, day);
     if (Profile.z == 0.0) {
-        fog = contour;
+        fog = residue + (1.0 - residue.a) * contour;
         return;
     }
 
@@ -264,7 +314,7 @@ void main() {
         exitDistance = min(exitDistance, (ceiling - Eye.y) / ray.y);
     }
     if (exitDistance <= entry) {
-        fog = contour;
+        fog = residue + (1.0 - residue.a) * contour;
         return;
     }
 
@@ -275,11 +325,8 @@ void main() {
     int steps = min(14, int(ceil(reach * 0.60)) + 3);
     float invSteps = 1.0 / float(steps);
     float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
-    float day = smoothstep(-0.2, 0.35, Light.y);
     float glow = pow(max(0.0, dot(ray.xy, Light.xy)), 5.0) * Light.z;
     float twilight = (1.0 - smoothstep(0.025, 0.30, abs(Light.y))) * Light.z;
-    vec3 sun = vec3(Light.x, max(0.24, Light.y), 0.0);
-    vec3 wind = vec3(Wind.x, 0.0, Wind.y);
     float low = Wind.z == 1.0 ? 1.0 : 0.0;
     float windy = Wind.z == 2.0 ? 1.0 : 0.0;
     float deep = Wind.z == 4.0 ? 1.0 : 0.0;
@@ -288,12 +335,19 @@ void main() {
     sky = mix(dot(sky, vec3(0.24, 0.64, 0.12)) * vec3(0.69, 0.77, 0.83), sky, Light.z);
     sky += vec3(0.32, 0.36, 0.45) * Tint.z;
     sky += vec3(0.15, 0.11, 0.065) * glow * day;
+    // Scale warning beats to the configured duration. At the default this
+    // cools the valley first, gathers at 90/60 s and closes the distance at 30 s.
+    float warning = Cycle.x;
+    float early = warning < 0.0 ? 0.0 : 1.0 - smoothstep(0.78, 1.0, warning);
+    sky *= vec3(1.0) + vec3(-0.18, 0.02, 0.15) * early;
     vec3 sunlight = vec3(0.53, 0.235, 0.11) * twilight * (0.40 + 0.60 * glow);
     vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
     // At unit density 2% of the scene remains at the server's reference
     // distance. Discount the clear region and half the fade-in on each ray.
     float clearRange = mix(5.0, 2.075, nearDensity);
     float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - clearRange));
+    float sheets = early * smoothstep(0.18, 0.38, warning);
+    float banks = early * smoothstep(0.38, 0.55, warning);
     vec3 coreLight = sky * vec3(0.27, 0.42, 0.55) + vec3(0.04, 0.04, 0.03);
     vec3 curlLight = vec3(0.30, 0.29, 0.25) * (0.52 + 0.48 * day) + 0.5 * sky + 1.05 * sunlight;
 
@@ -387,7 +441,9 @@ void main() {
             ground = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(0.15, height, altitude));
             ground *= localCurl * (2.0 * field.a) * (0.46 + 1.45 * plume.y + 0.68 * water + 0.88 * low);
         }
-        float opticalDepth = (density * nearAir + level * ground * veil) * ward;
+        float airWeight = 1.0 - 0.56 * early;
+        float lowWeight = 1.0 + 1.8 * sheets + (0.95 + 0.9 * water) * banks;
+        float opticalDepth = (density * nearAir * airWeight + level * ground * veil * lowWeight) * ward;
         if (indoors) opticalDepth *= 1.0 - Trace.y;
         float opacity = 1.0 - exp(-extinction * opticalDepth * (next - previous));
 
@@ -425,5 +481,6 @@ void main() {
         transmission *= 1.0 - haze;
     }
     // The survey mark is on the surface, behind any intervening mist.
-    fog = vec4(scattering, 1.0 - transmission) + transmission * contour;
+    vec4 surface = residue + (1.0 - residue.a) * contour;
+    fog = vec4(scattering, 1.0 - transmission) + transmission * surface;
 }

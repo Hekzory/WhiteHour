@@ -41,6 +41,7 @@ public final class Scenes {
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
     private static final List<Double> samples = new ArrayList<>();
     private static int scene;
+    private static int settled;
     private static long since, previous;
     private static boolean saving, fallback;
     private static volatile boolean saved;
@@ -67,6 +68,7 @@ public final class Scenes {
             }
             long now = System.nanoTime();
             if (since == 0) {
+                settled = 0;
                 since = now;
                 if (name.equals("event") || name.equals("passerby")) stageEncounter(name);
             }
@@ -74,7 +76,13 @@ public final class Scenes {
             // Let phase announcements and item name overlays fade before timing.
             int warmup = name.equals("fog") || name.equals("jade_gauge") || name.startsWith("hands_")
                     || name.startsWith("companion") ? 4000 : 2000;
-            if (now - since < warmup * 1_000_000L) return;
+            // Software Vulkan may spend most of a wall-clock warm-up compiling
+            // the first frame. Let new section meshes reach the GPU before timing.
+            if (previous == 0 && game.level != null && !game.levelRenderer.hasRenderedAllSections()) {
+                settled = 0;
+                return;
+            }
+            if (++settled < 20 || now - since < warmup * 1_000_000L) return;
             if (!STILLS.contains(name)) {
                 if (previous != 0) samples.add((now - previous) / 1e6);
                 previous = now;

@@ -29,6 +29,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -38,6 +39,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class WardSystem {
@@ -182,19 +184,34 @@ public final class WardSystem {
                 .filter(pos -> reaches(level, pos, eye)).limit(8).toList();
     }
 
-    private static boolean reaches(ServerLevel level, BlockPos source, Vec3 target) {
+    public static boolean reaches(Level level, BlockPos source, Vec3 target) {
+        return obstruction(level, source, Vec3.atCenterOf(source), target) == null;
+    }
+
+    /** Distance from the lamp centre to the first barrier, or infinity if the ray is clear. */
+    public static double obstructionDistance(Level level, BlockPos source, Vec3 target) {
         Vec3 start = Vec3.atCenterOf(source);
+        Vec3 hit = obstruction(level, source, start, target);
+        return hit == null ? Double.POSITIVE_INFINITY : start.distanceTo(hit);
+    }
+
+    /** Both the protection test and client shadows stop at the edge of loaded terrain. */
+    private static Vec3 obstruction(Level level, BlockPos source, Vec3 start, Vec3 target) {
         return BlockGetter.traverseBlocks(start, target, level, (world, pos) -> {
             if (pos.equals(source)) return null;
             LevelChunk chunk = world.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-            if (chunk == null) return false;
-            BlockState block = chunk.getBlockState(pos);
-            if (block.isAir() || block.is(TRANSPARENT)) return null;
-            if (block.is(OPAQUE) || block.isSolidRender()) return false;
-            if ((block.canOcclude() || block.hasProperty(BlockStateProperties.OPEN))
-                    && block.getCollisionShape(chunk, pos).clip(start, target, pos) != null) return false;
-            return null;
-        }, world -> true);
+            if (chunk != null) {
+                BlockState block = chunk.getBlockState(pos);
+                if (block.isAir() || block.is(TRANSPARENT)) return null;
+                if (!block.is(OPAQUE) && !block.isSolidRender()) {
+                    if (!block.canOcclude() && !block.hasProperty(BlockStateProperties.OPEN)) return null;
+                    var hit = block.getCollisionShape(chunk, pos).clip(start, target, pos);
+                    return hit == null ? null : hit.getLocation();
+                }
+            }
+            // A ray ending exactly on this block's near face still counts as obstructed.
+            return new AABB(pos).clip(start, target).orElse(target);
+        }, world -> null);
     }
 
     static void showField(ServerPlayer player, BlockPos lamp) {

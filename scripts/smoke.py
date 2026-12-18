@@ -60,9 +60,9 @@ def server(directory, classpath, *, java=None):
                 return "".join(output)
             output.append(line)
 
-    def check(command, expected, *, retry=False):
+    def check(command, expected, *, retry=False, timeout=30):
         # The marker separates command results, including commands that produce no output.
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + timeout
         print(f"> {command}", flush=True)
         while True:
             process.stdin.write(f"{command}\nsay WHITEHOUR_CHECK_END\n")
@@ -106,6 +106,12 @@ def exercise(directory, classpath):
         check("setblock 5 70 4 stone", "Changed the block")
         check("whitehour inspect 6 70 4", "ward=false")
         check("setblock 5 70 4 glass", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=true")
+        check("setblock 5 70 4 tinted_glass", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("setblock 5 70 4 oak_trapdoor[facing=west,open=true]", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("setblock 5 70 4 oak_trapdoor[facing=west,open=false]", "Changed the block")
         check("whitehour inspect 6 70 4", "ward=true")
 
         check("fill 8 68 8 12 72 12 glass hollow", "Successfully filled")

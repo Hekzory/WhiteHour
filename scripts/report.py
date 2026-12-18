@@ -15,6 +15,10 @@ SCENES = {
     "hands_gauge": "First person · Lantern and gauge", "hands_clock": "First person · Clock and lantern",
     "lantern_front": "Third person · Two lanterns", "lantern_side": "Third person · Three-quarter view",
     "passerby": "Illusion · Unseen passerby", "echo": "Illusion · Footstep echo",
+    "bridge": "Night bridge", "forest": "Woodland lanterns", "ward": "Ward boundary",
+    "shelter": "Shelter · Closed door", "breach": "Shelter · Open door after grace",
+    "companion": "Companion · Exposed and protected", "ceiling": "Mist ceiling · Y 95 and 96",
+    "water": "Waterfront", "transition": "Warning and whiteout", "wind": "Wind · Three moments",
 }
 
 
@@ -151,7 +155,9 @@ NOTES = (
     "The pixel count includes any RGB change in the full frame. Black means identical and brighter colors "
     "show larger changes. Jade previews zoom in on the tooltip. "
     "The echo preview adds a timeline of the input and queued steps below the game frame. "
-    "Frame times and pixel counts exclude this chart."
+    "Frame times and pixel counts exclude this chart. "
+    "Read stacked views from top to bottom. The companion moves from open air to ward light, "
+    "the lookout rises one block, the warning becomes a whiteout and the wind advances in three steps."
 )
 FALLBACK = "* Mod Menu's mod list replaces missing White Hour settings. Timing deltas are omitted for this scene."
 

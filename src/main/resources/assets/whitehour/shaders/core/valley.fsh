@@ -16,7 +16,7 @@ layout(std140) uniform Volume {
     vec4 Trail;     // first footfall relative to the camera, time in strides (-1 when inactive)
     vec4 Stride;    // displacement per step, fraction of a puff lifetime per stride
     vec4 Wind;      // lattice displacement XZ, wave pattern and emitter count
-    vec4 Tint;      // forest, coast, vanilla lightning flash, reserved
+    vec4 Tint;      // forest, coast, vanilla lightning flash, gauge held
     vec4 Lanterns[8];
     vec4 Emitters[24]; // alternating relative position/radius and color/intensity
 };
@@ -172,12 +172,51 @@ float footfalls(vec3 ray, float limit) {
     return min(haze, 0.75);
 }
 
+// Test the centre of a standing player over the visible floor, just as
+// the server tests a player's bounding box. Draw the outside of a union
+// of fields, so no seam appears where two lanterns overlap.
+vec4 gaugeContour(vec3 endpoint) {
+    vec3 dx = dFdx(endpoint);
+    vec3 dy = dFdy(endpoint);
+    vec3 normal = cross(dx, dy);
+    if (endpoint.y >= 0.0 || normal.y * normal.y < 0.85 * dot(normal, normal)) return vec4(0);
+    float edge = 1e4;
+    float coverage = 0.0;
+    float pixel = 0.0;
+    for (int k = 0; k < int(Trace.z); ++k) {
+        vec3 delta = endpoint + vec3(0, 0.9, 0) - Lanterns[k].xyz;
+        float d = length(delta);
+        float offset = d - Trace.w;
+        if (offset > 1.5 || offset >= edge) continue;
+        float visible = wardVisibility(k, delta, d);
+        if (visible < 0.35) continue;
+        edge = offset;
+        coverage = smoothstep(0.35, 0.75, visible);
+        pixel = (abs(dot(delta, dx)) + abs(dot(delta, dy))) / max(0.001, d);
+    }
+    // Keep the far arc continuous when one pixel spans more than the mark.
+    // Avoid widening the line at depth discontinuities between blocks.
+    float aa = clamp(0.55 * pixel, 0.012, 0.8);
+    float halfWidth = clamp(0.42 * pixel, 0.055, 0.65);
+    float line = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(edge));
+    coverage *= 1.0 - smoothstep(1.7, 3.2, pixel);
+    float glow = 1.0 - smoothstep(0.0, 0.24, abs(edge));
+    float alpha = coverage * (0.76 * line + 0.22 * glow);
+    return vec4(mix(vec3(0.41, 0.86, 0.76), vec3(0.85, 1.0, 0.90), line) * alpha, alpha);
+}
+
 void main() {
     float depth = texelFetch(SceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     vec4 view = mix(farPoint, nearPoint, depth);
     vec3 endpoint = transpose(mat3(ViewRotation)) * view.xyz / max(view.w, 1e-6);
     float distanceToScene = length(endpoint);
     vec3 ray = endpoint / max(distanceToScene, 1e-5);
+
+    vec4 contour = Tint.w > 0.5 ? gaugeContour(endpoint) : vec4(0);
+    if (Profile.z == 0.0) {
+        fog = contour;
+        return;
+    }
 
     // Clip the ray against both the scene and the maximum height of the fog.
     // Even a player on a clear plateau can look *down* through the entire bank.
@@ -192,7 +231,10 @@ void main() {
     } else if (ray.y > 0.0) {
         exitDistance = min(exitDistance, (ceiling - Eye.y) / ray.y);
     }
-    if (exitDistance <= entry) discard;
+    if (exitDistance <= entry) {
+        fog = contour;
+        return;
+    }
 
     // Below the cloud deck the first metres matter most. Saturate long rays
     // gradually so mountains near the upper boundary still emerge naturally.
@@ -322,7 +364,7 @@ void main() {
         shade = mix(shade, coreLight + curlLight * highlight, localCurl);
         shade *= 1.0 + 0.50 * localCurl * relief;
         shade += min(ground, 1.0) * (0.14 * sky + water * vec3(0.035, 0.055, 0.08));
-        shade += vec3(0.65, 0.32, 0.072) * warmth * (0.54 + 0.74 * n) / (0.36 + ward);
+        shade += vec3(0.094, 0.079, 0.046) * warmth * (0.54 + 0.74 * n) / (0.36 + ward);
         scattering += transmission * opacity * shade;
         transmission *= 1.0 - opacity;
         previous = next;
@@ -337,5 +379,6 @@ void main() {
         scattering = mix(scattering, coreLight + curlLight, haze);
         transmission *= 1.0 - haze;
     }
-    fog = vec4(scattering, 1.0 - transmission);
+    // The survey mark is on the surface, behind any intervening mist.
+    fog = vec4(scattering, 1.0 - transmission) + transmission * contour;
 }

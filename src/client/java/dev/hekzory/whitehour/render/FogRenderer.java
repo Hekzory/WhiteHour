@@ -82,7 +82,9 @@ public final class FogRenderer {
 
     public static void render(GameRenderer renderer) {
         float strength = ClientFog.strength();
-        if (strength <= 0) return;
+        Atmosphere air = Atmosphere.current();
+        if (air == null || (strength <= 0 && !air.surveying())) return;
+        if (air.terrain() == null) strength = 0;
 
         LevelRenderState level = renderer.gameRenderState().levelRenderState;
         CameraRenderState camera = level.cameraRenderState;
@@ -95,9 +97,7 @@ public final class FogRenderer {
         GpuDevice device = RenderSystem.getDevice();
         CommandEncoder encoder = device.createCommandEncoder();
         if (noiseView == null) createNoise(device, encoder);
-        Atmosphere air = Atmosphere.current();
-        if (air == null) return;
-        var roofView = terrain.upload(air.terrain().heights(), device, encoder);
+        var roofView = terrain.upload(air.terrain() == null ? null : air.terrain().heights(), device, encoder);
         var shadowView = shadows.upload(air.shadows(), device, encoder);
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         GpuBufferSlice parameters;
@@ -139,9 +139,9 @@ public final class FogRenderer {
         data.putFloat(level.skyRenderState.rainBrightness).putFloat(ClientFog.disorientation());
         data.putFloat(ClientFog.quality()).putFloat(ClientFog.sheltered() ? 1f : 0f);
         data.putFloat(count).putFloat(air.radius());
-        data.putFloat((float) (pos.x - map.x()));
-        data.putFloat((float) (pos.y - map.y()));
-        data.putFloat((float) (pos.z - map.z())).putFloat(ClientFog.visibilityBlocks());
+        data.putFloat(map == null ? 0 : (float) (pos.x - map.x()));
+        data.putFloat(map == null ? 0 : (float) (pos.y - map.y()));
+        data.putFloat(map == null ? 0 : (float) (pos.z - map.z())).putFloat(ClientFog.visibilityBlocks());
         var trail = Illusions.passerby();
         if (trail == null) {
             data.putFloat(0).putFloat(0).putFloat(0).putFloat(-1);
@@ -166,7 +166,7 @@ public final class FogRenderer {
         };
         data.putFloat(drift(tick, speed * Math.cos(angleWind))).putFloat(drift(tick, speed * Math.sin(angleWind)));
         data.putFloat(pattern.ordinal()).putFloat(air.lights().size());
-        data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(0);
+        data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(air.surveying() ? 1 : 0);
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);
@@ -205,7 +205,7 @@ public final class FogRenderer {
         }
 
         GpuTextureView upload(byte[] bytes, GpuDevice device, CommandEncoder encoder) {
-            if (bytes == null) return noiseView; // unused binding when there are no wards
+            if (bytes == null) return noiseView; // unused binding in clear weather or without wards
             if (texture == null) {
                 texture = device.createTexture(label, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
                         format, width, height, 1, 1);

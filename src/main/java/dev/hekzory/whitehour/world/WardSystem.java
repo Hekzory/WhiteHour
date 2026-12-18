@@ -25,6 +25,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.BlockGetter;
@@ -142,6 +143,11 @@ public final class WardSystem {
     /** A position has no player-specific grace period after a door opens. */
     public static boolean sheltered(ServerLevel level, BlockPos pos) {
         return WhiteHour.enabled(level) && pos.getY() < WhiteHour.ceiling() && Shelter.enclosed(level, pos);
+    }
+
+    public static boolean surveying(Player player) {
+        return player.isAlive() && !player.isSpectator() && player.isHolding(stack ->
+                stack.getItem() instanceof BlockItem item && item.getBlock() instanceof GaugePostBlock);
     }
 
     public static boolean warded(ServerPlayer player) {

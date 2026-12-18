@@ -62,7 +62,9 @@ final class Exposure {
         }
         boolean refreshLights = changedLevel || previous.strength() == 0 || activeTicks() % 20 == 0
                 || (previous.exposure() > 0) != (danger > 0);
-        var lights = strength == 0 ? List.<BlockPos>of()
+        // The gauge also works while building in clear weather. Stop sending
+        // positions as soon as the player puts it away and there is no mist.
+        var lights = strength == 0 && !WardSystem.surveying(player) ? List.<BlockPos>of()
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,

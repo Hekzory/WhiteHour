@@ -14,7 +14,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import snownee.jade.api.BlockAccessor;
-import snownee.jade.api.IBlockComponentProvider;
 import snownee.jade.api.IServerDataProvider;
 import snownee.jade.api.IWailaClientRegistration;
 import snownee.jade.api.IWailaCommonRegistration;
@@ -35,11 +34,8 @@ public final class WhiteHourJade implements IWailaPlugin, IServerDataProvider<Bl
     @Override
     public void registerClient(IWailaClientRegistration registration) {
         // Keep Jade's tooltip API and Minecraft GUI classes out of the dedicated server.
-        FabricLoader.getInstance().getEntrypoints("whitehour:jade_client", IBlockComponentProvider.class)
-                .forEach(provider -> {
-                    registration.registerBlockComponent(provider, WardLanternBlock.class);
-                    registration.registerBlockComponent(provider, GaugePostBlock.class);
-                });
+        FabricLoader.getInstance().getEntrypoints("whitehour:jade_client", IWailaPlugin.class)
+                .forEach(plugin -> plugin.registerClient(registration));
     }
 
     @Override

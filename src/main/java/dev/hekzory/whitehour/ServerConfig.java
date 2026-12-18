@@ -25,6 +25,7 @@ public final class ServerConfig {
     public int doorGraceSeconds = 5;
     public int penetrationDepth = 12;
     public boolean obscureXaeroMaps = true;
+    public boolean obscurePlayerNames = true;
 
     public void validate() {
         for (int seconds : new int[]{clearSeconds, warningSeconds, whiteoutSeconds, retreatSeconds,

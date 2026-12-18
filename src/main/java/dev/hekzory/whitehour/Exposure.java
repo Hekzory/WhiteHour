@@ -51,6 +51,7 @@ final class Exposure {
         boolean ward = low && WardSystem.warded(player);
         float density = low && !shelter && !ward ? weather.density(player.getY()) : 0;
         float danger = weather.phase == Phase.WHITEOUT ? density * strength : 0;
+        NameVisibility.update(player, danger);
         int recovery = ward ? config.lanternRecoverySeconds
                 : shelter ? config.shelterRecoverySeconds : config.highlandRecoverySeconds;
         var state = weather.players.getOrDefault(id, Weather.Traveller.NEW);

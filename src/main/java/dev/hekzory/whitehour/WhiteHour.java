@@ -20,6 +20,7 @@ public final class WhiteHour implements ModInitializer {
     @Override
     public void onInitialize() {
         WardSystem.init();
+        NameVisibility.init();
         PayloadTypeRegistry.clientboundPlay().register(FogSnapshot.TYPE, FogSnapshot.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(IllusionCue.TYPE, IllusionCue.CODEC);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Exposure.join(handler.player));

@@ -73,6 +73,51 @@ class AirSearchTest {
     }
 
     @Test
+    void largeCavernCanStopEarlyButOpeningTheRoofTakesEffectImmediately() {
+        int[] samples = {0};
+        int[] roof = {10};
+        var cavern = new AirSearch.Room() {
+            public AirSearch.Cell sample(int x, int y, int z) {
+                samples[0]++;
+                if (y > roof[0]) return OUTSIDE;
+                return x == 0 && y == 1 && z == 0 ? OPEN_DOOR : AIR;
+            }
+
+            public boolean covered(int x, int z, int highestY) {
+                return highestY <= roof[0];
+            }
+        };
+        assertEquals(SEALED, search.route(cavern));
+        assertTrue(samples[0] < 200);
+        assertNull(search.opening());
+        roof[0]--;
+        assertEquals(DOOR, search.route(cavern));
+        assertEquals(new AirSearch.Opening(0, 1, 0), search.opening());
+        roof[0]++;
+        assertEquals(SEALED, search.route(cavern));
+        assertNull(search.opening());
+    }
+
+    @Test
+    void everyColumnCanHaveAnExitOnTheLastReachableStep() {
+        for (int x = -10; x <= 10; x++) {
+            for (int z = -10 + Math.abs(x); z <= 10 - Math.abs(x); z++) {
+                var exit = new AirSearch.Opening(x, 10 - Math.abs(x) - Math.abs(z), z);
+                var cavern = new AirSearch.Room() {
+                    public AirSearch.Cell sample(int dx, int dy, int dz) {
+                        return covered(dx, dz, dy) ? AIR : OUTSIDE;
+                    }
+
+                    public boolean covered(int dx, int dz, int highestY) {
+                        return dx != exit.x() || dz != exit.z() || highestY < exit.y();
+                    }
+                };
+                assertEquals(OPEN, search.route(cavern), exit::toString);
+            }
+        }
+    }
+
+    @Test
     void graceFollowsRoomOccupantsUntilTheyStepOutside() {
         AirSearch.DoorGrace door = new AirSearch.DoorGrace();
         assertFalse(door.protectedAt(DOOR, 0, 100));

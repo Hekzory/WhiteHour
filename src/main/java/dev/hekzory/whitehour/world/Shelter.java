@@ -100,6 +100,14 @@ final class Shelter {
         }
 
         @Override
+        public boolean covered(int dx, int dz, int highestY) {
+            int x = origin.getX() + dx, z = origin.getZ() + dz;
+            LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            return chunk == null || chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)
+                    >= Math.min(ceiling - 1, origin.getY() + highestY);
+        }
+
+        @Override
         public AirSearch.Cell sample(int dx, int dy, int dz) {
             pos.setWithOffset(origin, dx, dy, dz);
             if (pos.getY() >= ceiling || pos.getY() < level.getMinY()) return AirSearch.Cell.CLOSED;

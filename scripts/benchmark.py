@@ -258,7 +258,7 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             process.wait()
 
 
-def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
+def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gpu_timing=False):
     client, world = directory / "client", directory / "server"
     jars = [mod, runtime["api"], runtime["jade"]]
     install(world, jars)
@@ -283,6 +283,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
         hidden_names = not baseline or "dev/hekzory/whitehour/NameVisibility.class" in jar.namelist()
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
+            f"-Dcapture.gpu={str(gpu_timing).lower()}",
             f"-Dcapture.plainJade={str(plain).lower()}", f"-Dcapture.baseline={str(baseline).lower()}",
             f"-Dcapture.hiddenNames={str(hidden_names).lower()}",
             "-Drenderpearl.vulkan.allowcpudevice=true", f"-Dcapture.frames={frames}", f"-Dcapture.port={port}",
@@ -360,6 +361,8 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
         if len(data["samples"]) != frames:
             raise RuntimeError(f"Incomplete measurement for {scene}")
         results["scenes"][scene] = data["samples"]
+        if gpu_timing:
+            results.setdefault("fogGpuMs", {})[scene] = data["fogGpuMs"]
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
         save_scene(client, output, scene)
@@ -378,6 +381,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("--frames", type=int, default=100)
+    parser.add_argument("--gpu-timing", action="store_true", help="Record Vulkan fog timings in metrics.json")
     parser.add_argument("--width", type=int, default=960)
     args = parser.parse_args()
     if os.environ.get("MINECRAFT_EULA") != "true":
@@ -386,7 +390,7 @@ def main():
     for side, mod in (("base", args.base), ("head", head)):
         with tempfile.TemporaryDirectory(prefix="capture-") as work:
             capture(Path(work), BUILD / "comparison" / side, runtime, mod, args.frames, args.width,
-                    baseline=side == "base")
+                    baseline=side == "base", gpu_timing=args.gpu_timing)
 
 
 if __name__ == "__main__":

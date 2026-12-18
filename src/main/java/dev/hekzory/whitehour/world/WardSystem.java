@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -42,6 +44,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class WardSystem {
     private static final TagKey<Block> OPAQUE = Shelter.tag("ward_opaque");
@@ -165,16 +169,13 @@ public final class WardSystem {
 
     public static boolean warded(ServerLevel level, Vec3 point) {
         if (!WhiteHour.enabled(level)) return false;
-        for (BlockPos lamp : nearby(level, point, WhiteHour.config().lanternRadius)) {
-            if (reaches(level, lamp, point)) return true;
-        }
-        return false;
+        return anyNearby(level, point, WhiteHour.config().lanternRadius, lamp -> reaches(level, lamp, point));
     }
 
-    private static List<BlockPos> nearby(ServerLevel level, Vec3 point, int radius) {
+    // Stop at the first protecting lamp. Only the visual snapshot needs a sorted list.
+    private static boolean anyNearby(ServerLevel level, Vec3 point, int radius, Predicate<BlockPos> match) {
         var index = LANTERNS.get(level);
-        if (index == null) return List.of();
-        List<BlockPos> result = new ArrayList<>();
+        if (index == null) return false;
         BlockPos at = BlockPos.containing(point);
         for (int x = (at.getX() - radius) >> 4; x <= (at.getX() + radius) >> 4; x++) {
             for (int z = (at.getZ() - radius) >> 4; z <= (at.getZ() + radius) >> 4; z++) {
@@ -182,21 +183,31 @@ public final class WardSystem {
                 if (chunk == null) continue;
                 for (WardLantern lamp : chunk) {
                     BlockPos pos = lamp.getBlockPos();
-                    if (lamp.active() && Vec3.atCenterOf(pos).distanceToSqr(point) <= radius * radius) result.add(pos);
+                    if (lamp.active() && pos.distToCenterSqr(point) <= radius * radius && match.test(pos)) return true;
                 }
             }
         }
-        return result;
+        return false;
     }
 
     /** Nearby visible lights for client effects. Only warded() decides protection. */
     public static List<BlockPos> lanterns(ServerPlayer player) {
         ServerLevel level = player.level();
+        if (!WhiteHour.enabled(level) || !LANTERNS.containsKey(level)) return List.of();
         Vec3 eye = player.getEyePosition();
-        if (!WhiteHour.enabled(level)) return List.of();
-        return nearby(level, eye, 48).stream()
-                .sorted(Comparator.comparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(eye)))
-                .filter(pos -> reaches(level, pos, eye)).limit(8).toList();
+        List<BlockPos> lights = new ArrayList<>();
+        anyNearby(level, eye, 48, pos -> {
+            lights.add(pos);
+            return false;
+        });
+        if (lights.isEmpty()) return List.of();
+        lights.sort(Comparator.comparingDouble(pos -> pos.distToCenterSqr(eye)));
+        List<BlockPos> visible = new ArrayList<>(Math.min(8, lights.size()));
+        for (BlockPos pos : lights) {
+            if (reaches(level, pos, eye)) visible.add(pos);
+            if (visible.size() == 8) break;
+        }
+        return List.copyOf(visible);
     }
 
     public static boolean reaches(Level level, BlockPos source, Vec3 target) {
@@ -217,21 +228,31 @@ public final class WardSystem {
 
     /** Both the protection test and client shadows stop at the edge of loaded terrain. */
     private static Vec3 obstruction(Level level, BlockPos source, Vec3 start, Vec3 target) {
-        return BlockGetter.traverseBlocks(start, target, level, (world, pos) -> {
+        return obstruction(source, start, target, pos -> barrier(
+                level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4), pos));
+    }
+
+    // An empty shape passes light. Null means a hard stop, including missing chunks.
+    // Keep that distinct from collision shapes, which need an exact ray intersection.
+    static VoxelShape barrier(LevelChunk chunk, BlockPos pos) {
+        if (chunk == null) return null;
+        BlockState block = chunk.getBlockState(pos);
+        if (block.isAir() || block.is(TRANSPARENT)) return Shapes.empty();
+        if (block.is(OPAQUE) || block.isSolidRender()) return null;
+        if (!block.canOcclude() && !block.hasProperty(BlockStateProperties.OPEN)) return Shapes.empty();
+        return block.getCollisionShape(chunk, pos);
+    }
+
+    static Vec3 obstruction(BlockPos source, Vec3 start, Vec3 target, Function<BlockPos, VoxelShape> barriers) {
+        return BlockGetter.traverseBlocks(start, target, barriers, (lookup, pos) -> {
             if (pos.equals(source)) return null;
-            LevelChunk chunk = world.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-            if (chunk != null) {
-                BlockState block = chunk.getBlockState(pos);
-                if (block.isAir() || block.is(TRANSPARENT)) return null;
-                if (!block.is(OPAQUE) && !block.isSolidRender()) {
-                    if (!block.canOcclude() && !block.hasProperty(BlockStateProperties.OPEN)) return null;
-                    var hit = block.getCollisionShape(chunk, pos).clip(start, target, pos);
-                    return hit == null ? null : hit.getLocation();
-                }
-            }
+            VoxelShape shape = lookup.apply(pos);
+            if (shape == Shapes.empty()) return null;
             // A ray ending exactly on this block's near face still counts as obstructed.
-            return new AABB(pos).clip(start, target).orElse(target);
-        }, world -> null);
+            if (shape == null) return new AABB(pos).clip(start, target).orElse(target);
+            var hit = shape.clip(start, target, pos);
+            return hit == null ? null : hit.getLocation();
+        }, ignored -> null);
     }
 
     static void showField(ServerPlayer player, BlockPos lamp) {

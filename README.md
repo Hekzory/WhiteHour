@@ -14,6 +14,10 @@ and dedicated worlds. Back up your world before installing or upgrading.
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
   by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.
   Empty servers pause the cycle. Sleeping and daylight commands leave it alone.
+* Listen for three spaced strikes from a nearby village bell. The light turns cool,
+  low banks gather along the water and the wind falls quiet just before the wave.
+  One long strike marks the start of clearing. A short, broken chime can be an illusion.
+  After the wave passes, thin pools of mist and dew fade over two minutes.
 * The server picks a pattern and wind direction for each wave and saves both with the world.
   Normal waves (45%) alternate with low mist along the ground (20%), fast gusts and gaps
   (15%), still air with fewer encounters (10%) and deep banks with more encounters (10%).
@@ -21,9 +25,10 @@ and dedicated worlds. Back up your world before installing or upgrading.
   The fog is thickest at Y 72 and below. Only the Overworld is affected by default.
 * A closed house or a deep cellar protects its occupants. Outdoor air can reach up to
   12 blocks into a passage. Open the door briefly and the room stays protected for five seconds.
-  A breach in a wall immediately lets mist in.
+  Watch for a wisp at the threshold. A breach in a wall or window immediately lets mist in.
+  Sealing the room restores protection while the last visible wisps disperse.
 * Use a **Mist Gauge** to check a building site. A **White Hour Clock** indicates the phase
-  and reports the time left when used. Nearby village bells sound at the warning.
+  and reports the time left when used.
 * Place a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
   chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
   state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
@@ -33,8 +38,11 @@ and dedicated worlds. Back up your world before installing or upgrading.
 * Hold a **Mist Gauge** in either hand to trace the outer boundary of nearby active
   wards on the ground, even in clear weather. The line follows the protected area
   for a standing player. Put the gauge away to hide it.
-* With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
-  in either hand lights the path at level 9. Only a placed, ready lantern holds back the mist.
+* Other players can see a carried **Ward Lantern** through the mist. Sneak and use
+  it in the air to raise it for three seconds as a signal. The glow needs line of sight
+  and fades within 30 blocks or the server's visibility limit, whichever is closer.
+  With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
+  in either hand also lights the path at level 9. Only a placed, ready lantern holds back the mist.
 * In first person, your hand grips the lantern handle, the gauge shaft or the edge of
   the clock. The arms use your skin and sleeve settings. All three instruments have
   three-dimensional models in either hand and in third person. The clock face tracks the cycle.
@@ -55,8 +63,8 @@ The renderer integrates animated density along each view ray up to the visible s
 A low layer gathers beside walls, in hollows and over water. Faster billows cross the
 road at eye level. Their colors shift with the biome, sunlight, rain and lightning.
 The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lanterns,
-campfires and lit windows scatter light through the mist. Only placed lights contribute
-to these halos.
+campfires and lit windows scatter light through the mist, as do Ward Lanterns in other
+players' hands.
 
 White Hour needs no shader pack. Iris and individual shader packs can affect depth
 and lighting. The renderer approximates roofs with a height map, traces shadows for
@@ -69,6 +77,10 @@ and material sounds. Sometimes an invisible passerby crosses a clear stretch of 
 ahead, stirring a curl of mist at each step. The sounds, figures and curls are private
 to the player who experiences them. They create no entities or blocks and require
 neither microphone access nor Origins.
+
+Listen for a creak at an actual gate, a rustle in leaves or a splash by the river.
+A figure can wait by a sign, watch from a tree, walk alongside you or disappear
+down the road. Sometimes there are two. Another may appear when you look back.
 
 ## Configuration
 
@@ -87,7 +99,8 @@ same points. Use `/whitehour reload` to change this distance for everyone in a r
 
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
 typical delay. Set `silhouettes` to `false` to disable still and moving figures and
-the invisible passerby. Muting mist sounds also silences ward edges. Visual cues remain visible.
+the invisible passerby. Muting mist sounds silences the ambience, ward edges and
+auditory illusions. Real bell signals use Minecraft's Blocks volume. Visual cues remain visible.
 The same rules apply in single-player through the integrated server.
 
 **Upgrading** — Update the server and all clients together. Fabric checks
@@ -129,6 +142,10 @@ Visual cues also need enough level ground ahead.
 
 To test the echo, walk over two surfaces and request `footsteps` as you stop.
 With fewer than three recent steps, the same command plays a generic sequence.
+Try `watcher` near trees, `waiting` by a sign or door, or `pair`, `companion` and
+`departing` on a road. For `latecomer`, turn around after requesting the event.
+Use `bell` to hear a false chime. Use `/whitehour phase retreat` and then
+`/whitehour time 1` to see the last wisps. The stop command clears them immediately.
 
 ## Development
 

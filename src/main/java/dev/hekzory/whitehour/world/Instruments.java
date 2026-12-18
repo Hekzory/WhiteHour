@@ -17,7 +17,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
@@ -28,9 +28,19 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 final class Instruments {
     private static final Map<ServerLevel, Set<BlockPos>> BELLS = new HashMap<>();
 
+    private static final BellPattern CHIMES = new BellPattern();
+    private static final SoundEvent WARNING = bell("warning_bell");
+    private static final SoundEvent ALL_CLEAR = bell("clear_bell");
+
     private Instruments() {}
 
+    private static SoundEvent bell(String name) {
+        return SoundEvent.createFixedRangeEvent(Identifier.fromNamespaceAndPath(WhiteHour.ID, name), 32);
+    }
+
     static void init() {
+        Registry.register(BuiltInRegistries.SOUND_EVENT, WARNING.location(), WARNING);
+        Registry.register(BuiltInRegistries.SOUND_EVENT, ALL_CLEAR.location(), ALL_CLEAR);
         Identifier gauge = Identifier.fromNamespaceAndPath("whitehour", "gauge_post");
         var gaugeKey = ResourceKey.create(Registries.BLOCK, gauge);
         Block post = Registry.register(BuiltInRegistries.BLOCK, gaugeKey, new GaugePostBlock(
@@ -56,6 +66,16 @@ final class Instruments {
     }
 
     static void warn(MinecraftServer server) {
+        var strike = CHIMES.start(WhiteHour.phase().equals("warning"), WhiteHour.activeTicks());
+        ring(server, strike == BellPattern.Strike.WARNING ? WARNING : ALL_CLEAR);
+    }
+
+    static void tick(MinecraftServer server) {
+        if (CHIMES.repeat(WhiteHour.activeTicks(), WhiteHour.phase().equals("warning"))) ring(server, WARNING);
+    }
+
+    // Re-evaluate the nearest loaded bell on every stroke. Removed bells stay silent.
+    private static void ring(MinecraftServer server, SoundEvent chime) {
         for (ServerLevel level : server.getAllLevels()) {
             if (!WhiteHour.enabled(level)) continue;
             var bells = BELLS.get(level);
@@ -68,12 +88,13 @@ final class Instruments {
             }
             // Sound the nearest bells once without triggering village raid behaviour.
             for (BlockPos pos : heard) {
-                level.playSound(null, pos, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 2F, 0.8F);
+                level.playSound(null, pos, chime, SoundSource.BLOCKS, 0.72F, 1F);
             }
         }
     }
 
     static void clear() {
+        CHIMES.reset();
         BELLS.clear();
     }
 }

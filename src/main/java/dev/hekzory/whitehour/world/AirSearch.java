@@ -20,6 +20,8 @@ final class AirSearch {
     private final int[] steps;
     private final int[] queue;
     private final int[] visited;
+    private final int[] parent;
+    private int opening;
     private int generation;
 
     AirSearch(int depth) {
@@ -30,10 +32,21 @@ final class AirSearch {
         steps = new int[] {1, -1, width, -width, plane, -plane};
         queue = new int[plane * width];
         visited = new int[queue.length];
+        parent = new int[queue.length];
     }
 
     Route route(Room room) {
+        opening = -1;
         return search(room, false);
+    }
+
+    // Read before the next search. For a breach this is the last covered
+    // cell, for a door it is the threshold even if a porch extends beyond it.
+    record Opening(int x, int y, int z) {}
+
+    Opening opening() {
+        return opening < 0 ? null : new Opening(opening % width - depth,
+                (opening / width) % width - depth, opening / plane - depth);
     }
 
     private Cell sample(Room room, int index) {
@@ -54,6 +67,7 @@ final class AirSearch {
         }
         queue[0] = (1 + width + plane) * depth;
         visited[queue[0]] = generation;
+        parent[queue[0]] = -1;
         int head = 0;
         int tail = 1;
         boolean foundDoor = false;
@@ -63,13 +77,24 @@ final class AirSearch {
             while (head < end) {
                 int index = queue[head++];
                 Cell cell = sample(room, index);
-                if (cell == Cell.OUTSIDE) return Route.OPEN;
+                if (cell == Cell.OUTSIDE) {
+                    opening = parent[index];
+                    if (throughDoors) {
+                        for (int i = opening; i >= 0; i = parent[i]) {
+                            if (sample(room, i) == Cell.OPEN_DOOR) opening = i;
+                        }
+                    }
+                    return Route.OPEN;
+                }
                 if (cell == Cell.CLOSED) continue;
                 if (cell == Cell.OPEN_DOOR && !throughDoors) {
                     // Finish the room even with a clear exit. A breach overrides door grace.
                     if (distance < depth) {
                         foundDoor = true;
-                        exteriorDoor = exteriorDoor || opensOutside(room, index);
+                        if (!exteriorDoor && opensOutside(room, index)) {
+                            exteriorDoor = true;
+                            opening = index;
+                        }
                     }
                     continue;
                 }
@@ -79,6 +104,7 @@ final class AirSearch {
                     int next = index + step;
                     if (visited[next] == generation) continue;
                     visited[next] = generation;
+                    parent[next] = index;
                     queue[tail++] = next;
                 }
             }

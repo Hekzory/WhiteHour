@@ -1,19 +1,31 @@
 package dev.hekzory.whitehour;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.random.RandomGenerator;
 import net.minecraft.world.phys.Vec3;
 
 /** One server-side schedule per exposed player. Only the chosen cue goes over the wire. */
 final class IllusionSchedule {
+    private static final List<String> SOUNDS = List.of("parallel", "creak", "bell", "silence", "presence");
+    private final Map<String, Long> ready = new HashMap<>();
     private Vec3 previous;
+    private String last;
     private long nextEvent;
+    private long echoUntil;
     private int walking;
+    private int soundsSinceFigure;
 
     String tick(ServerConfig config, MistPattern pattern, RandomGenerator random, long now, int elapsed,
                 Vec3 position, boolean onFoot, float confusion) {
         if (previous == null || position.distanceToSqr(previous) > 16 * 16) {
             previous = position;
-            walking = 0;
+            walking = soundsSinceFigure = 0;
+            last = null;
+            ready.clear();
+            echoUntil = 0;
             nextEvent = now + 100;
             return null;
         }
@@ -24,32 +36,58 @@ final class IllusionSchedule {
         previous = position;
         if (confusion < 0.20f || now < nextEvent) return null;
 
-        // A pause after sustained walking is a good time to echo the last steps.
-        // Allow six seconds for one before falling back to another cue.
-        if (!stopped && now - nextEvent < 120) return null;
-        String cue = stopped ? "footsteps" : choose(config, random, confusion);
+        // Only a reserved echo can use a stop. A frequent stop must never take
+        // the slot of a figure or another sound. Give missed echoes one redraw.
+        String cue;
+        if (echoUntil != 0) {
+            if (moving && now < echoUntil) return null;
+            cue = stopped && now <= echoUntil ? "footsteps" : choose(config, random, now, confusion, false);
+        } else {
+            cue = choose(config, random, now, confusion, stopped || walking >= 12);
+            if (cue.equals("footsteps") && !stopped) {
+                echoUntil = now + 120;
+                return null;
+            }
+        }
         defer(config, pattern, random, now, cue);
         return cue;
     }
 
     void defer(ServerConfig config, MistPattern pattern, RandomGenerator random, long now, String cue) {
         int interval = pattern.intervalTicks(config.intervalSeconds);
+        int repeatDelay = switch (cue) {
+            case "silence", "bell" -> 5;
+            case "footsteps", "presence" -> 3;
+            default -> IllusionCue.VISUAL.contains(cue) ? 6 : 2;
+        };
+        echoUntil = 0;
+        last = cue;
+        ready.put(cue, now + (long) repeatDelay * interval);
+        soundsSinceFigure = IllusionCue.VISUAL.contains(cue) ? 0 : soundsSinceFigure + 1;
         nextEvent = now + (cue.equals("silence") ? interval * 2
                 : random.nextInt(interval * 2 / 3, interval * 4 / 3 + 1));
     }
 
-    private static String choose(ServerConfig config, RandomGenerator random, float confusion) {
-        if (confusion >= 0.60f && config.silhouettes && random.nextInt(3) == 0) {
-            return IllusionCue.VISUAL.get(random.nextInt(IllusionCue.VISUAL.size()));
+    private boolean available(String cue, long now) {
+        return !cue.equals(last) && now >= ready.getOrDefault(cue, 0L);
+    }
+
+    private String choose(ServerConfig config, RandomGenerator random, long now, float confusion, boolean canEcho) {
+        if (confusion >= 0.60f && config.silhouettes && soundsSinceFigure > 0
+                && (soundsSinceFigure >= 3 || random.nextInt(3) == 0)) {
+            var figures = IllusionCue.VISUAL.stream().filter(cue -> available(cue, now)).toList();
+            if (!figures.isEmpty()) return figures.get(random.nextInt(figures.size()));
         }
-        if (confusion >= 0.80f && random.nextInt(3) == 0) return "presence";
-        if (confusion < 0.40f) return "rustle";
-        return switch (random.nextInt(6)) {
-            case 0 -> "parallel";
-            case 1 -> "bell";
-            case 2 -> "rustle";
-            case 3 -> "silence";
-            default -> "creak";
-        };
+        var sounds = new ArrayList<String>();
+        if (available("rustle", now)) sounds.add("rustle");
+        if (canEcho && available("footsteps", now)) sounds.add("footsteps");
+        if (confusion >= 0.40f) {
+            for (String cue : SOUNDS) {
+                if (cue.equals("presence") && confusion < 0.80f) continue;
+                if (available(cue, now)) sounds.add(cue);
+            }
+        }
+        // At low disorientation there may be no new sound ready yet.
+        return sounds.isEmpty() ? "silence" : sounds.get(random.nextInt(sounds.size()));
     }
 }

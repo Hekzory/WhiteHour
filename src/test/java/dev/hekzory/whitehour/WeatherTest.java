@@ -86,6 +86,29 @@ class WeatherTest {
         assertEquals(Phase.WHITEOUT, copy.phase);
     }
 
+    @Test void warningFollowsConfiguredLengthAndDewOnlyFollowsANaturalRetreat() {
+        assertEquals(0, weather.progress(config));
+        config.warningSeconds = 16;
+        weather.enter(Phase.WARNING, config);
+        weather.remaining = 80;
+        assertEquals(0.75f, weather.progress(config));
+        weather.enter(Phase.RETREAT, config);
+        weather.remaining = 1;
+        assertTrue(weather.tick(config, true));
+        assertEquals(1, weather.progress(config));
+        for (int i = 0; i < 1200; i++) weather.tick(config, true);
+        assertEquals(0.5f, weather.progress(config));
+        var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        assertEquals(0.5f, copy.progress(config));
+        for (int i = 0; i < 1200; i++) copy.tick(config, true);
+        assertEquals(0, copy.progress(config));
+        json.remove("cleared_at");
+        assertEquals(0, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().progress(config));
+        weather.enter(Phase.CLEAR, config);
+        assertEquals(0, weather.progress(config));
+    }
+
     @Test void fixedCeilingAndSmoothDensity() {
         assertEquals(1, weather.density(72));
         assertEquals(0.5f, weather.density(84));

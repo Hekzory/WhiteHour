@@ -1,8 +1,96 @@
 {
+  "warning_bell": {
+    "subtitle": "whitehour.subtitle.warning_bell",
+    "sounds": [
+      {
+        "name": "whitehour:warning_bell",
+        "attenuation_distance": 36
+      }
+    ]
+  },
+  "clear_bell": {
+    "subtitle": "whitehour.subtitle.clear_bell",
+    "sounds": [
+      {
+        "name": "whitehour:clear_bell",
+        "attenuation_distance": 36
+      }
+    ]
+  },
+  "false_bell": {
+    "subtitle": "whitehour.subtitle.false_bell",
+    "sounds": [
+      "whitehour:false_bell"
+    ]
+  },
   "ward_draft": {
     "subtitle": "whitehour.subtitle.ward_draft",
     "sounds": [
-      { "name": "minecraft:item.elytra.flying", "type": "event" }
+      "whitehour:ward_draft"
+    ]
+  },
+  "wick": {
+    "subtitle": "whitehour.subtitle.wick",
+    "sounds": [
+      "whitehour:wick1",
+      "whitehour:wick2"
+    ]
+  },
+  "wind": {
+    "subtitle": "whitehour.subtitle.wind",
+    "sounds": [
+      "whitehour:wind1",
+      "whitehour:wind2"
+    ]
+  },
+  "deep": {
+    "subtitle": "whitehour.subtitle.deep",
+    "sounds": [
+      "whitehour:deep"
+    ]
+  },
+  "leaves": {
+    "subtitle": "whitehour.subtitle.leaves",
+    "sounds": [
+      "whitehour:leaves1",
+      "whitehour:leaves2"
+    ]
+  },
+  "drip": {
+    "subtitle": "whitehour.subtitle.drip",
+    "sounds": [
+      "whitehour:drip1",
+      "whitehour:drip2",
+      "whitehour:drip3"
+    ]
+  },
+  "timber": {
+    "subtitle": "whitehour.subtitle.timber",
+    "sounds": [
+      "whitehour:timber1",
+      "whitehour:timber2"
+    ]
+  },
+  "water": {
+    "subtitle": "whitehour.subtitle.water",
+    "sounds": [
+      "whitehour:water1",
+      "whitehour:water2"
+    ]
+  },
+  "grass": {
+    "subtitle": "whitehour.subtitle.grass",
+    "sounds": [
+      "whitehour:grass1",
+      "whitehour:grass2"
+    ]
+  },
+  "bird": {
+    "subtitle": "whitehour.subtitle.bird",
+    "sounds": [
+      "whitehour:bird1",
+      "whitehour:bird2",
+      "whitehour:bird3"
     ]
   }
 }

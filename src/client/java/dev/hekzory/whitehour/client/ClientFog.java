@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.client;
 import dev.hekzory.whitehour.ConfigFile;
 import dev.hekzory.whitehour.FogSnapshot;
 import dev.hekzory.whitehour.MistPattern;
+import dev.hekzory.whitehour.Phase;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.io.IOException;
 import java.util.List;
@@ -74,6 +75,14 @@ public final class ClientFog {
         return false;
     }
 
+    private static float progress(Phase phase, float inactive) {
+        var state = current();
+        return state != null && state.phase() == phase ? state.progress() : inactive;
+    }
+
+    public static float warningProgress() { return progress(Phase.WARNING, -1); }
+    public static float retreatProgress() { return progress(Phase.RETREAT, -1); }
+    public static float afterglow() { return progress(Phase.CLEAR, 0); }
     public static boolean obscureMaps() { return current() != null && last.obscureMaps() && exposure() > 0; }
     public static float strength() { return current() == null ? 0 : shown; }
     public static float exposure() {
@@ -83,6 +92,7 @@ public final class ClientFog {
                 && player.getY() < fog.ceiling() ? fog.exposure() : 0;
     }
     public static float disorientation() { return current() == null ? 0 : last.disorientation(); }
+    public static BlockPos opening() { return current() == null ? null : last.opening(); }
     public static boolean sheltered() { return current() != null && last.sheltered(); }
     public static int ceiling() { return last == null ? 96 : last.ceiling(); }
     public static int denseBelow() { return last == null ? 72 : last.denseBelow(); }

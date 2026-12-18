@@ -75,7 +75,9 @@ public final class WardSystem {
 
     static void registerBlockItem(Identifier id, Block block) {
         var key = ResourceKey.create(Registries.ITEM, id);
-        BlockItem item = new BlockItem(block, new Item.Properties().setId(key).useBlockDescriptionPrefix());
+        var properties = new Item.Properties().setId(key).useBlockDescriptionPrefix();
+        BlockItem item = block instanceof WardLanternBlock
+                ? new WardLanternItem(block, properties) : new BlockItem(block, properties);
         item.registerBlocks(Item.BY_BLOCK, item);
         Registry.register(BuiltInRegistries.ITEM, key, item);
         var tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace("functional_blocks"));
@@ -114,6 +116,8 @@ public final class WardSystem {
     }
 
     public static void tick(MinecraftServer server) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) WardLanternItem.tick(player);
+        Instruments.tick(server);
         while (!SCHEDULE.isEmpty() && SCHEDULE.firstKey() <= WhiteHour.clearTicks()) {
             for (WardLantern lamp : SCHEDULE.pollFirstEntry().getValue()) {
                 DEADLINES.remove(lamp);
@@ -138,6 +142,11 @@ public final class WardSystem {
 
     public static boolean sheltered(ServerPlayer player) {
         return Shelter.check(player, false);
+    }
+
+    /** Opening from the same search that established this player's protection. */
+    public static BlockPos opening(ServerPlayer player) {
+        return Shelter.opening(player);
     }
 
     /** A position has no player-specific grace period after a door opens. */
@@ -192,6 +201,11 @@ public final class WardSystem {
 
     public static boolean reaches(Level level, BlockPos source, Vec3 target) {
         return obstruction(level, source, Vec3.atCenterOf(source), target) == null;
+    }
+
+    /** Carried lights have no block of their own. Test the first block too. */
+    public static boolean reaches(Level level, Vec3 source, Vec3 target) {
+        return obstruction(level, null, source, target) == null;
     }
 
     /** Distance from the lamp centre to the first barrier, or infinity if the ray is clear. */

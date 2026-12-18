@@ -25,6 +25,7 @@ record RoofMap(int x, int y, int z, byte[] heights) {
             for (int dx = 0; dx < SIDE; dx += 16) {
                 var chunk = level.getChunkSource().getChunkNow((x + dx) >> 4, (z + dz) >> 4);
                 var roof = chunk == null ? null : chunk.getHeightmap(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
+                var trees = chunk == null ? null : chunk.getHeightmap(Heightmap.Types.MOTION_BLOCKING);
                 for (int row = 0; row < 16; row++) {
                     for (int col = 0; col < 16; col++) {
                         int offset = ((dz + row) * SIDE + dx + col) * 4;
@@ -35,12 +36,14 @@ record RoofMap(int x, int y, int z, byte[] heights) {
                         if (chunk.getFluidState(probe).getType().getFogType() == FogType.WATER) {
                             heights[offset + 2] = (byte) 255;
                         }
-                        heights[offset + 3] = 127;
+                        // Extra moisture under a canopy, even if the terrain is flat.
+                        heights[offset + 3] = (byte) (trees.getFirstAvailable(col, row) > top ? 172 : 127);
                     }
                 }
             }
         }
-        // A narrow post should not pull the entire low layer up to its tip.
+        // Filter ridges one block wide across either axis. Following the
+        // top of a handrail would raise vertical bands of mist along a bridge.
         // Leave the exact roof channel untouched, especially above windows.
         for (int row = 1; row < SIDE - 1; row++) {
             for (int col = 1; col < SIDE - 1; col++) {
@@ -48,7 +51,7 @@ record RoofMap(int x, int y, int z, byte[] heights) {
                 int eastWest = Math.max(heights[i - 4] & 255, heights[i + 4] & 255);
                 int northSouth = Math.max(heights[i - 4 * SIDE] & 255, heights[i + 4 * SIDE] & 255);
                 int top = heights[i] & 255;
-                heights[i + 1] = (byte) Math.min(top, Math.max(eastWest, northSouth));
+                heights[i + 1] = (byte) Math.min(top, Math.min(eastWest, northSouth));
                 // Pool along a bank or a wall and gather more deeply in a hollow.
                 // Alpha zero marks a column outside the loaded height field.
                 if (heights[i + 3] == 0) continue;
@@ -57,7 +60,7 @@ record RoofMap(int x, int y, int z, byte[] heights) {
                     pool += bank(heights, i + step * 4, top);
                     pool += bank(heights, i + step * 4 * SIDE, top);
                 }
-                heights[i + 3] = (byte) pool;
+                heights[i + 3] = (byte) Math.max(heights[i + 3] & 255, pool);
             }
         }
         return reuse && Arrays.equals(last.heights, heights) ? last : new RoofMap(x, y, z, heights);

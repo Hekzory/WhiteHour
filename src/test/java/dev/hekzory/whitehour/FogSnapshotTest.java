@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class FogSnapshotTest {
     private FogSnapshot fog(int visibility, MistPattern pattern, int windSeed) {
         return new FogSnapshot(Identifier.withDefaultNamespace("overworld"), 96, 72, visibility,
-                1, 0.8f, 0.6f, false, true, 12, List.of(new BlockPos(3, 74, -9)), pattern, windSeed);
+                1, 0.8f, 0.6f, false, true, 12, List.of(new BlockPos(3, 74, -9)),
+                visibility == 12 ? null : new BlockPos(-1, 70, 5), Phase.WARNING, 0.6f, pattern, windSeed);
     }
 
     @Test void serverVisibilitySurvivesTransferAlongsideExposureAndWardPositions() {
@@ -48,11 +49,23 @@ class FogSnapshotTest {
         assertThrows(IllegalArgumentException.class, () -> fog(50, null, 0));
     }
 
-    @Test void rejectUnknownPatternsOnTheWire() {
+    @Test void rejectInvalidPhaseProgressAndPatternOnTheWire() {
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
             FogSnapshot.CODEC.encode(buf, fog(50, MistPattern.NORMAL, 0));
-            buf.setByte(buf.writerIndex() - 3, 255);
+            // The final fields are phase, progress, pattern and the two-byte wind seed.
+            int phase = buf.writerIndex() - 8;
+            buf.setByte(phase, 255);
+            assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
+            buf.setByte(phase, Phase.WARNING.ordinal());
+            for (float invalid : new float[]{-0.1f, 1.1f, Float.NaN}) {
+                buf.readerIndex(0);
+                buf.setFloat(phase + 1, invalid);
+                assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
+            }
+            buf.readerIndex(0);
+            buf.setFloat(phase + 1, 0.6f);
+            buf.setByte(phase + 5, 255);
             assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
         } finally {
             buf.release();

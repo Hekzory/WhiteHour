@@ -224,7 +224,14 @@ Only the first view contributes timings. There are 28 captures per revision.
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at
 960×540. Treat the median and p95 deltas as a regression signal on that runner. They
-include the game loop and frame presentation, so GPU-only timings require a separate profiler.
+include the game loop and frame presentation.
+
+For a separate hardware run, add `--gpu-timing` to the benchmark command below.
+The capture mod brackets White Hour's GPU work with Vulkan timestamps, including
+uploads and compositing. Read `fogGpuMs` in each `metrics.json`. The last eight
+pairs and any unavailable results are omitted to avoid blocking the GPU. Use more
+than eight frames. Scenes without a fog pass have an empty list. These measurements
+do not represent total frame time or time spent on the CPU.
 
 To repeat on a Vulkan desktop with Java 25, Python 3 and Pillow 10.1+, build the base
 JAR separately, then run these commands after accepting the Minecraft EULA.

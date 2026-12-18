@@ -1,7 +1,11 @@
 package dev.hekzory.capture.mixin;
 
 import com.mojang.blaze3d.platform.FramerateLimitTracker;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import dev.hekzory.capture.FogTimer;
 import dev.hekzory.capture.Scenes;
+import dev.hekzory.whitehour.render.FogRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.renderer.GameRenderer;
@@ -83,5 +87,21 @@ abstract class FixedSprites {
             target = "Lnet/minecraft/client/renderer/texture/SpriteContents$AnimationState;subFrame:I"))
     private int noInterpolation(SpriteContents.AnimationState sprite) {
         return 0;
+    }
+}
+
+@Mixin(FogRenderer.class)
+abstract class TimeFog {
+    @Redirect(method = "render", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/renderpearl/api/device/GpuDevice;createCommandEncoder()Lcom/mojang/renderpearl/api/commands/CommandEncoder;"))
+    private static CommandEncoder measure(GpuDevice device) {
+        var encoder = device.createCommandEncoder();
+        FogTimer.begin(device, encoder);
+        return encoder;
+    }
+
+    @Inject(method = "render", at = @At("RETURN"))
+    private static void done(CallbackInfo ci) {
+        FogTimer.end();
     }
 }

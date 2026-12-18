@@ -84,11 +84,12 @@ public final class Scenes {
             }
             if (++settled < 20 || now - since < warmup * 1_000_000L) return;
             if (!STILLS.contains(name)) {
-                if (previous != 0) samples.add((now - previous) / 1e6);
+                if (previous == 0) FogTimer.start();
+                else samples.add((now - previous) / 1e6);
                 previous = now;
                 if (samples.size() < FRAMES) return;
                 Files.writeString(Path.of(name + ".json"),
-                        new Gson().toJson(Map.of("samples", samples, "fallback", fallback)));
+                        new Gson().toJson(Map.of("samples", samples, "fallback", fallback, "fogGpuMs", FogTimer.finish())));
             }
             saving = true;
             Screenshot.takeScreenshot(game.gameRenderer.mainRenderTarget(), image -> {
@@ -171,6 +172,7 @@ public final class Scenes {
         saved = saving = portraitReady = false;
         samples.clear();
         if (++scene == NAMES.length) {
+            FogTimer.close();
             game.stop();
             return;
         }

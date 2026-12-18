@@ -84,6 +84,30 @@ class IllusionScheduleTest {
         }
     }
 
+    @Test void memoryIsAnAuditoryCueWithASixIntervalCooldown() {
+        config.silhouettes = false;
+        assertNull(tick(0, 0, 1));
+        boolean heard = false;
+        long last = -6000;
+        for (long now = 100; now < 200_000; now += 5) {
+            float confusion = now < 20_000 ? 0.39f : 0.4f;
+            if (!"memory".equals(tick(now, 0, confusion))) continue;
+            assertTrue(confusion >= 0.4f);
+            assertTrue(now - last >= 6 * 20 * config.intervalSeconds);
+            last = now;
+            heard = true;
+        }
+        assertTrue(heard);
+    }
+
+    @Test void theShortestIntervalStillLetsAMemoryFinish() {
+        config.intervalSeconds = 5;
+        assertNull(tick(0, 0, 1));
+        schedule.defer(config, MistPattern.DEEP, random, 10, "memory");
+        assertNull(tick(189, 0, 1));
+        assertNotNull(tick(190, 0, 1));
+    }
+
     @Test void wavePatternScalesTheDelayWithoutChangingTheConfiguredInterval() {
         assertEquals(900, MistPattern.NORMAL.intervalTicks(config.intervalSeconds));
         assertEquals(900, MistPattern.LOW.intervalTicks(config.intervalSeconds));

@@ -12,6 +12,11 @@ final class AirSearch {
     @FunctionalInterface
     interface Room {
         Cell sample(int x, int y, int z);
+
+        /** True only when no cell in this column through highestY can be OUTSIDE. */
+        default boolean covered(int x, int z, int highestY) {
+            return false;
+        }
     }
 
     private final int depth;
@@ -60,6 +65,19 @@ final class AirSearch {
         return false;
     }
 
+    // Even an unobstructed path spends |x| + |z| steps reaching a column.
+    // If the rest cannot clear its roof in any column, no door or breach can lead out.
+    private boolean buried(Room room) {
+        if (!room.covered(0, 0, depth)) return false;
+        for (int x = -depth; x <= depth; x++) {
+            int remaining = depth - Math.abs(x);
+            for (int z = -remaining; z <= remaining; z++) {
+                if (!room.covered(x, z, remaining - Math.abs(z))) return false;
+            }
+        }
+        return true;
+    }
+
     private Route search(Room room, boolean throughDoors) {
         if (++generation == 0) {
             java.util.Arrays.fill(visited, 0);
@@ -72,7 +90,12 @@ final class AirSearch {
         int tail = 1;
         boolean foundDoor = false;
         boolean exteriorDoor = false;
+        // Probe the height map only once, when a large fill starts to justify
+        // the quadratic cost. Small rooms and open ground use the normal path.
+        int threshold = Math.max(8, depth * depth);
         for (int distance = 0; head < tail; distance++) {
+            if (head < threshold && tail >= threshold && distance < depth && !throughDoors
+                    && !exteriorDoor && buried(room)) return Route.SEALED;
             int end = tail;
             while (head < end) {
                 int index = queue[head++];

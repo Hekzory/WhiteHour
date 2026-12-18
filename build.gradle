@@ -15,7 +15,10 @@ loom {
 repositories {
     exclusiveContent {
         forRepository { maven { url = 'https://api.modrinth.com/maven' } }
-        filter { includeModule 'maven.modrinth', 'nvQzSEkH' }
+        filter {
+            includeModule 'maven.modrinth', 'nvQzSEkH'
+            includeModule 'maven.modrinth', 'YL57xq9U'
+        }
     }
     maven {
         url = 'https://maven.terraformersmc.com/releases/'
@@ -34,6 +37,8 @@ dependencies {
     // Jade 26.4.1 for Fabric. Pin the Modrinth project and file IDs.
     compileOnly('maven.modrinth:nvQzSEkH:b5M4b86v') { transitive = false }
     clientCompileOnly('maven.modrinth:nvQzSEkH:b5M4b86v') { transitive = false }
+    // Iris 1.12.5 exposes the active shader pack and shadow pass through its public API.
+    clientCompileOnly('maven.modrinth:YL57xq9U:nBF8yX1c') { transitive = false }
     clientCompileOnly('com.terraformersmc:modmenu:22.0.0-rc.1') { transitive = false }
     clientCompileOnly('dev.isxander:yet-another-config-lib:3.9.12+26.4-fabric') { transitive = false }
     testImplementation platform("org.junit:junit-bom:5.14.2")

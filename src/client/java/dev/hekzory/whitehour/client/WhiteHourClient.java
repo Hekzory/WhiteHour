@@ -2,8 +2,10 @@ package dev.hekzory.whitehour.client;
 
 import dev.hekzory.whitehour.FogSnapshot;
 import dev.hekzory.whitehour.IllusionCue;
+import dev.hekzory.whitehour.acoustics.MistAcoustics;
 import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.illusion.XaeroMaps;
+import dev.hekzory.whitehour.render.FieldInstruments;
 import dev.hekzory.whitehour.render.FogRenderer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -22,6 +24,8 @@ public final class WhiteHourClient implements ClientModInitializer {
         });
         ClientTickEvents.END_CLIENT_TICK.register(ClientFog::tick);
         ClientTickEvents.END_CLIENT_TICK.register(WardAmbience::tick);
+        MistAcoustics.init();
+        FieldInstruments.init();
         FogRenderer.init();
         XaeroMaps.init();
         Illusions.init();

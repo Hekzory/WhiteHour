@@ -1,3 +1,12 @@
 {
-  "variants": { "": { "model": "whitehour:block/gauge_post" } }
+  "multipart": [
+    { "apply": { "model": "whitehour:block/gauge_post" } },
+    { "when": { "reading": "0" }, "apply": { "model": "whitehour:block/gauge_ring_0" } },
+    { "when": { "reading": "1" }, "apply": { "model": "whitehour:block/gauge_ring_1" } },
+    { "when": { "reading": "2" }, "apply": { "model": "whitehour:block/gauge_ring_2" } },
+    { "when": { "reading": "3" }, "apply": { "model": "whitehour:block/gauge_ring_3" } },
+    { "when": { "reading": "4" }, "apply": { "model": "whitehour:block/gauge_ring_4" } },
+    { "when": { "reading": "5" }, "apply": { "model": "whitehour:block/gauge_ring_5" } },
+    { "when": { "reading": "6" }, "apply": { "model": "whitehour:block/gauge_ring_6" } }
+  ]
 }

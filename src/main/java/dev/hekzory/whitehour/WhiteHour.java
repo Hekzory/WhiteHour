@@ -74,6 +74,7 @@ public final class WhiteHour implements ModInitializer {
     public static boolean enabled(Level level) { return config.dimensions.contains(level.dimension().identifier().toString()); }
     public static long activeTicks() { return weather == null ? 0 : weather.activeTicks; }
     public static long clearTicks() { return weather == null ? 0 : weather.clearTicks; }
+    public static float mistStrength() { return weather == null ? 0 : weather.strength(config); }
     public static boolean clearWeather() { return weather != null && weather.phase == Phase.CLEAR; }
     public static int ceiling() { return weather == null ? config.ceiling : weather.ceiling; }
     public static int denseBelow() { return weather == null ? config.denseBelow : weather.denseBelow; }

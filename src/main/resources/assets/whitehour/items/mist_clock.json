@@ -1,65 +1,23 @@
 {
   "model": {
-    "type": "minecraft:range_dispatch",
-    "property": "minecraft:custom_model_data",
-    "index": 0,
-    "entries": [
+    "type": "minecraft:composite",
+    "models": [
       {
-        "threshold": 0,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock"
-        }
+        "type": "minecraft:range_dispatch",
+        "property": "whitehour:clock_face",
+        "entries": [
+          { "threshold": 0, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock" } },
+          { "threshold": 1, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_1" } },
+          { "threshold": 2, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_2" } },
+          { "threshold": 3, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_3" } },
+          { "threshold": 4, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_4" } },
+          { "threshold": 5, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_5" } },
+          { "threshold": 6, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_6" } },
+          { "threshold": 7, "model": { "type": "minecraft:model", "model": "whitehour:item/mist_clock_7" } }
+        ]
       },
-      {
-        "threshold": 1,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_1"
-        }
-      },
-      {
-        "threshold": 2,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_2"
-        }
-      },
-      {
-        "threshold": 3,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_3"
-        }
-      },
-      {
-        "threshold": 4,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_4"
-        }
-      },
-      {
-        "threshold": 5,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_5"
-        }
-      },
-      {
-        "threshold": 6,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_6"
-        }
-      },
-      {
-        "threshold": 7,
-        "model": {
-          "type": "minecraft:model",
-          "model": "whitehour:item/mist_clock_7"
-        }
-      }
+      { "type": "whitehour:instrument_part", "model": "whitehour:item/clock_face", "motion": "face" },
+      { "type": "whitehour:instrument_part", "model": "whitehour:item/clock_hand", "motion": "hand" }
     ]
   }
 }

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.hekzory.whitehour.illusion.mixin.memory",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["BlockInteractionMixin", "BowReleaseMixin"],
+  "injectors": {"defaultRequire": 1}
+}

@@ -9,7 +9,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** One server-side schedule per exposed player. Only the chosen cue goes over the wire. */
 final class IllusionSchedule {
-    private static final List<String> SOUNDS = List.of("parallel", "creak", "bell", "silence", "presence");
+    private static final List<String> SOUNDS = List.of("parallel", "creak", "memory", "bell", "silence", "presence");
     private final Map<String, Long> ready = new HashMap<>();
     private Vec3 previous;
     private String last;
@@ -57,6 +57,7 @@ final class IllusionSchedule {
         int interval = pattern.intervalTicks(config.intervalSeconds);
         int repeatDelay = switch (cue) {
             case "silence", "bell" -> 5;
+            case "memory" -> 6;
             case "footsteps", "presence" -> 3;
             default -> IllusionCue.VISUAL.contains(cue) ? 6 : 2;
         };
@@ -66,6 +67,8 @@ final class IllusionSchedule {
         soundsSinceFigure = IllusionCue.VISUAL.contains(cue) ? 0 : soundsSinceFigure + 1;
         nextEvent = now + (cue.equals("silence") ? interval * 2
                 : random.nextInt(interval * 2 / 3, interval * 4 / 3 + 1));
+        // A short configured interval must still leave room for the eight-second sequence.
+        if (cue.equals("memory")) nextEvent = Math.max(nextEvent, now + 9 * 20);
     }
 
     private boolean available(String cue, long now) {

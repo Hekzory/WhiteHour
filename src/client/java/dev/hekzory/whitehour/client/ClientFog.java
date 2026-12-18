@@ -58,7 +58,7 @@ public final class ClientFog {
         else shown += (fog.strength() - shown) * 0.3f;
     }
 
-    private static FogSnapshot current() {
+    public static FogSnapshot current() {
         var level = Minecraft.getInstance().level;
         FogSnapshot fog = last;
         return level != null && fog != null && level.dimension().identifier().equals(fog.dimension()) ? fog : null;

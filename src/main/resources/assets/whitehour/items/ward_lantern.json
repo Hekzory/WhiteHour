@@ -3,7 +3,9 @@
     "type": "minecraft:composite",
     "models": [
       { "type": "minecraft:model", "model": "whitehour:item/ward_lantern" },
-      { "type": "minecraft:model", "model": "whitehour:item/ward_lantern_handle" }
+      { "type": "minecraft:model", "model": "whitehour:item/ward_lantern_handle" },
+      { "type": "whitehour:instrument_part", "model": "whitehour:item/lantern_flame", "motion": "flame" },
+      { "type": "whitehour:instrument_part", "model": "whitehour:item/lantern_dew", "motion": "dew" }
     ]
   }
 }

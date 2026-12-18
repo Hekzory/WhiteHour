@@ -1,4 +1,6 @@
 {
+  "whitehour.subtitle.clock_tick": "Тиканье часов",
+  "whitehour.subtitle.clock_click": "Щелчок часового механизма",
   "whitehour.subtitle.warning_bell": "Предупредительный звон колокола",
   "whitehour.subtitle.clear_bell": "Колокол возвещает отступление тумана",
   "whitehour.subtitle.false_bell": "Вдали звонит колокол",
@@ -48,7 +50,7 @@
   "whitehour.settings.quality.2": "Высокая",
   "whitehour.settings.quality.description": "При высокой детализации солнце подсвечивает края тумана и тонкие пряди света. На любом уровне плотность тумана и дальность видимости задаёт сервер.",
   "whitehour.settings.sounds": "Звуки тумана",
-  "whitehour.settings.sounds.description": "Звуки тумана, иллюзий и фонарей. Деревенские колокола известят о начале и конце Белого часа даже при отключённой настройке.",
+  "whitehour.settings.sounds.description": "Включает звуки тумана, часов, фонарей и иллюзий. В тумане далёкие звуки становятся тише. Отключение очищает память действий. Сигналы деревенских колоколов остаются слышны.",
   "whitehour.settings.volume": "Громкость звуков",
   "whitehour.settings.volume.description": "Громкость звуков тумана. На неё также влияет громкость окружающей среды в настройках Minecraft.",
   "whitehour.settings.error": "Не удалось сохранить настройки."

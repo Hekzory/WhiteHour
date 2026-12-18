@@ -5,6 +5,7 @@ import dev.hekzory.whitehour.client.ClientFog;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
@@ -61,6 +62,8 @@ public final class Illusions {
     public static Passerby passerby() { return ClientFog.exposure() > 0 ? passerby : null; }
 
     public static void init() {
+        ActionRecorder.init();
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> clear());
         ClientTickEvents.END_CLIENT_TICK.register(Illusions::tick);
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             Apparition visible = figure;
@@ -73,6 +76,11 @@ public final class Illusions {
 
     /** Cancel delayed footsteps as well as sounds already playing, without muting any other source. */
     public static void clear() {
+        ActionRecorder.clear();
+        stopPlayback();
+    }
+
+    private static void stopPlayback() {
         echo.clear();
         echoPending = false;
         pending.clear();
@@ -93,8 +101,9 @@ public final class Illusions {
 
     private static void tick(Minecraft client) {
         LocalPlayer player = client.player;
+        if (!client.isPaused()) ActionRecorder.tick(player);
         if (!exposed(player)) {
-            if (previous != null) clear();
+            if (previous != null) stopPlayback();
             return;
         }
         if (client.isPaused()) return;
@@ -152,7 +161,7 @@ public final class Illusions {
         boolean onFoot = updateListener(player);
         if (id.equals("footsteps") && !onFoot) return;
         if (id.equals("silence")) {
-            clear();
+            stopPlayback();
             return;
         }
         turnDeadline = 0;
@@ -185,6 +194,7 @@ public final class Illusions {
         pending.clear();
         echoPending = id.equals("footsteps");
         if (echoPending) echoSteps(previous.subtract(forward.scale(2)), forward.reverse());
+        else if (id.equals("memory")) ActionRecorder.replay(player, RANDOM);
         else LocalSoundscape.play(id, client.level, player, RANDOM);
         playDue(client);
     }

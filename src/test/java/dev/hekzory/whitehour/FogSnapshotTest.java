@@ -14,7 +14,7 @@ class FogSnapshotTest {
     private FogSnapshot fog(int visibility, MistPattern pattern, int windSeed) {
         return new FogSnapshot(Identifier.withDefaultNamespace("overworld"), 96, 72, visibility,
                 1, 0.8f, 0.6f, false, true, 12, List.of(new BlockPos(3, 74, -9)),
-                visibility == 12 ? null : new BlockPos(-1, 70, 5), Phase.WARNING, 0.6f, pattern, windSeed);
+                visibility == 12 ? null : new BlockPos(-1, 70, 5), 5000000000L, 2400, Phase.WARNING, 0.6f, pattern, windSeed);
     }
 
     @Test void serverVisibilitySurvivesTransferAlongsideExposureAndWardPositions() {

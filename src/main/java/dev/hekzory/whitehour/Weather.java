@@ -113,8 +113,7 @@ final class Weather extends SavedData {
     }
 
     float density(double y) {
-        float t = (float) Math.clamp((ceiling - y) / (ceiling - denseBelow), 0, 1);
-        return t * t * (3 - 2 * t);
+        return InstrumentReadings.density(y, ceiling, denseBelow);
     }
 
     // An absolute deadline keeps reconnects from extending the grace period.

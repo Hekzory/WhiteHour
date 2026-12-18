@@ -30,6 +30,17 @@ public record InstrumentGrip(float outward, float height, float depth) {
         };
     }
 
+    static boolean clock(ItemStack stack) {
+        return forItem(stack) == CLOCK;
+    }
+
+    public void sway(PoseStack pose, AABB bounds, HumanoidArm arm, float partialTick, float lift) {
+        if (this != LANTERN) return;
+        var pivot = anchor(bounds, arm);
+        float tilt = FieldInstruments.swing(partialTick) * (1 - 0.8f * lift);
+        pose.rotateAround(Axis.ZP.rotation(tilt), pivot.x, pivot.y, pivot.z);
+    }
+
     private Vector3f anchor(AABB bounds, HumanoidArm arm) {
         int side = arm == HumanoidArm.RIGHT ? 1 : -1;
         var center = bounds.getCenter();
@@ -40,7 +51,8 @@ public record InstrumentGrip(float outward, float height, float depth) {
         if (this != LANTERN) return;
         // The handle follows the full swing. Limit the tilt so the body hangs below the fist.
         var pivot = anchor(bounds, arm);
-        var upright = pose.last().pose().getUnnormalizedRotation(new Quaternionf()).difference(camera.orientation);
+        var rotation = pose.last().pose().getUnnormalizedRotation(new Quaternionf());
+        var upright = ShaderPacks.active() ? rotation.conjugate() : rotation.difference(camera.orientation);
         pose.rotateAround(new Quaternionf().slerp(upright, 0.82f), pivot.x, pivot.y, pivot.z);
     }
 
@@ -50,10 +62,13 @@ public record InstrumentGrip(float outward, float height, float depth) {
         // in view space. Rotating it with the item exposes its cut end mid-swing.
         var grip = anchor(bounds, arm);
         pose.last().pose().transformPosition(grip);
-        camera.viewRotationMatrix.transformPosition(grip);
+        // With a pack enabled Iris submits hands in view space already.
+        // Applying the camera a second time flips the sleeve when looking south.
+        boolean viewSpace = ShaderPacks.active();
+        if (!viewSpace) camera.viewRotationMatrix.transformPosition(grip);
         var direction = new Vector3f(side * 1.04f, -0.75f, -0.21f).sub(grip).normalize();
         pose.last().setIdentity();
-        pose.rotate(camera.orientation);
+        if (!viewSpace) pose.rotate(camera.orientation);
         pose.translate(grip.x, grip.y, grip.z);
         pose.rotate(Axis.YP, (float) Math.atan2(direction.x, direction.z));
         pose.rotate(Axis.XP, (float) -Math.acos(Math.clamp(-direction.y, -1, 1)));

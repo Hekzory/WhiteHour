@@ -2,6 +2,7 @@ package dev.hekzory.whitehour.world;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -36,6 +37,15 @@ final class WardLanternBlock extends BaseEntityBlock {
             default -> 4;
         }));
         registerDefaultState(stateDefinition.any().setValue(STAGE, WardCharge.IDLE));
+    }
+
+    @Override
+    public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
+        // A little spark escapes the vent while the lantern prepares. Its light level stays server-controlled.
+        if (state.getValue(STAGE) == WardCharge.CHARGING && random.nextBoolean()) {
+            level.addParticle(ParticleTypes.SMALL_FLAME, pos.getX() + 0.5, pos.getY() + 0.84,
+                    pos.getZ() + 0.5, 0, 0.015, 0);
+        }
     }
 
     @Override

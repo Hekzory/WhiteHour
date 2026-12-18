@@ -84,6 +84,7 @@ public final class FogRenderer {
         float strength = ClientFog.strength();
         Atmosphere air = Atmosphere.current();
         if (air == null || (strength <= 0 && ClientFog.afterglow() <= 0 && !air.surveying())) return;
+        if (ShaderPacks.shadows()) return;
         if (air.terrain() == null) strength = 0;
 
         LevelRenderState level = renderer.gameRenderState().levelRenderState;
@@ -132,7 +133,8 @@ public final class FogRenderer {
         double tick = (level.gameTime & 2097151) + (double) level.worldPartialTicks;
         camera.viewRotationMatrix.get(0, data);
         data.position(64);
-        data.putFloat((float) (pos.x % 2048)).putFloat((float) pos.y).putFloat((float) (pos.z % 2048)).putFloat(0);
+        data.putFloat((float) (pos.x % 2048)).putFloat((float) pos.y).putFloat((float) (pos.z % 2048))
+                .putFloat(ShaderPacks.active() ? 1 : 0);
         data.putFloat(ClientFog.ceiling()).putFloat(ClientFog.denseBelow()).putFloat(strength).putFloat(ClientFog.exposure());
         float angle = level.skyRenderState.sunAngle;
         data.putFloat((float) -Math.sin(angle)).putFloat((float) Math.cos(angle));

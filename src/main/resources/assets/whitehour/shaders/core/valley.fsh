@@ -17,6 +17,8 @@ layout(std140) uniform Volume {
     vec4 Stride;    // displacement per step, fraction of a puff lifetime per stride
     vec4 Wind;      // lattice displacement XZ, wave pattern and emitter count
     vec4 Tint;      // forest, coast, vanilla lightning flash, gauge held
+    vec4 Inlet;     // nearby opening relative to the camera, plume strength
+    vec4 Cycle;     // warning and retreat progress (-1 inactive), residual moisture
     vec4 Lanterns[8];
     vec4 Emitters[24]; // alternating relative position/radius and color/intensity
 };
@@ -214,6 +216,27 @@ vec4 gaugeContour(vec3 endpoint) {
     return vec4(mix(vec3(0.41, 0.86, 0.76), vec3(0.85, 1.0, 0.90), line) * alpha, alpha);
 }
 
+// The server supplies the actual threshold found by its room search.
+// Wind shears a falling tongue of vapour along the floor into the room.
+float incoming(vec3 p, vec3 wind, float fill) {
+    vec3 d = p - Inlet.xyz;
+    vec2 axis = vec2(cos(Cycle.w), sin(Cycle.w));
+    float along = dot(d.xz, axis);
+    float reach = 0.35 + Inlet.w * 2.25 + 2.0 * fill;
+    if (along < -0.75 || along > reach || abs(d.y) > 2.5) return 0.0;
+    float side = dot(d.xz, vec2(axis.y, -axis.x));
+    float flow = mist(d * vec3(0.75, 1.25, 0.75) + wind * 3.0);
+    float fringe = mist(d * 2.0 + wind * 5.0 + flow);
+    side += 0.85 * (flow - 0.5);
+    float width = 0.5 + 0.22 * max(along, 0.0) + 0.30 * fringe;
+    float edge = 1.0 - smoothstep(0.18, 1.0, abs(side) / width);
+    float fall = min(0.55 * max(0.0, along), max(0.0, Inlet.y + 1.1));
+    float height = d.y + fall + 0.18 - 0.5 * (flow - 0.5);
+    float sheet = 1.0 - smoothstep(0.02, 0.35 + 0.5 * fringe, abs(height));
+    float lengthFade = smoothstep(-0.75, 0.05, along) * (1.0 - smoothstep(0.36 * reach, reach, along));
+    return Inlet.w * edge * sheet * lengthFade * (0.25 + 0.75 * flow);
+}
+
 void main() {
     float depth = texelFetch(SceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     vec4 view = mix(farPoint, nearPoint, depth);
@@ -280,7 +303,7 @@ void main() {
     float transmission = 1.0;
     vec3 scattering = vec3(0.0);
     float previous = entry;
-    bool indoors = Trace.y > 0.5;
+    bool indoors = Trace.y > 0.0;
     float firstOutdoor = indoors ? exitDistance : entry;
     // Below the crest, use eight fixed intervals for the first 12.6 blocks.
     // A wall behind a nearby curl must not change its sample positions.
@@ -297,6 +320,12 @@ void main() {
         float next = entry + mix(regular, min(reach, closeStep), nearDensity);
         float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));
         vec3 relative = ray * distanceAlongRay;
+        if (Inlet.w > 0.0) {
+            float plume = incoming(relative, wind, 1.0 - Trace.y);
+            float wet = 1.0 - exp(-1.04 * Profile.z * plume * (next - previous));
+            scattering += transmission * wet * (sky * 0.7 + vec3(0.22, 0.26, 0.29));
+            transmission *= 1.0 - wet;
+        }
         if (indoors) {
             // Until the ray reaches outdoor air it can run the entire length
             // of a tunnel or hall without picking up any scattering.
@@ -304,11 +333,14 @@ void main() {
             ivec2 column = ivec2(floor(local.xz));
             if (any(lessThan(column, ivec2(0))) || any(greaterThanEqual(column, textureSize(Roof, 0)))) break;
             if (local.y < texelFetch(Roof, column, 0).r * 255.0) {
-                previous = next;
-                continue;
+                if (Trace.y >= 1.0) {
+                    previous = next;
+                    continue;
+                }
+            } else {
+                indoors = false;
+                firstOutdoor = previous;
             }
-            indoors = false;
-            firstOutdoor = previous;
         }
         vec3 world = Eye.xyz + relative;
         float ward = 1.0;
@@ -356,6 +388,7 @@ void main() {
             ground *= localCurl * (2.0 * field.a) * (0.46 + 1.45 * plume.y + 0.68 * water + 0.88 * low);
         }
         float opticalDepth = (density * nearAir + level * ground * veil) * ward;
+        if (indoors) opticalDepth *= 1.0 - Trace.y;
         float opacity = 1.0 - exp(-extinction * opticalDepth * (next - previous));
 
         // Quality affects scattered light only, never transmission.

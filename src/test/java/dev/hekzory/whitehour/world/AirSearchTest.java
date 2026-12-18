@@ -47,7 +47,11 @@ class AirSearchTest {
         };
         assertEquals(DOOR, search.route(hallway));
         assertEquals(1, starts[0]);
+        assertEquals(new AirSearch.Opening(2, 0, 0), search.opening());
         assertEquals(OPEN, search.route((x, y, z) -> x == -6 ? OUTSIDE : hallway.sample(x, y, z)));
+        assertEquals(new AirSearch.Opening(-5, 0, 0), search.opening());
+        assertEquals(OPEN, search.route((x, y, z) -> OUTSIDE));
+        assertEquals(null, search.opening());
     }
 
     @Test
@@ -61,7 +65,10 @@ class AirSearchTest {
             return porch.sample(x, y, z);
         }));
         assertEquals(SEALED, new AirSearch(3).route(porch));
-        assertEquals(DOOR, new AirSearch(4).route(porch));
+        assertEquals(DOOR, search.route(porch));
+        assertEquals(new AirSearch.Opening(2, 0, 0), search.opening());
+        assertEquals(SEALED, search.route((x, y, z) -> CLOSED));
+        assertEquals(null, search.opening());
     }
 
     @Test

@@ -144,6 +144,11 @@ public final class WardSystem {
         return Shelter.check(player, false);
     }
 
+    /** Opening from the same search that established this player's protection. */
+    public static BlockPos opening(ServerPlayer player) {
+        return Shelter.opening(player);
+    }
+
     /** A position has no player-specific grace period after a door opens. */
     public static boolean sheltered(ServerLevel level, BlockPos pos) {
         return WhiteHour.enabled(level) && pos.getY() < WhiteHour.ceiling() && Shelter.enclosed(level, pos);

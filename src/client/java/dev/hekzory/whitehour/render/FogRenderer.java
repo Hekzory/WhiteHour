@@ -38,7 +38,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 9 + MAX_LANTERNS + 2 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 11 + MAX_LANTERNS + 2 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPipeline VOLUME = RenderPipeline.builder()
             .withLocation(Identifier.fromNamespaceAndPath("whitehour", "pipeline/valley"))
@@ -83,7 +83,7 @@ public final class FogRenderer {
     public static void render(GameRenderer renderer) {
         float strength = ClientFog.strength();
         Atmosphere air = Atmosphere.current();
-        if (air == null || (strength <= 0 && !air.surveying())) return;
+        if (air == null || (strength <= 0 && ClientFog.afterglow() <= 0 && !air.surveying())) return;
         if (air.terrain() == null) strength = 0;
 
         LevelRenderState level = renderer.gameRenderState().levelRenderState;
@@ -137,7 +137,7 @@ public final class FogRenderer {
         float angle = level.skyRenderState.sunAngle;
         data.putFloat((float) -Math.sin(angle)).putFloat((float) Math.cos(angle));
         data.putFloat(level.skyRenderState.rainBrightness).putFloat(ClientFog.disorientation());
-        data.putFloat(ClientFog.quality()).putFloat(ClientFog.sheltered() ? 1f : 0f);
+        data.putFloat(ClientFog.quality()).putFloat(1 - air.room().fill());
         data.putFloat(count).putFloat(air.radius());
         data.putFloat(map == null ? 0 : (float) (pos.x - map.x()));
         data.putFloat(map == null ? 0 : (float) (pos.y - map.y()));
@@ -167,6 +167,11 @@ public final class FogRenderer {
         data.putFloat(drift(tick, speed * Math.cos(angleWind))).putFloat(drift(tick, speed * Math.sin(angleWind)));
         data.putFloat(pattern.ordinal()).putFloat(air.lights().size());
         data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(air.surveying() ? 1 : 0);
+        var room = air.room();
+        Vec3 mouth = room.opening() == null ? Vec3.ZERO : Vec3.atCenterOf(room.opening()).subtract(pos);
+        data.putFloat((float) mouth.x).putFloat((float) mouth.y).putFloat((float) mouth.z).putFloat(room.plume());
+        data.putFloat(ClientFog.warningProgress()).putFloat(ClientFog.retreatProgress());
+        data.putFloat(ClientFog.afterglow()).putFloat(room.plume() > 0 ? room.angle() : 0);
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);

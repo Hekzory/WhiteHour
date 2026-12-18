@@ -92,6 +92,7 @@ public final class ClientFog {
                 && player.getY() < fog.ceiling() ? fog.exposure() : 0;
     }
     public static float disorientation() { return current() == null ? 0 : last.disorientation(); }
+    public static BlockPos opening() { return current() == null ? null : last.opening(); }
     public static boolean sheltered() { return current() != null && last.sheltered(); }
     public static int ceiling() { return last == null ? 96 : last.ceiling(); }
     public static int denseBelow() { return last == null ? 72 : last.denseBelow(); }

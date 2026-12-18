@@ -11,7 +11,8 @@ import net.minecraft.resources.Identifier;
 /** Clientbound only. Players receive their own conditions, never another player's state. */
 public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, int visibilityBlocks, float strength, float exposure,
                           float disorientation, boolean sheltered, boolean obscureMaps, int lanternRadius,
-                          List<BlockPos> lanterns, Phase phase, float progress, MistPattern pattern, int windSeed) implements CustomPacketPayload {
+                          List<BlockPos> lanterns, BlockPos opening, Phase phase, float progress,
+                          MistPattern pattern, int windSeed) implements CustomPacketPayload {
     public static final Type<FogSnapshot> TYPE = new Type<>(Identifier.fromNamespaceAndPath(WhiteHour.ID, "fog_v4"));
     public static final StreamCodec<RegistryFriendlyByteBuf, FogSnapshot> CODEC =
             StreamCodec.ofMember(FogSnapshot::write, FogSnapshot::read);
@@ -45,6 +46,8 @@ public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, int
         buf.writeByte(lanternRadius);
         buf.writeByte(lanterns.size());
         for (BlockPos pos : lanterns) buf.writeBlockPos(pos);
+        buf.writeBoolean(opening != null);
+        if (opening != null) buf.writeBlockPos(opening);
         buf.writeByte(phase.ordinal());
         buf.writeFloat(progress);
         buf.writeByte(pattern.ordinal());
@@ -61,12 +64,13 @@ public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, int
         if (count > 8) throw new IllegalArgumentException("Too many ward lights");
         List<BlockPos> lights = new ArrayList<>(count);
         for (int i = 0; i < count; i++) lights.add(buf.readBlockPos());
+        BlockPos opening = buf.readBoolean() ? buf.readBlockPos() : null;
         int phase = buf.readUnsignedByte();
         if (phase >= PHASES.length) throw new IllegalArgumentException("Invalid mist phase");
         float progress = buf.readFloat();
         int pattern = buf.readUnsignedByte();
         if (pattern >= PATTERNS.length) throw new IllegalArgumentException("Invalid mist pattern");
         return new FogSnapshot(dimension, ceiling, dense, visibility, strength, exposure, confusion, shelter, obscure,
-                radius, lights, PHASES[phase], progress, PATTERNS[pattern], buf.readUnsignedShort());
+                radius, lights, opening, PHASES[phase], progress, PATTERNS[pattern], buf.readUnsignedShort());
     }
 }

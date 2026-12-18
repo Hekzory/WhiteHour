@@ -27,6 +27,7 @@ final class Shelter {
     private final ServerLevel level;
     private final AirSearch.DoorGrace door = new AirSearch.DoorGrace();
     private BlockPos lastPosition;
+    private BlockPos opening;
     private long checkedAt;
     private boolean sheltered;
 
@@ -59,11 +60,18 @@ final class Shelter {
         long now = WhiteHour.activeTicks();
         if (inspect || !at.equals(entry.lastPosition) || now - entry.checkedAt >= 5) {
             AirSearch.Route route = sample(level, at);
+            var inlet = search.opening();
+            entry.opening = inlet == null ? null : at.offset(inlet.x(), inlet.y(), inlet.z());
             entry.sheltered = entry.door.protectedAt(route, now, WhiteHour.config().doorGraceSeconds * 20);
             entry.lastPosition = at;
             entry.checkedAt = now;
         }
         return entry.sheltered;
+    }
+
+    static BlockPos opening(ServerPlayer player) {
+        var entry = CACHE.get(player);
+        return entry == null ? null : entry.opening;
     }
 
     static boolean enclosed(ServerLevel level, BlockPos pos) {

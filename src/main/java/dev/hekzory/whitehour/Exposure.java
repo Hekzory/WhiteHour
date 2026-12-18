@@ -69,7 +69,8 @@ final class Exposure {
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
-                config.lanternRadius, lights, enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress(config) : 0,
+                config.lanternRadius, lights, low && !ward ? WardSystem.opening(player) : null,
+                enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress(config) : 0,
                 weather.pattern, weather.windSeed);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return;

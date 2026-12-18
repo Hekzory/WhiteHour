@@ -7,7 +7,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
-/** Six radial depth faces per ward, published as a single R8 texture. */
+/** Six radial depth faces per ward, published with four adjacent depths per texel. */
 final class WardShadows {
     private static final int SIDE = 16;
     private static final int MAX_LIGHTS = 8;
@@ -21,6 +21,7 @@ final class WardShadows {
     private static int range;
     private static long lastTick;
     private static int cursor;
+    private static byte[] previous;
     private static byte[] snapshot;
 
     private WardShadows() {}
@@ -28,7 +29,7 @@ final class WardShadows {
     static void clear() {
         world = null;
         sources = List.of();
-        snapshot = null;
+        snapshot = previous = null;
     }
 
     /** Called on the client thread. Never mutate a snapshot the renderer might still be reading. */
@@ -47,14 +48,38 @@ final class WardShadows {
             for (int i = 0; i < sources.size(); i++) trace(i);
             cursor = 0;
         } else {
-            if (lastTick == tick) return snapshot;
-            // Follow moving doors and edited walls at the cost of one cube per tick.
+            // Refresh a stationary lamp every four ticks. A group costs at most one cube per tick.
+            if (tick >= lastTick && tick - lastTick < Math.max(1, 4 / sources.size())) return snapshot;
             trace(cursor);
             cursor = (cursor + 1) % sources.size();
         }
         lastTick = tick;
-        if (!Arrays.equals(depths, snapshot)) snapshot = depths.clone();
+        if (!Arrays.equals(depths, previous)) {
+            previous = depths.clone();
+            snapshot = pack(depths, sources.size() * 6);
+        }
         return snapshot;
+    }
+
+    // One texture fetch for a bilinear shadow comparison, including on GL 3.3.
+    // Clamp the four taps to their own face at atlas boundaries.
+    private static byte[] pack(byte[] input, int tiles) {
+        byte[] output = new byte[4 * WIDTH * HEIGHT];
+        for (int tile = 0; tile < tiles; tile++) {
+            int row = (tile / COLUMNS * WIDTH + tile % COLUMNS) * SIDE;
+            for (int y = 0; y < SIDE; y++, row += WIDTH) {
+                for (int x = 0; x < SIDE; x++) {
+                    int i = row + x;
+                    int next = row + Math.min(SIDE - 1, x + 1);
+                    int down = y == SIDE - 1 ? 0 : WIDTH;
+                    output[i * 4] = input[i];
+                    output[i * 4 + 1] = input[next];
+                    output[i * 4 + 2] = input[i + down];
+                    output[i * 4 + 3] = input[next + down];
+                }
+            }
+        }
+        return output;
     }
 
     private static void trace(int index) {

@@ -4,17 +4,21 @@
 uniform sampler2D SceneDepth;
 uniform sampler2D Noise;
 uniform sampler2D Roof;
+uniform sampler2D WardDepth;
 
 layout(std140) uniform Volume {
     mat4 ViewRotation;
-    vec4 Eye;       // wrapped world position, wind phase
+    vec4 Eye;       // wrapped world position
     vec4 Profile;   // ceiling, dense height, wave strength, local exposure
     vec4 Light;     // solar direction XY, rain brightness, disorientation
     vec4 Trace;     // quality, shelter, lantern count and radius
     vec4 RoofEye;   // camera position relative to the local outdoor height field, server visibility
     vec4 Trail;     // first footfall relative to the camera, time in strides (-1 when inactive)
     vec4 Stride;    // displacement per step, fraction of a puff lifetime per stride
+    vec4 Wind;      // lattice displacement XZ, wave pattern and emitter count
+    vec4 Tint;      // forest, coast, vanilla lightning flash, reserved
     vec4 Lanterns[8];
+    vec4 Emitters[24]; // alternating relative position/radius and color/intensity
 };
 
 layout(location = 0) in vec4 farPoint;
@@ -30,41 +34,115 @@ float mist(vec3 p) {
     return mix(pair.x, pair.y, f.y);
 }
 
-// Two wind speeds keep the rolling banks and thin strands moving relative
-// to one another. Each layer returns to its starting cell when Eye.w wraps.
-vec2 drift(vec3 point) {
+// The server fixes the wind and profile for this wave. All spatial octaves
+// tile over 2048 blocks and all wind multipliers are whole lattice periods.
+vec2 drift(vec3 point, vec3 wind) {
     vec3 p = point * vec3(0.0625, 0.125, 0.0625);
-    vec3 wind = vec3(256.0, 0.0, 128.0) * Eye.w;
     float bank = mist(p + wind);
     vec3 folds = 3.0 * p.zyx + 2.0 * wind.zyx + vec3(6, 11, 37);
     folds.y += (bank - 0.5) * 1.8;
     return vec2(bank, mix(bank, mist(folds), 0.36));
 }
 
-// Smaller, faster curls inside the bank. Advect them in world space so they
-// pass between the trees instead of following the camera. All frequencies
-// tile over the same 2048-block wrap as drift().
-vec2 billows(vec3 point, vec3 wind, float bank) {
-    vec3 stream = point * vec3(0.3125, 0.5625, 0.3125) + 4.0 * wind;
+// Flatten the leading edges and pull filaments off their backs. A slower
+// broad band below the crest keeps openings moving independently of detail.
+vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow) {
+    vec3 stream = point * vec3(0.1875, 0.78, 0.25) + 3.0 * wind;
+    stream.xz += stream.y * vec2(0.36, -0.21) * shear;
     vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
     float spiral = mist(seam + vec3(20, 10, 4) + wind);
-    vec3 curl = stream + vec3(0.68, 1.25, -0.83) * (spiral - 0.5);
+    vec3 curl = stream + vec3(0.85, 1.5, -0.72) * (spiral - 0.5);
     curl.y += 1.8 * (bank - 0.5);
     float lobe = mist(curl);
+    // Blend repeats instead of scaling the clock by height. Fractional wind
+    // multipliers would jump when the lattice clock wraps.
+    if (slow > 0.0) lobe = mix(lobe, mist(curl - 2.0 * wind), slow);
     vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + wind;
     float lace = mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5));
-    float field = 0.70 * lobe + 0.2 * lace + 0.10 * spiral;
-    return vec2(smoothstep(0.32, 0.76, field),
-                smoothstep(0.45, 0.74, field + 0.15 * (lace - 0.5)));
+    float field = 0.65 * lobe + 0.23 * lace + 0.12 * spiral;
+    return vec3(smoothstep(0.32, 0.73, field),
+                smoothstep(0.41, 0.71, field + 0.25 * (lace - 0.5)), spiral);
 }
 
-float lanternDistanceSquared(vec3 point) {
-    float nearest = 1e6;
+// Each tile is one of the six radial faces written by WardShadows.
+// Compare the four neighbouring depths before filtering. Blending raw depths
+// across a doorway would make the wall partly transparent to light.
+float wardVisibility(int index, vec3 d, float distanceToLamp) {
+    vec3 a = abs(d);
+    vec2 uv;
+    int face;
+    if (a.x >= max(a.y, a.z)) {
+        uv = d.yz / max(a.x, 0.0001);
+        face = d.x < 0.0 ? 1 : 0;
+    } else if (a.y >= a.z) {
+        uv = d.xz / a.y;
+        face = d.y < 0.0 ? 3 : 2;
+    } else {
+        uv = d.xy / a.z;
+        face = d.z < 0.0 ? 5 : 4;
+    }
+    int tile = index * 6 + face;
+    ivec2 origin = ivec2(tile % 4, tile / 4) * 16;
+    vec2 pixel = clamp(7.5 + uv * 8.0, 0.0, 15.0);
+    vec4 depths = texelFetch(WardDepth, origin + ivec2(pixel), 0) * (1.25 * Trace.w);
+    vec4 visible = smoothstep(distanceToLamp - 0.36, distanceToLamp + 0.06, depths);
+    vec2 f = fract(pixel);
+    vec2 rows = mix(visible.xz, visible.yw, f.x);
+    return mix(rows.x, rows.y, f.y);
+}
+
+// Widen the transition by the radial extent of a marching interval. From
+// above the bank one sample can cross the entire rim of a nearby ward.
+vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
+    float cover = 0.0;
+    float rim = 0.0;
+    radial = vec2(0);
+    float radius = Trace.w;
     for (int k = 0; k < int(Trace.z); ++k) {
         vec3 delta = point - Lanterns[k].xyz;
-        nearest = min(nearest, dot(delta, delta));
+        float d2 = dot(delta, delta);
+        if (d2 >= 1.56 * radius * radius) continue;
+        float d = sqrt(d2);
+        float visible = wardVisibility(k, delta, d);
+        float spread = interval * abs(dot(delta, ray)) / max(d, 0.01);
+        float width = min(0.55 * radius, 0.09 * radius + 0.56 * spread);
+        float edge = d - radius;
+        float inside = 1.0 - smoothstep(-width, width, edge);
+        cover = max(cover, visible * inside);
+        float feather = 0.11 * radius + 0.40 * spread;
+        float glow = visible * exp(-0.5 * edge * edge / (feather * feather));
+        glow *= 0.12 * radius / feather;
+        if (glow > rim) {
+            rim = glow;
+            radial = delta.xz / radius;
+        }
     }
-    return nearest / max(1.0, Trace.w * Trace.w);
+    return vec2(cover, rim);
+}
+
+// Integrate a compact light lobe around the closest approach to each flame.
+// The client traces source-to-eye occlusion. Scene depth clips the remaining
+// fringe against posts and doorways, even when the flame itself is visible.
+vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
+    vec3 result = vec3(0);
+    for (int i = 0; i < int(Wind.w); ++i) {
+        vec4 lamp = Emitters[i * 2];
+        float t = dot(lamp.xyz, ray);
+        if (t <= entry || t > limit + 0.65) continue;
+        vec3 delta = t * ray - lamp.xyz;
+        if (lamp.w < 0.0) delta.y *= 1.85;
+        float d2 = dot(delta, delta) / (lamp.w * lamp.w);
+        if (d2 >= 1.0) continue;
+        vec4 color = Emitters[i * 2 + 1];
+        vec3 point = Eye.xyz + ray * t;
+        float smoke = mist(point * vec3(0.3125, 0.71, 0.3125) + 4.0 * wind);
+        float falloff = (1.0 - d2) * (1.0 - d2) / (1.0 + 7.0 * d2);
+        float depthFade = smoothstep(-0.65, 0.05, limit - t) * smoothstep(0.0, 1.0, t - entry);
+        float energy = color.a * falloff * depthFade * exp(-0.67 * extinction * (t - entry));
+        energy *= 0.57 + 0.74 * smoke;
+        result += color.rgb * energy;
+    }
+    return result;
 }
 
 // A footprint is smaller than a march interval. Sample each eddy at the
@@ -81,7 +159,8 @@ float footfalls(vec3 ray, float limit) {
         float width = 0.23 + 0.56 * age;
         vec3 p = (ray * d - center) / vec3(width, 0.14 + 0.78 * age, width);
         float r2 = dot(p, p);
-        if (r2 > 1.6 || (Trace.z > 0.0 && lanternDistanceSquared(foot) <= 1.0)) continue;
+        vec2 radial;
+        if (r2 > 1.6 || (Trace.z > 0.0 && wardField(foot, ray, 0.0, radial).x >= 0.5)) continue;
         vec3 flow = p + vec3(13.0 * float(i), -2.0 * age, age);
         float curl = mist(flow * 1.6);
         float fringe = mist(flow * 3.2 + vec3(-2, 1, 2) * curl);
@@ -126,18 +205,23 @@ void main() {
     float glow = pow(max(0.0, dot(ray.xy, Light.xy)), 5.0) * Light.z;
     float twilight = (1.0 - smoothstep(0.025, 0.30, abs(Light.y))) * Light.z;
     vec3 sun = vec3(Light.x, max(0.24, Light.y), 0.0);
-    vec3 wind = vec3(256.0, 0.0, 128.0) * Eye.w;
-    vec3 sky = mix(vec3(0.18, 0.27, 0.38), vec3(0.81, 0.90, 0.95), day);
-    sky *= 0.83 + 0.17 * Light.z;
+    vec3 wind = vec3(Wind.x, 0.0, Wind.y);
+    float low = Wind.z == 1.0 ? 1.0 : 0.0;
+    float windy = Wind.z == 2.0 ? 1.0 : 0.0;
+    float deep = Wind.z == 4.0 ? 1.0 : 0.0;
+    vec3 sky = mix(vec3(0.17, 0.235, 0.32), vec3(0.81, 0.90, 0.95), day);
+    sky *= vec3(1.0) + Tint.x * vec3(-0.15, -0.02, -0.11) + Tint.y * vec3(0.08, 0.05, 0.07);
+    sky = mix(dot(sky, vec3(0.24, 0.64, 0.12)) * vec3(0.69, 0.77, 0.83), sky, Light.z);
+    sky += vec3(0.32, 0.36, 0.45) * Tint.z;
     sky += vec3(0.15, 0.11, 0.065) * glow * day;
-    vec3 sunlight = vec3(0.51, 0.21, 0.065) * twilight * (0.27 + 0.73 * glow);
+    vec3 sunlight = vec3(0.53, 0.235, 0.11) * twilight * (0.40 + 0.60 * glow);
     vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
     // At unit density 2% of the scene remains at the server's reference
     // distance. Discount the clear region and half the fade-in on each ray.
     float clearRange = mix(5.0, 2.075, nearDensity);
     float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - clearRange));
     vec3 coreLight = sky * vec3(0.27, 0.42, 0.55) + vec3(0.04, 0.04, 0.03);
-    vec3 curlLight = vec3(0.44, 0.40, 0.32) + 0.38 * sky + 0.91 * sunlight;
+    vec3 curlLight = vec3(0.30, 0.29, 0.25) * (0.52 + 0.48 * day) + 0.5 * sky + 1.05 * sunlight;
 
     // Very shallow rays can enter the layer hundreds of blocks away. Fade
     // subpixel detail before distant crests turn into a flickering horizon.
@@ -146,6 +230,7 @@ void main() {
     vec3 scattering = vec3(0.0);
     float previous = entry;
     bool indoors = Trace.y > 0.5;
+    float firstOutdoor = indoors ? exitDistance : entry;
     // Below the crest, use eight fixed intervals for the first 12.6 blocks.
     // A wall behind a nearby curl must not change its sample positions.
     int count = nearDensity > 0.0 ? 16 : steps;
@@ -172,43 +257,57 @@ void main() {
                 continue;
             }
             indoors = false;
+            firstOutdoor = previous;
         }
+        vec3 world = Eye.xyz + relative;
         float ward = 1.0;
         float warmth = 0.0;
         if (Trace.z > 0.0) {
-            float lightDistance = lanternDistanceSquared(relative);
-            ward = smoothstep(0.67, 1.45, lightDistance);
-            // Protected air contributes no scattering, including near curls.
-            if (ward == 0.0) {
-                previous = next;
-                continue;
-            }
-            warmth = 1.0 - smoothstep(0.9, 2.5, lightDistance);
+            vec2 radial;
+            vec2 field = wardField(relative, ray, next - previous, radial);
+            ward = 1.0 - 0.965 * field.x;
+            warmth = field.y;
+            // Bend the strands along the boundary, leaving its radius fixed.
+            world.xz += vec2(-radial.y, radial.x) * (2.1 * warmth);
         }
-        vec3 world = Eye.xyz + relative;
-        vec2 layers = drift(world);
+        vec2 layers = drift(world, wind);
         float n = mix(0.5, smoothstep(0.18, 0.82, layers.y), detail);
         float below = (ceiling - world.y) / span;
         float crest = 1.0 - smoothstep(0.13, 1.02, below);
-        // Keep the safe altitude crisp while letting gaps open between summits.
         float level = smoothstep(0.0, 0.78, below + (n - 0.54) * 0.76);
         level *= smoothstep(0.0, 0.09, below);
-        float density = level * (0.32 + 1.36 * n) * ward;
+        float band = smoothstep(0.44, 0.74, layers.x);
+        float thickening = 1.0 + nearDensity * (0.44 * band + 0.28 * deep);
+        thickening *= 1.0 + windy * (band - 0.52) * 0.47;
+        float density = level * (0.47 + 1.06 * n) * thickening;
         float nearAir = smoothstep(max(entry, 3.0), max(entry, 3.0) + 4.0, distanceAlongRay);
-        float localCurl = nearDensity * (1.0 - smoothstep(8.0, 15.0, distanceAlongRay));
+        float localCurl = nearDensity * (1.0 - smoothstep(9.0, 17.0, distanceAlongRay));
         float highlight = 0.0;
+        float ground = 0.0;
+        float water = 0.0;
+        float veil = smoothstep(1.15, 3.0, distanceAlongRay);
         if (localCurl > 0.0) {
-            vec2 plume = billows(world, wind, layers.y);
-            float veil = smoothstep(1.15, 3.0, distanceAlongRay);
-            nearAir = mix(nearAir, veil * (0.12 + 2.0 * plume.x), localCurl);
+            // Interpolate the filtered surface separately from the exact roof.
+            vec3 local = RoofEye.xyz + relative;
+            vec4 field = textureLod(Roof, local.xz / vec2(textureSize(Roof, 0)), 0.0);
+            float altitude = local.y - field.g * 255.0;
+            float slow = max(0.82 * warmth, 0.62 * min(1.0, 2.0 * field.a) * (1.0 - smoothstep(0.25, 1.8, abs(altitude))));
+            vec3 plume = billows(world, wind, layers.y, 1.0 + 1.5 * windy, slow);
+            nearAir = mix(nearAir, veil * (0.16 + 1.93 * plume.x), localCurl);
             highlight = plume.y;
+
+            water = field.b;
+            float height = 0.98 + 0.48 * low + 0.30 * water + 0.76 * (plume.z - 0.5);
+            ground = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(0.15, height, altitude));
+            ground *= localCurl * (2.0 * field.a) * (0.46 + 1.45 * plume.y + 0.68 * water + 0.88 * low);
         }
-        float opacity = 1.0 - exp(-extinction * density * nearAir * (next - previous));
+        float opticalDepth = (density * nearAir + level * ground * veil) * ward;
+        float opacity = 1.0 - exp(-extinction * opticalDepth * (next - previous));
 
         // Quality affects scattered light only, never transmission.
         // Fine strands follow that light without repeating the detail octaves.
         float relief = 0.0;
-        if (Trace.x > 0.5 && crest > 0.0 && localCurl < 1.0) {
+        if (Trace.x > 0.5 && (crest > 0.0 || localCurl > 0.0)) {
             float towardSun = mist((world + sun * 5.0) * vec3(0.0625, 0.125, 0.0625) + wind);
             relief = detail * clamp(layers.x - towardSun, -0.42, 0.42);
         }
@@ -221,11 +320,17 @@ void main() {
         shade -= shadow * (1.0 - rim);
         shade += sunlight * (0.17 + 1.12 * rim);
         shade = mix(shade, coreLight + curlLight * highlight, localCurl);
-        shade += vec3(0.26, 0.13, 0.025) * warmth;
+        shade *= 1.0 + 0.50 * localCurl * relief;
+        shade += min(ground, 1.0) * (0.14 * sky + water * vec3(0.035, 0.055, 0.08));
+        shade += vec3(0.65, 0.32, 0.072) * warmth * (0.54 + 0.74 * n) / (0.36 + ward);
         scattering += transmission * opacity * shade;
         transmission *= 1.0 - opacity;
         previous = next;
         if (transmission < 0.004) break;
+    }
+    if (Wind.w > 0.0 && firstOutdoor < exitDistance) {
+        vec3 glowLight = litMist(ray, firstOutdoor, exitDistance, wind, extinction);
+        scattering += glowLight * Profile.z * (0.54 - 0.23 * day) * (1.0 - 0.6 * scattering);
     }
     if (Trail.w >= 0.0) {
         float haze = footfalls(ray, exitDistance) * Profile.z;

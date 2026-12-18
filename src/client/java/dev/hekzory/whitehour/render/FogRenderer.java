@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Random;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderPassLayouts;
@@ -37,7 +38,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 7 + MAX_LANTERNS) * 16;
+    private static final int UNIFORM_BYTES = (4 + 9 + MAX_LANTERNS + 2 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPipeline VOLUME = RenderPipeline.builder()
             .withLocation(Identifier.fromNamespaceAndPath("whitehour", "pipeline/valley"))
@@ -49,6 +50,7 @@ public final class FogRenderer {
                     .withUniform("SceneDepth", UniformType.COMBINED_IMAGE_SAMPLER)
                     .withUniform("Noise", UniformType.COMBINED_IMAGE_SAMPLER)
                     .withUniform("Roof", UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("WardDepth", UniformType.COMBINED_IMAGE_SAMPLER)
                     .build())
             .withColorTargetState(new ColorTargetState(
                     Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA), ColorTargetState.WRITE_COLOR))
@@ -58,24 +60,23 @@ public final class FogRenderer {
 
     private static GpuTexture noise;
     private static GpuTextureView noiseView;
-    private static GpuTexture roof;
-    private static GpuTextureView roofView;
-    private static RoofMap uploaded;
+    private static final FieldTexture terrain = new FieldTexture("White Hour terrain", GpuFormat.RGBA8_UNORM,
+            RoofMap.SIDE, RoofMap.SIDE);
+    private static final FieldTexture shadows = new FieldTexture("White Hour ward shadows", GpuFormat.RGBA8_UNORM,
+            WardShadows.WIDTH, WardShadows.HEIGHT);
 
     private FogRenderer() {}
 
     public static void init() {
-        ClientTickEvents.END_CLIENT_TICK.register(RoofMap::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Atmosphere::tick);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Atmosphere.clear());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             if (noiseView != null) noiseView.close();
             if (noise != null) noise.close();
-            if (roofView != null) roofView.close();
-            if (roof != null) roof.close();
+            terrain.close();
+            shadows.close();
             noiseView = null;
             noise = null;
-            roofView = null;
-            roof = null;
-            uploaded = null;
         });
     }
 
@@ -94,12 +95,14 @@ public final class FogRenderer {
         GpuDevice device = RenderSystem.getDevice();
         CommandEncoder encoder = device.createCommandEncoder();
         if (noiseView == null) createNoise(device, encoder);
-        RoofMap map = RoofMap.current();
-        if (map != null && map != uploaded) uploadRoof(map, device, encoder);
+        Atmosphere air = Atmosphere.current();
+        if (air == null) return;
+        var roofView = terrain.upload(air.terrain().heights(), device, encoder);
+        var shadowView = shadows.upload(air.shadows(), device, encoder);
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         GpuBufferSlice parameters;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(UNIFORM_BYTES, alignment, GpuBuffer.USAGE_UNIFORM)) {
-            writeParameters(mapped.data(), level, strength, map);
+            writeParameters(mapped.data(), level, strength, air);
             parameters = mapped.slice();
         }
 
@@ -112,31 +115,33 @@ public final class FogRenderer {
             pass.setUniform("SceneDepth", target.getDepthTextureView(),
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             pass.setUniform("Noise", noiseView, RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR));
-            pass.setUniform("Roof", map == null ? noiseView : roofView,
+            pass.setUniform("Roof", roofView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.setUniform("WardDepth", shadowView,
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             pass.draw(3, 1, 0, 0);
         }
     }
 
-    private static void writeParameters(ByteBuffer data, LevelRenderState level, float strength, RoofMap map) {
+    private static void writeParameters(ByteBuffer data, LevelRenderState level, float strength, Atmosphere air) {
         CameraRenderState camera = level.cameraRenderState;
         var pos = camera.pos;
-        List<BlockPos> lights = ClientFog.lanterns();
+        RoofMap map = air.terrain();
+        List<BlockPos> lights = air.wards();
         int count = Math.min(lights.size(), MAX_LANTERNS);
         // Keep sub-block precision far from spawn. Noise repeats every 128 cells of 16 blocks.
-        float wind = ((level.gameTime & 131071) + level.worldPartialTicks) / 131072f;
+        double tick = (level.gameTime & 2097151) + (double) level.worldPartialTicks;
         camera.viewRotationMatrix.get(0, data);
         data.position(64);
-        data.putFloat((float) (pos.x % 2048)).putFloat((float) pos.y).putFloat((float) (pos.z % 2048)).putFloat(wind);
+        data.putFloat((float) (pos.x % 2048)).putFloat((float) pos.y).putFloat((float) (pos.z % 2048)).putFloat(0);
         data.putFloat(ClientFog.ceiling()).putFloat(ClientFog.denseBelow()).putFloat(strength).putFloat(ClientFog.exposure());
         float angle = level.skyRenderState.sunAngle;
         data.putFloat((float) -Math.sin(angle)).putFloat((float) Math.cos(angle));
         data.putFloat(level.skyRenderState.rainBrightness).putFloat(ClientFog.disorientation());
-        data.putFloat(ClientFog.quality()).putFloat(map == null ? 0f : 1f);
-        data.putFloat(count).putFloat(ClientFog.lanternRadius());
-        data.putFloat(map == null ? 0f : (float) (pos.x - map.x()));
-        data.putFloat(map == null ? 0f : (float) (pos.y - map.y()));
-        data.putFloat(map == null ? 0f : (float) (pos.z - map.z())).putFloat(ClientFog.visibilityBlocks());
+        data.putFloat(ClientFog.quality()).putFloat(ClientFog.sheltered() ? 1f : 0f);
+        data.putFloat(count).putFloat(air.radius());
+        data.putFloat((float) (pos.x - map.x()));
+        data.putFloat((float) (pos.y - map.y()));
+        data.putFloat((float) (pos.z - map.z())).putFloat(ClientFog.visibilityBlocks());
         var trail = Illusions.passerby();
         if (trail == null) {
             data.putFloat(0).putFloat(0).putFloat(0).putFloat(-1);
@@ -149,22 +154,78 @@ public final class FogRenderer {
             data.putFloat((float) step.x).putFloat((float) step.y).putFloat((float) step.z)
                     .putFloat(trail.interval());
         }
+        // Whole lattice periods on both axes prevent a jump when the clock wraps.
+        var pattern = ClientFog.pattern();
+        double angleWind = Math.atan2(1, 2) + ClientFog.windSeed() * Math.TAU / 65536;
+        double speed = switch (pattern) {
+            case NORMAL -> Math.hypot(32, 16);
+            case LOW -> 24;
+            case WINDY -> 76;
+            case STILL -> 4;
+            case DEEP -> 29;
+        };
+        data.putFloat(drift(tick, speed * Math.cos(angleWind))).putFloat(drift(tick, speed * Math.sin(angleWind)));
+        data.putFloat(pattern.ordinal()).putFloat(air.lights().size());
+        data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(0);
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);
         }
+        data.position(data.position() + 16 * (MAX_LANTERNS - count));
+        for (LocalLights light : air.lights()) {
+            var offset = light.center().subtract(pos);
+            data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(light.radius());
+            var at = light.center();
+            double phase = (3 * at.x + 2 * at.y + 5 * at.z + 2 * tick) * (Math.TAU / 32);
+            // Enclosed lanterns burn steadily. Open flames waver on two time scales.
+            float flicker = light.radius() >= 2.6f ? 1 :
+                    1 + 0.043f * (float) Math.sin(phase) + 0.025f * (float) Math.sin(phase * 2.75);
+            data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue()).putFloat(light.intensity() * flicker);
+        }
     }
 
-    private static void uploadRoof(RoofMap map, GpuDevice device, CommandEncoder encoder) {
-        int side = RoofMap.SIDE;
-        if (roof == null) {
-            roof = device.createTexture("White Hour roofs", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                    GpuFormat.R8_UNORM, side, side, 1, 1);
-            roofView = device.createTextureView(roof);
+    private static float drift(double tick, double cycles) {
+        return (float) ((tick * Math.round(cycles) / 2097152.0 % 1.0) * 128);
+    }
+
+    private static final class FieldTexture {
+        final String label;
+        final GpuFormat format;
+        final int width;
+        final int height;
+        GpuTexture texture;
+        GpuTextureView view;
+        byte[] uploaded;
+
+        FieldTexture(String label, GpuFormat format, int width, int height) {
+            this.label = label;
+            this.format = format;
+            this.width = width;
+            this.height = height;
         }
-        ByteBuffer data = encoder.transientMemory().allocateCpu(side * side, 1);
-        encoder.writeToTexture(roof, data.put(map.heights()).flip(), 0, 0, 0, 0, side, side);
-        uploaded = map;
+
+        GpuTextureView upload(byte[] bytes, GpuDevice device, CommandEncoder encoder) {
+            if (bytes == null) return noiseView; // unused binding when there are no wards
+            if (texture == null) {
+                texture = device.createTexture(label, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                        format, width, height, 1, 1);
+                view = device.createTextureView(texture);
+            }
+            if (uploaded != bytes) {
+                ByteBuffer data = encoder.transientMemory().allocateCpu(bytes.length, 1);
+                encoder.writeToTexture(texture, data.put(bytes).flip(), 0, 0, 0, 0, width, height);
+                uploaded = bytes;
+            }
+            return view;
+        }
+
+        void close() {
+            if (view != null) view.close();
+            if (texture != null) texture.close();
+            view = null;
+            texture = null;
+            uploaded = null;
+        }
     }
 
     // Adjacent vertical lattice slices in R and G give trilinear noise in a single bilinear fetch.

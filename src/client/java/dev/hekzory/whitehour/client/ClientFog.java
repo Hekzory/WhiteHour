@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.client;
 import dev.hekzory.whitehour.ConfigFile;
 import dev.hekzory.whitehour.FogSnapshot;
 import dev.hekzory.whitehour.MistPattern;
+import dev.hekzory.whitehour.world.WardSystem;
 import java.io.IOException;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -64,9 +65,11 @@ public final class ClientFog {
 
     /** Avoid placing illusions inside a visible ward, even for an observer outside it. */
     public static boolean nearLight(Vec3 point) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return false;
         int radius = lanternRadius();
         for (BlockPos pos : lanterns()) {
-            if (point.distanceToSqr(Vec3.atCenterOf(pos)) <= radius * radius) return true;
+            if (point.distanceToSqr(Vec3.atCenterOf(pos)) <= radius * radius && WardSystem.reaches(level, pos, point)) return true;
         }
         return false;
     }

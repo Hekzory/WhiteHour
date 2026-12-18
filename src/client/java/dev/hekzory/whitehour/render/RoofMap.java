@@ -1,46 +1,71 @@
 package dev.hekzory.whitehour.render;
 
-import dev.hekzory.whitehour.client.ClientFog;
-import net.minecraft.client.Minecraft;
+import java.util.Arrays;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FogType;
 
-/** Snapshot for drawing outdoor fog through windows while keeping indoor sightlines clear. */
+/** Exact shelter roof, mist surface, water mask and pooling factor packed in RGBA. */
 record RoofMap(int x, int y, int z, byte[] heights) {
     static final int SIDE = 64;
-    private static volatile RoofMap current;
 
-    static RoofMap current() {
-        return current;
-    }
-
-    static void tick(Minecraft client) {
-        var level = client.level;
-        if (level == null || client.player == null || !ClientFog.sheltered() || ClientFog.strength() <= 0) {
-            current = null;
-            return;
-        }
-        var position = client.player.blockPosition();
+    static RoofMap capture(ClientLevel level, BlockPos position, RoofMap last, boolean refresh) {
         int x = (position.getX() & ~15) - 16;
         int z = (position.getZ() & ~15) - 16;
         int y = position.getY() - 128;
-        RoofMap last = current;
-        if (last != null && x == last.x && z == last.z && Math.abs(y - last.y) < 32
-                && level.getGameTime() % 10 != 0) return;
+        boolean reuse = last != null && x == last.x && z == last.z && Math.abs(y - last.y) < 32;
+        if (reuse && !refresh) return last;
+        if (reuse) y = last.y;
 
         // Use the same heightmap as the server's outdoor air test. Never request a chunk.
-        byte[] heights = new byte[SIDE * SIDE];
+        var probe = new BlockPos.MutableBlockPos();
+        byte[] heights = new byte[SIDE * SIDE * 4];
         for (int dz = 0; dz < SIDE; dz += 16) {
             for (int dx = 0; dx < SIDE; dx += 16) {
                 var chunk = level.getChunkSource().getChunkNow((x + dx) >> 4, (z + dz) >> 4);
                 var roof = chunk == null ? null : chunk.getHeightmap(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
                 for (int row = 0; row < 16; row++) {
                     for (int col = 0; col < 16; col++) {
-                        int height = roof == null ? 255 : roof.getFirstAvailable(col, row) - y;
-                        heights[(dz + row) * SIDE + dx + col] = (byte) Math.clamp(height, 0, 255);
+                        int offset = ((dz + row) * SIDE + dx + col) * 4;
+                        int top = roof == null ? y + 255 : roof.getFirstAvailable(col, row);
+                        heights[offset] = heights[offset + 1] = (byte) Math.clamp(top - y, 0, 255);
+                        if (roof == null || top <= y || top >= y + 255) continue;
+                        probe.set(x + dx + col, top - 1, z + dz + row);
+                        if (chunk.getFluidState(probe).getType().getFogType() == FogType.WATER) {
+                            heights[offset + 2] = (byte) 255;
+                        }
+                        heights[offset + 3] = 127;
                     }
                 }
             }
         }
-        current = new RoofMap(x, y, z, heights);
+        // A narrow post should not pull the entire low layer up to its tip.
+        // Leave the exact roof channel untouched, especially above windows.
+        for (int row = 1; row < SIDE - 1; row++) {
+            for (int col = 1; col < SIDE - 1; col++) {
+                int i = (row * SIDE + col) * 4;
+                int eastWest = Math.max(heights[i - 4] & 255, heights[i + 4] & 255);
+                int northSouth = Math.max(heights[i - 4 * SIDE] & 255, heights[i + 4 * SIDE] & 255);
+                int top = heights[i] & 255;
+                heights[i + 1] = (byte) Math.min(top, Math.max(eastWest, northSouth));
+                // Pool along a bank or a wall and gather more deeply in a hollow.
+                // Alpha zero marks a column outside the loaded height field.
+                if (heights[i + 3] == 0) continue;
+                int pool = 127;
+                for (int step = -1; step <= 1; step += 2) {
+                    pool += bank(heights, i + step * 4, top);
+                    pool += bank(heights, i + step * 4 * SIDE, top);
+                }
+                heights[i + 3] = (byte) pool;
+            }
+        }
+        return reuse && Arrays.equals(last.heights, heights) ? last : new RoofMap(x, y, z, heights);
+    }
+
+    private static int bank(byte[] field, int offset, int top) {
+        if (field[offset + 3] == 0) return 0;
+        int other = field[offset] & 255;
+        return other > top || (other < top && top - other <= 2 && field[offset + 2] != 0) ? 32 : 0;
     }
 }

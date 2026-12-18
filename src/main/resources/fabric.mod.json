@@ -26,6 +26,7 @@
     {"config": "whitehour.render.mixins.json", "environment": "client"}
   ],
   "suggests": {
+    "iris": "*",
     "jade": "*",
     "lambdynlights": "*",
     "modmenu": "*",

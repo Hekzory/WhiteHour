@@ -8,7 +8,7 @@ uniform sampler2D WardDepth;
 
 layout(std140) uniform Volume {
     mat4 ViewRotation;
-    vec4 Eye;       // wrapped world position
+    vec4 Eye;       // wrapped world position, active Iris shader pack
     vec4 Profile;   // ceiling, dense height, wave strength, local exposure
     vec4 Light;     // solar direction XY, rain brightness, disorientation
     vec4 Trace;     // quality, shelter, lantern count and radius
@@ -151,6 +151,9 @@ vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
         float attenuation = (carried ? 0.46 : 0.67) * extinction;
         float energy = abs(color.a) * falloff * depthFade * exp(-attenuation * (t - entry));
         energy *= 0.57 + 0.74 * smoke;
+        // The pack has already composited its own bloom. Soften the broad
+        // halo of placed lights, retaining the distant player signal.
+        if (!carried) energy *= 1.0 - 0.42 * Eye.w;
         result += color.rgb * energy;
     }
     return result;
@@ -289,6 +292,10 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
 
 void main() {
     float depth = texelFetch(SceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+    // Iris inserts the hands into scene depth before this pass. Its hand
+    // projection reserves reversed Z around 0.5. Exclude that near range
+    // even from the survey line and dew, which run before the fog march.
+    if (Eye.w > 0.5 && depth > 0.4) discard;
     vec4 view = mix(farPoint, nearPoint, depth);
     vec3 endpoint = transpose(mat3(ViewRotation)) * view.xyz / max(view.w, 1e-6);
     float distanceToScene = length(endpoint);

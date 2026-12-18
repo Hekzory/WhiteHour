@@ -30,6 +30,17 @@ public record InstrumentGrip(float outward, float height, float depth) {
         };
     }
 
+    static boolean clock(ItemStack stack) {
+        return forItem(stack) == CLOCK;
+    }
+
+    public void sway(PoseStack pose, AABB bounds, HumanoidArm arm, float partialTick, float lift) {
+        if (this != LANTERN) return;
+        var pivot = anchor(bounds, arm);
+        float tilt = FieldInstruments.swing(partialTick) * (1 - 0.8f * lift);
+        pose.rotateAround(Axis.ZP.rotation(tilt), pivot.x, pivot.y, pivot.z);
+    }
+
     private Vector3f anchor(AABB bounds, HumanoidArm arm) {
         int side = arm == HumanoidArm.RIGHT ? 1 : -1;
         var center = bounds.getCenter();

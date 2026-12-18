@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.render.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.hekzory.whitehour.render.FieldInstruments;
 import dev.hekzory.whitehour.render.InstrumentGrip;
 import dev.hekzory.whitehour.render.LanternPose;
 import net.minecraft.client.Minecraft;
@@ -41,11 +42,14 @@ abstract class InstrumentHandMixin {
         var camera = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
         var bounds = model.getModelBoundingBox();
         var signal = LanternPose.get(avatar);
-        if (signal != null && signal.arm() == arm) {
-            float lift = signal.lift();
+        float lift = signal != null && signal.arm() == arm ? signal.lift() : 0;
+        if (lift > 0) {
             pose.translate((arm == HumanoidArm.RIGHT ? -0.07f : 0.07f) * lift, 0.29f * lift, -0.04f * lift);
         }
         if (swing > 0) grip.steadyLantern(pose, bounds, arm, camera);
+        grip.sway(pose, bounds, arm, partialTick, lift);
+        float inspect = FieldInstruments.inspection(hand, partialTick);
+        if (inspect > 0) pose.translate((arm == HumanoidArm.RIGHT ? -0.07f : 0.07f) * inspect, 0.08f * inspect, 0.04f * inspect);
         pose.pushPose();
         try {
             grip.apply(pose, bounds, arm, avatar.skin.model(), camera);

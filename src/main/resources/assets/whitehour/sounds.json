@@ -1,4 +1,12 @@
 {
+  "clock_tick": {
+    "subtitle": "whitehour.subtitle.clock_tick",
+    "sounds": ["whitehour:clock_tick"]
+  },
+  "clock_click": {
+    "subtitle": "whitehour.subtitle.clock_click",
+    "sounds": ["whitehour:clock_click"]
+  },
   "warning_bell": {
     "subtitle": "whitehour.subtitle.warning_bell",
     "sounds": [

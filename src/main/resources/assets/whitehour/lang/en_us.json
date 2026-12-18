@@ -1,4 +1,6 @@
 {
+  "whitehour.subtitle.clock_tick": "Clock ticks",
+  "whitehour.subtitle.clock_click": "Clock mechanism clicks",
   "whitehour.subtitle.warning_bell": "Warning bell tolls",
   "whitehour.subtitle.clear_bell": "Bell signals the mist is lifting",
   "whitehour.subtitle.false_bell": "Distant bell tolls",
@@ -48,7 +50,7 @@
   "whitehour.settings.quality.2": "High",
   "whitehour.settings.quality.description": "Higher settings add sunlit edges and fine threads of light. All levels use the same fog density and visibility set by the server.",
   "whitehour.settings.sounds": "Mist sounds",
-  "whitehour.settings.sounds.description": "Play the sounds of mist, illusions and lanterns. Village bells still announce the start and end of the White Hour when this is off.",
+  "whitehour.settings.sounds.description": "Play mist, clock, lantern and illusion sounds. Distant sounds fade in the mist. Turning this off clears action memories. Village bell signals stay audible.",
   "whitehour.settings.volume": "Sound volume",
   "whitehour.settings.volume.description": "Adjust the volume of mist sounds. Minecraft's ambient sound volume also applies.",
   "whitehour.settings.error": "Could not save your settings."

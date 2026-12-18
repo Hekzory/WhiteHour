@@ -1,6 +1,10 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "whitehour:item/gauge_post"
+    "type": "minecraft:composite",
+    "models": [
+      { "type": "minecraft:model", "model": "whitehour:item/gauge_post" },
+      { "type": "whitehour:instrument_part", "model": "whitehour:item/gauge_ring", "motion": "gauge" },
+      { "type": "whitehour:instrument_part", "model": "whitehour:item/gauge_dew", "motion": "dew" }
+    ]
   }
 }

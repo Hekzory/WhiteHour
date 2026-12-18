@@ -1,0 +1,25 @@
+{
+  "parent": "whitehour:item/mist_clock",
+  "elements": [
+    { "from": [7.76, 6.6, 10.21], "to": [8.24, 11.38, 10.26],
+      "faces": {
+        "south": {"uv": [7, 2, 8, 3], "texture": "#layer0"}
+      }
+    },
+    { "from": [7.64, 8.35, 10.23], "to": [8.36, 9.94, 10.28],
+      "faces": {
+        "south": {"uv": [7, 2, 8, 3], "texture": "#layer0"}
+      }
+    },
+    { "from": [7.38, 7.38, 10.26], "to": [8.62, 8.62, 10.31],
+      "faces": {
+        "south": {"uv": [7, 0, 8, 1], "texture": "#layer0"}
+      }
+    },
+    { "from": [7.62, 7.62, 10.31], "to": [8.38, 8.38, 10.36],
+      "faces": {
+        "south": {"uv": [7, 3, 8, 4], "texture": "#layer0"}
+      }
+    }
+  ]
+}

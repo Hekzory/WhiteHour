@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.render.mixin;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.hekzory.whitehour.render.LanternPose;
+import dev.hekzory.whitehour.world.WardLanternItem;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.entity.HumanoidArm;
@@ -16,9 +17,11 @@ abstract class LanternHandleMixin {
     @Inject(method = "translateToHand(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;"
             + "Lnet/minecraft/world/entity/HumanoidArm;Lcom/mojang/blaze3d/vertex/PoseStack;)V", at = @At("TAIL"))
     private void whitehour$hangFromPalm(AvatarRenderState avatar, HumanoidArm arm, PoseStack pose, CallbackInfo ci) {
+        var held = arm == HumanoidArm.RIGHT ? avatar.rightHandItemStack : avatar.leftHandItemStack;
+        if (!(held.getItem() instanceof WardLanternItem)) return;
         var signal = LanternPose.get(avatar);
-        if (signal != null && signal.arm() == arm) {
-            pose.rotateAround(Axis.XP.rotation(signal.pitch(avatar.isCrouching)), 0, LanternPose.PALM, -LanternPose.GRIP);
-        }
+        float pitch = LanternPose.counterSwing(arm, avatar.walkAnimationPos, avatar.walkAnimationSpeed);
+        if (signal != null && signal.arm() == arm) pitch += signal.pitch(avatar.isCrouching);
+        if (pitch != 0) pose.rotateAround(Axis.XP.rotation(pitch), 0, LanternPose.PALM, -LanternPose.GRIP);
     }
 }

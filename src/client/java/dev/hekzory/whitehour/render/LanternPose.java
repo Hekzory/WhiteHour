@@ -34,6 +34,13 @@ public record LanternPose(HumanoidArm arm, float lift) {
         return lift * 0.36f * (arm == HumanoidArm.RIGHT ? 1 : -1);
     }
 
+    /** Counter some of the arm swing and let the lantern lag behind the footfall. */
+    public static float counterSwing(HumanoidArm arm, float walk, float speed) {
+        float side = arm == HumanoidArm.RIGHT ? 1 : -1;
+        double phase = walk * 0.6662;
+        return side * speed * (float) (0.32 * Math.cos(phase) - 0.08 * Math.sin(phase));
+    }
+
     /** World position of the flame, before the next frame's model matrices exist. */
     Vec3 flame(Player player, float partialTick) {
         boolean crouching = player.isCrouching();
@@ -43,7 +50,7 @@ public record LanternPose(HumanoidArm arm, float lift) {
         double rest = Math.PI / 10 + swing - (crouching ? 0.4 : 0);
         double angle = rest + pitch(crouching);
         // Keep the flame seven pixels below the grip while the arm lifts.
-        double tilt = rest - Math.PI / 10;
+        double tilt = rest - Math.PI / 10 - counterSwing(arm, gait.position(partialTick), gait.speed(partialTick));
         double down = PALM * Math.cos(angle) - GRIP * Math.sin(angle) + 0.4375 * Math.cos(tilt);
         double forward = PALM * Math.sin(angle) + GRIP * Math.cos(angle) + 0.4375 * Math.sin(tilt);
         double shoulder = 1.376 - (crouching ? 0.333 : 0);

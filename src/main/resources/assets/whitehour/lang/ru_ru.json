@@ -1,4 +1,5 @@
 {
+  "whitehour.subtitle.ward_draft": "Ветер у границы защиты фонаря",
   "config.jade.plugin_whitehour": "Белый час",
   "config.jade.plugin_whitehour.instruments": "Сторожевые фонари и измерительные столбики",
   "whitehour.phase.clear": "Воздух снова чист.",

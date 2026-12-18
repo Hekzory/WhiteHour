@@ -7,12 +7,16 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
 /** One local draft at the nearest exposed edge, even where several wards overlap. */
 final class WardAmbience {
+    private static final SoundEvent DRAFT = SoundEvent.createVariableRangeEvent(
+            Identifier.fromNamespaceAndPath("whitehour", "ward_draft"));
     private static ClientLevel world;
     private static Draft wind;
     private static SoundInstance wick;
@@ -88,10 +92,11 @@ final class WardAmbience {
             if (wick != null && !sounds.isActive(wick)) wick = null;
             if (wick != null || nextWick > 0) return;
             var random = ThreadLocalRandom.current();
-            // Preserve direction even when a configured field exceeds vanilla attenuation range.
-            Vec3 point = eye.lerp(lamp, 8 / Math.max(8, eye.distanceTo(lamp)));
+            // Vanilla candle samples attenuate to silence at three blocks.
+            // Keep the direction to the wick even at the edge of a large ward.
+            Vec3 point = eye.lerp(lamp, 1.0 / Math.max(1.0, eye.distanceTo(lamp)));
             wick = new SimpleSoundInstance(SoundEvents.CANDLE_AMBIENT, SoundSource.AMBIENT,
-                    gain * 0.44f, random.nextFloat(0.9f, 1.1f), SoundInstance.createUnseededRandom(),
+                    gain * 1.4f, random.nextFloat(0.9f, 1.1f), SoundInstance.createUnseededRandom(),
                     point.x, point.y, point.z);
             sounds.play(wick);
             nextWick = random.nextInt(90, 181);
@@ -102,7 +107,7 @@ final class WardAmbience {
         private float target;
 
         Draft() {
-            super(SoundEvents.ELYTRA_FLYING, SoundSource.AMBIENT, SoundInstance.createUnseededRandom());
+            super(DRAFT, SoundSource.AMBIENT, SoundInstance.createUnseededRandom());
             looping = true;
             pitch = 0.65f;
             volume = 0;

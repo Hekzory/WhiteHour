@@ -1,0 +1,8 @@
+{
+  "ward_draft": {
+    "subtitle": "whitehour.subtitle.ward_draft",
+    "sounds": [
+      { "name": "minecraft:item.elytra.flying", "type": "event" }
+    ]
+  }
+}

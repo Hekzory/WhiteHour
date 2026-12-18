@@ -142,7 +142,12 @@ vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
         float smoke = mist(point * vec3(0.3125, 0.71, 0.3125) + 4.0 * wind);
         float falloff = (1.0 - d2) * (1.0 - d2) / (1.0 + 7.0 * d2);
         float depthFade = smoothstep(-0.65, 0.05, limit - t) * smoothstep(0.0, 1.0, t - entry);
-        float energy = color.a * falloff * depthFade * exp(-0.67 * extinction * (t - entry));
+        // Negative intensity marks a carried light. Keep a pinpoint of flame
+        // inside its halo, so the signal survives a few metres past the body.
+        bool carried = color.a < 0.0;
+        if (carried) falloff = 0.62 * falloff + 1.15 * exp(-62.0 * d2);
+        float attenuation = (carried ? 0.46 : 0.67) * extinction;
+        float energy = abs(color.a) * falloff * depthFade * exp(-attenuation * (t - entry));
         energy *= 0.57 + 0.74 * smoke;
         result += color.rgb * energy;
     }

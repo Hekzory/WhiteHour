@@ -1,17 +1,21 @@
 package dev.hekzory.whitehour.render;
 
 import dev.hekzory.whitehour.WhiteHour;
+import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.world.WardLanternItem;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.AbstractCandleBlock;
 import net.minecraft.world.level.block.Block;
@@ -25,8 +29,8 @@ import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
-/** Client-thread sampling of placed lights. Only the visible snapshot goes to the renderer. */
-record LocalLights(Vec3 center, float radius, float red, float green, float blue, float intensity) {
+/** Client-thread sampling of placed and carried lights. Only the visible snapshot goes to the renderer. */
+record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float green, float blue, float intensity) {
     static final int LIMIT = 12;
     private static final int RANGE = 24;
     private static final ResourceKey<Block> WARD = ResourceKey.create(Registries.BLOCK,
@@ -36,6 +40,14 @@ record LocalLights(Vec3 center, float radius, float red, float green, float blue
     private static Vec3 origin;
     private static long scanned;
     private static List<BlockPos> candidates = List.of();
+
+    private LocalLights(Vec3 center, float radius, float red, float green, float blue, float intensity) {
+        this(center, center, radius, red, green, blue, intensity);
+    }
+
+    Vec3 center(float partialTick) {
+        return center == previous ? center : previous.lerp(center, partialTick);
+    }
 
     static void clear() {
         world = null;
@@ -50,10 +62,11 @@ record LocalLights(Vec3 center, float radius, float red, float green, float blue
             scanned = tick;
             candidates = find(level, eye);
         }
-        if (candidates.isEmpty()) return List.of();
         // Check the actual state and line of sight every tick, including after a door closes.
         List<LocalLights> visible = new ArrayList<>(LIMIT);
+        carried(level, eye, visible);
         for (BlockPos pos : candidates) {
+            if (visible.size() == LIMIT) break;
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk == null) continue;
             BlockState state = chunk.getBlockState(pos);
@@ -61,9 +74,38 @@ record LocalLights(Vec3 center, float radius, float red, float green, float blue
             LocalLights light = state.getLightEmission() > 0
                     ? flame(pos, state) : window(level, eye, pos, visible);
             if (light != null && WardSystem.reaches(level, pos, eye)) visible.add(light);
-            if (visible.size() == LIMIT) break;
         }
         return List.copyOf(visible);
+    }
+
+    private static void carried(ClientLevel level, Vec3 eye, List<LocalLights> visible) {
+        var client = Minecraft.getInstance();
+        int range = Math.min(30, ClientFog.visibilityBlocks());
+        long now = level.getGameTime();
+        for (var player : level.players()) {
+            if (player == client.getCameraEntity() && client.options.getCameraType().isFirstPerson()) continue;
+            if (!player.isAlive() || player.isSpectator() || player.isInvisible() || player.isInvisibleTo(client.player)
+                    || player.isSleeping() || player.distanceToSqr(eye) > (range + 2) * (range + 2)) continue;
+            for (var hand : InteractionHand.values()) {
+                if (!(player.getItemInHand(hand).getItem() instanceof WardLanternItem)) continue;
+                var signal = WardLanternItem.signal(player);
+                var arm = hand.asArm(player.getMainArm());
+                boolean raising = signal != null && signal.hand() == hand;
+                float lift = raising ? signal.lift(now, 0) : 0;
+                Vec3 flame = new LanternPose(arm, lift).flame(player, 1);
+                double distance = flame.distanceTo(eye);
+                if (distance >= range || !WardSystem.reaches(level, flame, eye)
+                        || !WardSystem.reaches(level, flame, player.getEyePosition())) continue;
+                float lastLift = raising ? signal.lift(now - 1, 0) : 0;
+                Vec3 last = new LanternPose(arm, lastLift).flame(player, 0);
+                if (last.distanceToSqr(flame) > 4 || !WardSystem.reaches(level, last, eye)) last = flame;
+                float fade = Math.clamp((range - (float) distance) / 6, 0, 1);
+                // Negative intensity tells the shader to retain a small, bright core in deep mist.
+                visible.add(new LocalLights(flame, last, 1.5f + 0.7f * lift, 1, 0.75f, 0.37f,
+                        -(1.3f + lift) * fade));
+                if (visible.size() == LIMIT) return;
+            }
+        }
     }
 
     private static List<BlockPos> find(ClientLevel level, Vec3 eye) {

@@ -173,12 +173,12 @@ public final class FogRenderer {
         }
         data.position(data.position() + 16 * (MAX_LANTERNS - count));
         for (LocalLights light : air.lights()) {
-            var offset = light.center().subtract(pos);
+            var offset = light.center(level.worldPartialTicks).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(light.radius());
             var at = light.center();
             double phase = (3 * at.x + 2 * at.y + 5 * at.z + 2 * tick) * (Math.TAU / 32);
             // Enclosed lanterns burn steadily. Open flames waver on two time scales.
-            float flicker = light.radius() >= 2.6f ? 1 :
+            float flicker = light.intensity() < 0 || light.radius() >= 2.6f ? 1 :
                     1 + 0.043f * (float) Math.sin(phase) + 0.025f * (float) Math.sin(phase * 2.75);
             data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue()).putFloat(light.intensity() * flicker);
         }

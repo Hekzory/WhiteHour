@@ -65,7 +65,12 @@ and dedicated worlds. Back up your world before installing or upgrading.
   compass and waypoint overlays during the dense phase. Shelter, ward light or sufficient
   height restores access. Map files and individual preferences are left untouched.
 
-The renderer integrates animated density along each view ray up to the visible surface.
+The renderer integrates animated density up to the visible surface. In the lower half
+of the bank, neighbouring outdoor pixels can share a fog sample from the same frame.
+A depth or opacity discontinuity triggers a fresh ray. The crest, indoor air, doorway
+wisps, light halos, the gauge line and footsteps retain full resolution. The extra
+RGBA16F texture uses about 4 MiB at 1080p or 16 MiB at 4K.
+
 A low layer gathers beside walls, in hollows and over water. Faster billows cross the
 road at eye level. Their colors shift with the biome, sunlight, rain and lightning.
 The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lanterns,

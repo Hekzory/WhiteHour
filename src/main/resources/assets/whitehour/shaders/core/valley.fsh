@@ -5,6 +5,9 @@ uniform sampler2D SceneDepth;
 uniform sampler2D Noise;
 uniform sampler2D Roof;
 uniform sampler2D WardDepth;
+#ifndef INTEGRATE_GRID
+uniform sampler2D Grid;
+#endif
 
 layout(std140) uniform Volume {
     mat4 ViewRotation;
@@ -19,6 +22,7 @@ layout(std140) uniform Volume {
     vec4 Tint;      // forest, coast, vanilla lightning flash, gauge held
     vec4 Inlet;     // nearby opening relative to the camera, plume strength
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
+    vec4 Sampling;  // grid-to-scene dimensions in XY, zero for native integration
     vec4 Lanterns[8];
     vec4 Emitters[24]; // alternating relative position/radius and color/intensity
 };
@@ -290,86 +294,54 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
     return vec4(rgb, opacity);
 }
 
-void main() {
-    float depth = texelFetch(SceneDepth, ivec2(gl_FragCoord.xy), 0).r;
-    // Iris inserts the hands into scene depth before this pass. Its hand
-    // projection reserves reversed Z around 0.5. Exclude that near range
-    // even from the survey line and dew, which run before the fog march.
-    if (Eye.w > 0.5 && depth > 0.4) discard;
-    vec4 view = mix(farPoint, nearPoint, depth);
-    vec3 endpoint = transpose(mat3(ViewRotation)) * view.xyz / max(view.w, 1e-6);
-    float distanceToScene = length(endpoint);
-    vec3 ray = endpoint / max(distanceToScene, 1e-5);
-
-    vec4 contour = Tint.w > 0.5 ? gaugeContour(endpoint) : vec4(0);
-    float day = smoothstep(-0.2, 0.35, Light.y);
-    vec3 sun = vec3(Light.x, max(0.24, Light.y), 0.0);
-    vec3 wind = vec3(Wind.x, 0.0, Wind.y);
-    vec4 residue = dew(ray, distanceToScene, sun, day);
-    if (Profile.z == 0.0) {
-        fog = residue + (1.0 - residue.a) * contour;
-        return;
-    }
-
-    // Clip the ray against both the scene and the maximum height of the fog.
-    // Even a player on a clear plateau can look *down* through the entire bank.
+// RGB is premultiplied in-scattering, A is opacity. Keep the same intervals,
+// jitter and termination for shared rays and for native-resolution repairs.
+vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec2 pixel,
+               float day, vec3 sun, vec3 wind, vec3 sky, float early, vec3 sunlight, float extinction,
+               vec3 coreLight, vec3 curlLight, out float firstOutdoor) {
+    float sheets = early * smoothstep(0.18, 0.38, Cycle.x);
+    float banks = early * smoothstep(0.38, 0.55, Cycle.x);
+    float low = Wind.z == 1.0 ? 1.0 : 0.0;
+    float windy = Wind.z == 2.0 ? 1.0 : 0.0;
+    float deep = Wind.z == 4.0 ? 1.0 : 0.0;
+    vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
     float ceiling = Profile.x;
     float span = max(1.0, ceiling - Profile.y);
-    float nearDensity = smoothstep(0.15, 0.88, (ceiling - Eye.y) / span);
-    float entry = mix(3.0, 1.15, nearDensity);
-    float exitDistance = distanceToScene;
-    if (Eye.y >= ceiling) {
-        if (ray.y >= 0.0) discard;
-        entry = max(entry, (ceiling - Eye.y) / ray.y);
-    } else if (ray.y > 0.0) {
-        exitDistance = min(exitDistance, (ceiling - Eye.y) / ray.y);
-    }
-    if (exitDistance <= entry) {
-        fog = residue + (1.0 - residue.a) * contour;
-        return;
-    }
-
     // Below the cloud deck the first metres matter most. Saturate long rays
     // gradually so mountains near the upper boundary still emerge naturally.
     float reach = min(exitDistance - entry, mix(144.0, max(78.0, RoofEye.w * 1.5), nearDensity));
     // All clients integrate the same density at the same sample positions.
     int steps = min(14, int(ceil(reach * 0.60)) + 3);
     float invSteps = 1.0 / float(steps);
-    float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
-    float glow = pow(max(0.0, dot(ray.xy, Light.xy)), 5.0) * Light.z;
-    float twilight = (1.0 - smoothstep(0.025, 0.30, abs(Light.y))) * Light.z;
-    float low = Wind.z == 1.0 ? 1.0 : 0.0;
-    float windy = Wind.z == 2.0 ? 1.0 : 0.0;
-    float deep = Wind.z == 4.0 ? 1.0 : 0.0;
-    vec3 sky = mix(vec3(0.17, 0.235, 0.32), vec3(0.81, 0.90, 0.95), day);
-    sky *= vec3(1.0) + Tint.x * vec3(-0.15, -0.02, -0.11) + Tint.y * vec3(0.08, 0.05, 0.07);
-    sky = mix(dot(sky, vec3(0.24, 0.64, 0.12)) * vec3(0.69, 0.77, 0.83), sky, Light.z);
-    sky += vec3(0.32, 0.36, 0.45) * Tint.z;
-    sky += vec3(0.15, 0.11, 0.065) * glow * day;
-    // Scale warning beats to the configured duration. At the default this
-    // cools the valley first, gathers at 90/60 s and closes the distance at 30 s.
-    float warning = Cycle.x;
-    float early = warning < 0.0 ? 0.0 : 1.0 - smoothstep(0.78, 1.0, warning);
-    sky *= vec3(1.0) + vec3(-0.18, 0.02, 0.15) * early;
-    vec3 sunlight = vec3(0.53, 0.235, 0.11) * twilight * (0.40 + 0.60 * glow);
-    vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
-    // At unit density 2% of the scene remains at the server's reference
-    // distance. Discount the clear region and half the fade-in on each ray.
-    float clearRange = mix(5.0, 2.075, nearDensity);
-    float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - clearRange));
-    float sheets = early * smoothstep(0.18, 0.38, warning);
-    float banks = early * smoothstep(0.38, 0.55, warning);
-    vec3 coreLight = sky * vec3(0.27, 0.42, 0.55) + vec3(0.04, 0.04, 0.03);
-    vec3 curlLight = vec3(0.30, 0.29, 0.25) * (0.52 + 0.48 * day) + 0.5 * sky + 1.05 * sunlight;
-
+    float jitter = fract(52.982 * fract(dot(pixel, vec2(0.06711, 0.00584))));
     // Very shallow rays can enter the layer hundreds of blocks away. Fade
     // subpixel detail before distant crests turn into a flickering horizon.
     float detail = 1.0 - smoothstep(82.0, 265.0, entry);
     float transmission = 1.0;
     vec3 scattering = vec3(0.0);
+
+    // A conservative interval around all ward spheres. Even if a ray
+    // passes behind several lamps, areas before and beyond them are free.
+    float wardStart = entry + reach + 1.0;
+    float wardEnd = -1.0;
+    float radius = 1.25 * Trace.w + 0.01;
+    for (int k = 0; k < int(Trace.z); ++k) {
+        vec3 lamp = Lanterns[k].xyz;
+        float t = dot(lamp, ray);
+        vec3 perpendicular = lamp - ray * t;
+        float h2 = radius * radius - dot(perpendicular, perpendicular);
+        if (h2 < 0.0) continue;
+        float h = sqrt(h2);
+        wardStart = min(wardStart, t - h);
+        wardEnd = max(wardEnd, t + h);
+    }
     float previous = entry;
+#ifdef INTEGRATE_GRID
+    const bool indoors = false;
+#else
     bool indoors = Trace.y > 0.0;
-    float firstOutdoor = indoors ? exitDistance : entry;
+#endif
+    firstOutdoor = indoors ? exitDistance : entry;
     // Below the crest, use eight fixed intervals for the first 12.6 blocks.
     // A wall behind a nearby curl must not change its sample positions.
     int count = nearDensity > 0.0 ? 16 : steps;
@@ -385,6 +357,7 @@ void main() {
         float next = entry + mix(regular, min(reach, closeStep), nearDensity);
         float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));
         vec3 relative = ray * distanceAlongRay;
+#ifndef INTEGRATE_GRID
         if (Inlet.w > 0.0) {
             float plume = incoming(relative, wind, 1.0 - Trace.y);
             if (plume > 0.0) {
@@ -409,14 +382,16 @@ void main() {
                 firstOutdoor = previous;
             }
         }
+#endif
         vec3 world = Eye.xyz + relative;
         float ward = 1.0;
         float warmth = 0.0;
-        if (Trace.z > 0.0) {
+        float middle = 0.5 * (previous + next);
+        if (middle >= wardStart && middle <= wardEnd) {
             vec2 radial;
             // Jitter the drifting mist, but keep the obstruction test at the
             // interval midpoint so adjacent pixels agree on the lamp's shadow.
-            vec3 midpoint = ray * (0.5 * (previous + next));
+            vec3 midpoint = ray * middle;
             vec2 field = wardField(midpoint, ray, next - previous, radial);
             ward = 1.0 - 0.965 * field.x;
             warmth = field.y;
@@ -484,6 +459,121 @@ void main() {
         previous = next;
         if (transmission < 0.004) break;
     }
+    return vec4(scattering, 1.0 - transmission);
+}
+
+#ifndef INTEGRATE_GRID
+// Anchors are exact even-numbered scene pixels. Interpolate only if the
+// surface is continuous and all contributing rays agree on the medium.
+// A thin branch, a player silhouette or a sharp shadow gets its own march.
+bool reconstruct(ivec2 pixel, float depth, out vec4 volume) {
+    ivec2 lo = pixel / 2;
+    ivec2 hi = lo + (pixel & 1);
+    if (any(greaterThanEqual(hi, textureSize(Grid, 0)))) return false;
+    vec4 z = vec4(texelFetch(SceneDepth, lo * 2, 0).r,
+                  texelFetch(SceneDepth, hi * 2, 0).r,
+                  texelFetch(SceneDepth, ivec2(lo.x, hi.y) * 2, 0).r,
+                  texelFetch(SceneDepth, ivec2(hi.x, lo.y) * 2, 0).r);
+    if (any(greaterThan(abs(z - depth), vec4(0.025 * depth)))) return false;
+    vec4 a = texelFetch(Grid, lo, 0);
+    vec4 b = texelFetch(Grid, hi, 0);
+    vec4 c = texelFetch(Grid, ivec2(lo.x, hi.y), 0);
+    vec4 d = texelFetch(Grid, ivec2(hi.x, lo.y), 0);
+    // Use opacity alone. Basing the decision on RGB would change the
+    // transmission when a player changes their lighting quality.
+    float hiAlpha = max(max(a.a, b.a), max(c.a, d.a));
+    float loAlpha = min(min(a.a, b.a), min(c.a, d.a));
+    if (hiAlpha - loAlpha > 0.025) return false;
+    volume = 0.25 * (a + b + c + d);
+    return true;
+}
+#endif
+
+void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec4 farEnd = farPoint, nearEnd = nearPoint;
+#ifdef INTEGRATE_GRID
+    pixel *= 2;
+    // Shift both homogeneous endpoints to the chosen native pixel centre.
+    // The last row/column must also align for odd framebuffer sizes.
+    vec2 shift = (vec2(pixel) + 0.5) * Sampling.xy - gl_FragCoord.xy;
+    farEnd += dFdx(farPoint) * shift.x + dFdy(farPoint) * shift.y;
+    nearEnd += dFdx(nearPoint) * shift.x + dFdy(nearPoint) * shift.y;
+#endif
+    float depth = texelFetch(SceneDepth, pixel, 0).r;
+    // Iris inserts the hands into reversed Z around 0.5. Every grid texel
+    // must be overwritten, even where we skip the scene this frame.
+    fog = vec4(0);
+    if (Eye.w > 0.5 && depth > 0.4) return;
+    vec4 view = mix(farEnd, nearEnd, depth);
+    vec3 endpoint = transpose(mat3(ViewRotation)) * view.xyz / max(view.w, 1e-6);
+    float distanceToScene = length(endpoint);
+    vec3 ray = endpoint / max(distanceToScene, 1e-5);
+    float day = smoothstep(-0.2, 0.35, Light.y);
+    vec3 sun = vec3(Light.x, max(0.24, Light.y), 0.0);
+    vec3 wind = vec3(Wind.x, 0.0, Wind.y);
+#ifndef INTEGRATE_GRID
+    vec4 contour = Tint.w > 0.5 ? gaugeContour(endpoint) : vec4(0);
+    vec4 residue = dew(ray, distanceToScene, sun, day);
+    fog = residue + (1.0 - residue.a) * contour;
+    if (Profile.z == 0.0) return;
+#endif
+
+    // Clip the ray against both the scene and the maximum height of the fog.
+    // Even a player on a clear plateau can look *down* through the entire bank.
+    float ceiling = Profile.x;
+    float span = max(1.0, ceiling - Profile.y);
+    float nearDensity = smoothstep(0.15, 0.88, (ceiling - Eye.y) / span);
+    float entry = mix(3.0, 1.15, nearDensity);
+    float exitDistance = distanceToScene;
+    if (Eye.y >= ceiling) {
+        if (ray.y >= 0.0) {
+            fog = vec4(0);
+            return;
+        }
+        entry = max(entry, (ceiling - Eye.y) / ray.y);
+    } else if (ray.y > 0.0) {
+        exitDistance = min(exitDistance, (ceiling - Eye.y) / ray.y);
+    }
+    if (exitDistance <= entry) return;
+
+    float glow = pow(max(0.0, dot(ray.xy, Light.xy)), 5.0) * Light.z;
+    float twilight = (1.0 - smoothstep(0.025, 0.30, abs(Light.y))) * Light.z;
+    vec3 sky = mix(vec3(0.17, 0.235, 0.32), vec3(0.81, 0.90, 0.95), day);
+    sky *= vec3(1.0) + Tint.x * vec3(-0.15, -0.02, -0.11) + Tint.y * vec3(0.08, 0.05, 0.07);
+    sky = mix(dot(sky, vec3(0.24, 0.64, 0.12)) * vec3(0.69, 0.77, 0.83), sky, Light.z);
+    sky += vec3(0.32, 0.36, 0.45) * Tint.z;
+    sky += vec3(0.15, 0.11, 0.065) * glow * day;
+    // Scale warning beats to the configured duration. At the default this
+    // cools the valley first, gathers at 90/60 s and closes the distance at 30 s.
+    float warning = Cycle.x;
+    float early = warning < 0.0 ? 0.0 : 1.0 - smoothstep(0.78, 1.0, warning);
+    sky *= vec3(1.0) + vec3(-0.18, 0.02, 0.15) * early;
+    vec3 sunlight = vec3(0.53, 0.235, 0.11) * twilight * (0.40 + 0.60 * glow);
+    // At unit density 2% of the scene remains at the server's reference
+    // distance. Discount the clear region and half the fade-in on each ray.
+    float clearRange = mix(5.0, 2.075, nearDensity);
+    float extinction = (0.087 + 0.018 * Light.w * Profile.w) * Profile.z * (45.0 / (RoofEye.w - clearRange));
+    vec3 coreLight = sky * vec3(0.27, 0.42, 0.55) + vec3(0.04, 0.04, 0.03);
+    vec3 curlLight = vec3(0.30, 0.29, 0.25) * (0.52 + 0.48 * day) + 0.5 * sky + 1.05 * sunlight;
+
+    float firstOutdoor = entry;
+    vec4 volume;
+#ifndef INTEGRATE_GRID
+    // Direct integration also covers sealed rooms and active doorways.
+    if (Sampling.x == 0.0 || !reconstruct(pixel, depth, volume))
+#endif
+    {
+        volume = integrate(ray, entry, exitDistance, nearDensity, vec2(pixel) + 0.5,
+                day, sun, wind, sky, early, sunlight, extinction, coreLight, curlLight, firstOutdoor);
+    }
+#ifdef INTEGRATE_GRID
+    fog = volume;
+#else
+    // Small lights, footsteps, dew and the survey contour always use the
+    // exact ray and scene depth, even when the air came from the grid.
+    vec3 scattering = volume.rgb;
+    float transmission = 1.0 - volume.a;
     if (Wind.w > 0.0 && firstOutdoor < exitDistance) {
         vec3 glowLight = litMist(ray, firstOutdoor, exitDistance, wind, extinction);
         scattering += glowLight * Profile.z * (0.54 - 0.23 * day) * (1.0 - 0.6 * scattering);
@@ -493,7 +583,6 @@ void main() {
         scattering = mix(scattering, coreLight + curlLight, haze);
         transmission *= 1.0 - haze;
     }
-    // The survey mark is on the surface, behind any intervening mist.
-    vec4 surface = residue + (1.0 - residue.a) * contour;
-    fog = vec4(scattering, 1.0 - transmission) + transmission * surface;
+    fog = vec4(scattering, 1.0 - transmission) + transmission * fog;
+#endif
 }

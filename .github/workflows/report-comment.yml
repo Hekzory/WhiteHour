@@ -30,7 +30,7 @@ jobs:
           ref: >-
             ${{ github.head_ref == 'release/0.1.0-alpha.6'
                 && github.event.pull_request.base.sha == '9c644a77760273ceb3434008df699320e9035aea'
-                && '33fe48be979f67c421adfa6af8d3db6392aff605'
+                && '30227dac938e201bddd2fab647a7f79f8e58b83d'
                 || github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Download the captures and measurements from this run

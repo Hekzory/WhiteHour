@@ -99,6 +99,7 @@ def install(directory, jars):
 # The first shot of each sequence is timed. Later shots use the same camera
 # and extend the comparison vertically without counting pauses between poses.
 SEQUENCES = {
+    "ward": ("ward_gauge",),
     "ceiling": ("ceiling_high",),
     "transition": ("transition_peak",),
     "wind": ("wind_1", "wind_2"),
@@ -168,6 +169,9 @@ def landscape(check, patterns, shot):
     set_phase(check, patterns, "deep")
     check("tp Capture 0.5 70 2.5 -8 4", "Teleported")
     shot("ward")
+    check("item replace entity Capture weapon.mainhand with whitehour:gauge_post", "Replaced")
+    shot("ward_gauge")
+    check("clear Capture whitehour:gauge_post", "Removed")
 
     # The camera stays inside. Check the actual server grace period, not
     # just whether the door has a model or the window faces the road.

@@ -32,10 +32,10 @@ import net.minecraft.util.RandomSource;
 public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "passerby", "echo",
             "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side",
-            "bridge", "forest", "ward", "shelter", "breach", "ceiling", "ceiling_high", "water",
+            "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
             "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion", "companion_safe"};
     private static final Set<String> STILLS = Set.of(
-            "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe");
+            "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
@@ -75,7 +75,7 @@ public final class Scenes {
             game.gui.toastManager().clear();
             // Let phase announcements and item name overlays fade before timing.
             int warmup = name.equals("fog") || name.equals("jade_gauge") || name.startsWith("hands_")
-                    || name.startsWith("companion") ? 4000 : 2000;
+                    || name.startsWith("ward") || name.startsWith("companion") ? 4000 : 2000;
             // Software Vulkan may spend most of a wall-clock warm-up compiling
             // the first frame. Let new section meshes reach the GPU before timing.
             if (previous == 0 && game.level != null && !game.levelRenderer.hasRenderedAllSections()) {
@@ -108,7 +108,8 @@ public final class Scenes {
         if (name.equals("menu")) return game.gui.screen() instanceof TitleScreen;
         if (name.equals("ui")) return game.gui.screen() == settings;
         if (game.level == null || game.player == null || game.gui.screen() != null) return false;
-        boolean hide = !name.startsWith("jade_") && !name.startsWith("hands_") && !name.startsWith("companion");
+        boolean hide = !name.startsWith("jade_") && !name.startsWith("hands_")
+                && !name.startsWith("ward") && !name.startsWith("companion");
         if (game.gui.hud.isHidden() != hide) game.gui.hud.toggle();
         if (name.startsWith("jade_")) return JadeCapture.rendered(name) && ClientFog.strength() == 0;
 
@@ -139,10 +140,15 @@ public final class Scenes {
         if (name.equals("shelter") || name.equals("breach")) {
             boolean inside = name.equals("shelter");
             return at.equals(new BlockPos(0, 70, -10)) && ClientFog.sheltered() == inside
+                    && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()
                     && (ClientFog.exposure() == 0) == inside;
         }
-        if (name.equals("ward")) return at.equals(new BlockPos(0, 70, 2))
-                && ClientFog.lanterns().contains(new BlockPos(4, 73, 17));
+        if (name.startsWith("ward")) {
+            var main = player.getMainHandItem();
+            return at.equals(new BlockPos(0, 70, 2)) && ClientFog.lanterns().contains(new BlockPos(4, 73, 17))
+                    && player.getOffhandItem().isEmpty() && (name.equals("ward") ? main.isEmpty()
+                    : BuiltInRegistries.ITEM.getKey(main.getItem()).toString().equals("whitehour:gauge_post"));
+        }
         if (name.startsWith("companion")) {
             return at.equals(new BlockPos(0, 70, 9)) && companionReady && ClientFog.exposure() == 0
                     && ClientFog.lanterns().contains(new BlockPos(0, 70, 3))

@@ -28,8 +28,11 @@ and dedicated worlds. Back up your world before installing or upgrading.
   chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
   state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
   Moving the lantern or removing its base resets it. There is no fuel cost.
-  Look for a warm edge where the mist curls around the field. The wind dies away as
-  you cross inside, where you may hear the wick crackle.
+  The mist curls gently around the field. As you step inside, the wind dies away
+  and you may hear the wick crackle.
+* Hold a **Mist Gauge** in either hand to trace the outer boundary of nearby active
+  wards on the ground, even in clear weather. The line follows the protected area
+  for a standing player. Put the gauge away to hide it.
 * With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
   in either hand lights the path at level 9. Only a placed, ready lantern holds back the mist.
 * In first person, your hand grips the lantern handle, the gauge shaft or the edge of
@@ -172,9 +175,10 @@ and the pixel comparison.
 Ten outdoor and shelter comparisons cover a night bridge, lanterns on a forest road,
 a ward boundary, a closed house, the same room after the door grace period, a second
 player carrying a lantern, the Y 95/96 boundary, water, the change from warning to
-whiteout and the wind at one-second intervals. The second player stands still while
+whiteout and the wind at one-second intervals. The ward shot pairs an empty hand
+with the same view holding a Mist Gauge. The second player stands still while
 a placed ward restores their name. Stacked shots show the sequence from top to bottom.
-Only the first view contributes timings. There are 27 captures per revision.
+Only the first view contributes timings. There are 28 captures per revision.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

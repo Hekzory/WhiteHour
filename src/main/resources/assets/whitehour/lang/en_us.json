@@ -34,9 +34,9 @@
   "whitehour.settings.quality.1": "Balanced",
   "whitehour.settings.quality.2": "High",
   "whitehour.settings.quality.description": "Higher settings add sunlit edges and fine threads of light. All levels use the same fog density and visibility set by the server.",
-  "whitehour.settings.sounds": "Phantom sounds",
-  "whitehour.settings.sounds.description": "Play footsteps, creaking doors and distant bells in the mist. Village warning bells still ring when this is off.",
+  "whitehour.settings.sounds": "Mist sounds",
+  "whitehour.settings.sounds.description": "Play phantom sounds, wind and wick crackle near ward boundaries. Village warning bells still ring when this is off.",
   "whitehour.settings.volume": "Sound volume",
-  "whitehour.settings.volume.description": "Adjust the volume of phantom sounds. Minecraft's ambient sound volume also applies.",
+  "whitehour.settings.volume.description": "Adjust the volume of mist sounds. Minecraft's ambient sound volume also applies.",
   "whitehour.settings.error": "Could not save your settings."
 }

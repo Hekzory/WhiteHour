@@ -45,7 +45,8 @@ final class Exposure {
         var previous = SENT.get(id);
         var dimension = player.level().dimension().identifier();
         boolean changedLevel = previous == null || !dimension.equals(previous.dimension());
-        float strength = enabled(player.level()) && !player.isSpectator() ? weather.strength(config) : 0;
+        boolean enabled = enabled(player.level()) && !player.isSpectator();
+        float strength = enabled ? weather.strength(config) : 0;
         boolean low = strength > 0 && player.getY() < ceiling();
         boolean shelter = low && WardSystem.sheltered(player);
         boolean ward = low && WardSystem.warded(player);
@@ -68,7 +69,8 @@ final class Exposure {
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
-                config.lanternRadius, lights, weather.pattern, weather.windSeed);
+                config.lanternRadius, lights, enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress(config) : 0,
+                weather.pattern, weather.windSeed);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return;
             ServerPlayNetworking.send(player, value);

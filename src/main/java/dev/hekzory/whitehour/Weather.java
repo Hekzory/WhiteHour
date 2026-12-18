@@ -21,6 +21,7 @@ final class Weather extends SavedData {
             Codec.intRange(1, 1728000).fieldOf("remaining").forGetter(w -> w.remaining),
             Codec.LONG.fieldOf("active_ticks").forGetter(w -> w.activeTicks),
             Codec.LONG.fieldOf("clear_ticks").forGetter(w -> w.clearTicks),
+            Codec.LONG.optionalFieldOf("cleared_at", -1L).forGetter(w -> w.clearedAt),
             Codec.INT.fieldOf("ceiling").forGetter(w -> w.ceiling),
             Codec.INT.fieldOf("dense_below").forGetter(w -> w.denseBelow),
             StringRepresentable.fromEnum(MistPattern::values).optionalFieldOf("pattern", MistPattern.NORMAL)
@@ -41,19 +42,21 @@ final class Weather extends SavedData {
     int remaining;
     long activeTicks;
     long clearTicks;
+    private long clearedAt;
     // The map belongs to this wave only. Clearing it also expires offline players' effects.
     final Map<UUID, Traveller> players;
 
     Weather(ServerConfig config) {
-        this("clear", Phase.CLEAR.ticks(config), 0, 0, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
+        this("clear", Phase.CLEAR.ticks(config), 0, 0, -1, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
     }
 
-    private Weather(String phase, int remaining, long activeTicks, long clearTicks, int ceiling, int denseBelow,
+    private Weather(String phase, int remaining, long activeTicks, long clearTicks, long clearedAt, int ceiling, int denseBelow,
                     MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
         this.phase = Phase.valueOf(phase.toUpperCase(java.util.Locale.ROOT));
         this.remaining = remaining;
         this.activeTicks = activeTicks;
         this.clearTicks = clearTicks;
+        this.clearedAt = clearedAt;
         this.ceiling = ceiling;
         this.denseBelow = denseBelow;
         this.pattern = pattern;
@@ -68,10 +71,13 @@ final class Weather extends SavedData {
         setDirty();
         if (--remaining > 0) return false;
         enter(phase.next(), config);
+        // Only a completed retreat leaves dew. New saves and /stop start fully clear.
+        if (phase == Phase.CLEAR) clearedAt = activeTicks;
         return true;
     }
 
     void enter(Phase next, ServerConfig config) {
+        clearedAt = -1;
         if (next == Phase.CLEAR) {
             pattern = MistPattern.NORMAL;
             windSeed = 0;
@@ -84,6 +90,16 @@ final class Weather extends SavedData {
         remaining = phase.ticks(config);
         if (phase == Phase.CLEAR || phase == Phase.WARNING) players.clear();
         setDirty();
+    }
+
+    // Only transitions need a clock on the client. A clear world otherwise
+    // keeps the same snapshot between ordinary five-second refreshes.
+    float progress(ServerConfig config) {
+        return switch (phase) {
+            case WARNING, RETREAT -> 1 - Math.clamp((float) remaining / phase.ticks(config), 0, 1);
+            case CLEAR -> clearedAt < 0 ? 0 : Math.clamp(1 - (activeTicks - clearedAt) / 2400f, 0, 1);
+            case WHITEOUT -> 0;
+        };
     }
 
     float strength(ServerConfig config) {

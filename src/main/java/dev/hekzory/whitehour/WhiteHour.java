@@ -58,7 +58,7 @@ public final class WhiteHour implements ModInitializer {
     }
 
     static void announce(MinecraftServer server) {
-        if (weather.phase == Phase.WARNING) WardSystem.warn(server);
+        if (weather.phase == Phase.WARNING || weather.phase == Phase.RETREAT) WardSystem.warn(server);
         for (var player : server.getPlayerList().getPlayers()) {
             Exposure.update(player, 0);
             if (enabled(player.level())) player.sendOverlayMessage(Component.translatable("whitehour.phase." + phase()));

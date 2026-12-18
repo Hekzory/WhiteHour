@@ -3,9 +3,10 @@
 When the bell sounds, there are two minutes to get home. Mist rolls over the low roads,
 footsteps follow you around corners and a figure might cross the trail. The hilltops stay clear.
 
-White Hour is a Fabric mod for **Minecraft 26.4**. Install the same main JAR and
-[Fabric API](https://modrinth.com/mod/fabric-api) on the client and server. Use Java 25,
-Fabric Loader 0.20.1 or later and Fabric API 0.169.3+26.4. The alpha supports single-player
+White Hour is a Fabric mod for **Minecraft 26.4.x**. Starting with alpha.5 the same JAR
+supports 26.4 and 26.4.1. Use the same game and mod versions on the client and server,
+Java 25, Fabric Loader 0.20.1 or later and a matching [Fabric API](https://modrinth.com/mod/fabric-api)
+build (0.169.3 or later). The alpha supports single-player
 and dedicated worlds. Back up your world before installing or upgrading.
 
 ## Living with the mist
@@ -172,6 +173,10 @@ the JAR and sources for review. Merging a release PR from this repository trigge
 validation of the merge commit. Only that commit can receive its version tag and GitHub
 release with both JARs, `release.json` and `SHA512SUMS`. Alpha and beta versions publish
 as prereleases. Ordinary PRs, closed unmerged PRs and direct tag pushes cannot publish.
+
+The tag suffix and `minecraft` in `release.json` identify the build target.
+`minecraft_range` mirrors the Fabric dependency in the JAR. For older releases
+without this field, use the exact game version.
 
 ## License
 

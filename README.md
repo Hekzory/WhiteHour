@@ -14,6 +14,9 @@ and dedicated worlds. Back up your world before installing or upgrading.
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
   by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.
   Empty servers pause the cycle. Sleeping and daylight commands leave it alone.
+* The server picks a pattern and wind direction for each wave and saves both with the world.
+  Normal waves (45%) alternate with low mist along the ground (20%), fast gusts and gaps
+  (15%), still air with fewer encounters (10%) and deep banks with more encounters (10%).
 * Look down from **Y 96** to see the fog bank from safety. A tower works just as well as a hill.
   The fog is thickest at Y 72 and below. Only the Overworld is affected by default.
 * A closed house or a deep cellar protects its occupants. Outdoor air can reach up to
@@ -25,6 +28,8 @@ and dedicated worlds. Back up your world before installing or upgrading.
   chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
   state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
   Moving the lantern or removing its base resets it. There is no fuel cost.
+  Look for a warm edge where the mist curls around the field. The wind dies away as
+  you cross inside, where you may hear the wick crackle.
 * With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
   in either hand lights the path at level 9. Only a placed, ready lantern holds back the mist.
 * In first person, your hand grips the lantern handle, the gauge shaft or the edge of
@@ -36,16 +41,24 @@ and dedicated worlds. Back up your world before installing or upgrading.
 * On exposed ground, disorientation builds over about four minutes. Take shelter to
   recover. On a first login during a dense wave you have 30 seconds before further buildup.
   A reconnect cannot renew the grace period. No damage, movement changes or teleportation.
+* During dense mist, exposed players lose their overhead name even at close range.
+  Jade shows a generic player label. The name returns when that player reaches
+  shelter, an active ward or high ground. Chat and the player list keep their names.
 * With Xaero's Minimap or World Map installed, exposed players lose sight of the map,
   compass and waypoint overlays during the dense phase. Shelter, ward light or sufficient
   height restores access. Map files and individual preferences are left untouched.
 
 The renderer integrates animated density along each view ray up to the visible surface.
-In the valleys, smaller billows drift across the first 15 blocks of the view.
-They move with the wind, fade near the upper edge and leave the nearest block clear.
-It runs without an external shader pack. Iris and individual shader packs can affect depth
-and lighting. The indoor height approximation and the eight nearest visible light sources
-are visual aids. The server independently checks protection through walls.
+A low layer gathers beside walls, in hollows and over water. Faster billows cross the
+road at eye level. Their colors shift with the biome, sunlight, rain and lightning.
+The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lanterns,
+campfires and lit windows scatter light through the mist. Only placed lights contribute
+to these halos.
+
+White Hour needs no shader pack. Iris and individual shader packs can affect depth
+and lighting. The renderer approximates roofs with a height map, traces shadows for
+up to eight visible wards and samples up to twelve nearby light sources. Small openings
+and narrow obstructions may look different from the server's exact protection check.
 
 After you stop walking, you might hear your last three or four footsteps behind you,
 including the change from wood to gravel. The client remembers only recent step times
@@ -61,8 +74,8 @@ settings. Missing keys take their defaults.
 
 | File | Options |
 | --- | --- |
-| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth and `obscureXaeroMaps` |
-| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), phantom `sounds` and `volume` (0–1) |
+| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `obscureXaeroMaps` and `obscurePlayerNames` |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), mist `sounds` and `volume` (0–1) |
 
 `visibilityBlocks` (12–96, default 50) is the distance at which a uniform, fully dense
 bank of mist hides about 98% of the scene before disorientation. The actual view varies
@@ -71,7 +84,7 @@ same points. Use `/whitehour reload` to change this distance for everyone in a r
 
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
 typical delay. Set `silhouettes` to `false` to disable still and moving figures and
-the invisible passerby. Muting phantom sounds locally leaves the visual cues visible.
+the invisible passerby. Muting mist sounds also silences ward edges. Visual cues remain visible.
 The same rules apply in single-player through the integrated server.
 
 **Upgrading** — Update the server and all clients together. Fabric checks
@@ -79,12 +92,16 @@ versions before joining and may label an older installation as missing. Old
 `intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
 the defaults, put these keys in `server.json`.
 
+Set `obscurePlayerNames` to `false` on the server to restore normal nameplates and Jade labels.
 The two height settings initialize new saves. Existing worlds retain their boundary across reloads
 and updates. Optional Mod Menu and YetAnotherConfigLib (YACL) expose the client settings in Mods → White Hour.
 Saving there applies the values immediately. Restart after manual edits. Block tags in `data/whitehour/tags/block`
 allow datapacks to adjust door, wall and base rules.
 
 ## Operator checks
+
+During a wave, `/whitehour pattern` accepts `normal`, `low`, `windy`, `still` or `deep`
+with an optional wind seed from 0 to 65535. Use `/whitehour status` to read both.
 
 Try these commands in a disposable world. A test cue requires exposed ground during a dense wave.
 Visual cues also need enough level ground ahead.
@@ -93,6 +110,7 @@ Visual cues also need enough level ground ahead.
 /whitehour status
 /whitehour start
 /whitehour phase whiteout
+/whitehour pattern windy 0
 /whitehour time 600
 /whitehour debug
 /whitehour inspect
@@ -130,7 +148,7 @@ Minecraft assets, Vulkan or Minecraft EULA acceptance.
 
 Each PR runs a clean client and loopback server twice on one runner, first at the base SHA,
 then at the PR head. A separate capture mod pins wind time, light flicker, camera and
-poses. It is absent from both release JARs. Each of the twelve scenes gets a warm-up,
+poses. It is absent from both release JARs. Each of the 22 scenes gets a warm-up,
 100 consecutive frame intervals and a screenshot. The first four show the main menu,
 White Hour settings, a view over the fog and a roadside apparition. Older versions
 without settings show the Mod Menu list in that scene.
@@ -150,6 +168,13 @@ For the sound-only echo, the capture mod simulates four steps from planks to gra
 and records the sounds each version queues in `echo-trace.json`. The report plots
 their timing and materials below the screenshot. The chart stays outside the game
 and the pixel comparison.
+
+Ten outdoor and shelter comparisons cover a night bridge, lanterns on a forest road,
+a ward boundary, a closed house, the same room after the door grace period, a second
+player carrying a lantern, the Y 95/96 boundary, water, the change from warning to
+whiteout and the wind at one-second intervals. The second player stands still while
+a placed ward restores their name. Stacked shots show the sequence from top to bottom.
+Only the first view contributes timings. There are 27 captures per revision.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

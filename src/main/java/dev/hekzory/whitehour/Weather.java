@@ -5,13 +5,17 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.random.RandomGenerator;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 /** One clock for the whole save, independent of the daylight cycle and weather. */
 final class Weather extends SavedData {
+    private static final RandomGenerator RANDOM = RandomGenerator.getDefault();
+
     static final Codec<Weather> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.fieldOf("phase").forGetter(w -> w.phase.id()),
             Codec.intRange(1, 1728000).fieldOf("remaining").forGetter(w -> w.remaining),
@@ -19,6 +23,9 @@ final class Weather extends SavedData {
             Codec.LONG.fieldOf("clear_ticks").forGetter(w -> w.clearTicks),
             Codec.INT.fieldOf("ceiling").forGetter(w -> w.ceiling),
             Codec.INT.fieldOf("dense_below").forGetter(w -> w.denseBelow),
+            StringRepresentable.fromEnum(MistPattern::values).optionalFieldOf("pattern", MistPattern.NORMAL)
+                    .forGetter(w -> w.pattern),
+            Codec.intRange(0, MistPattern.MAX_WIND_SEED).optionalFieldOf("wind_seed", 0).forGetter(w -> w.windSeed),
             Codec.unboundedMap(UUIDUtil.STRING_CODEC, Traveller.CODEC).fieldOf("players").forGetter(w -> w.players)
     ).apply(i, Weather::new));
 
@@ -29,6 +36,8 @@ final class Weather extends SavedData {
     final int ceiling;
     final int denseBelow;
     Phase phase;
+    MistPattern pattern;
+    int windSeed;
     int remaining;
     long activeTicks;
     long clearTicks;
@@ -36,17 +45,19 @@ final class Weather extends SavedData {
     final Map<UUID, Traveller> players;
 
     Weather(ServerConfig config) {
-        this("clear", Phase.CLEAR.ticks(config), 0, 0, config.ceiling, config.denseBelow, Map.of());
+        this("clear", Phase.CLEAR.ticks(config), 0, 0, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
     }
 
     private Weather(String phase, int remaining, long activeTicks, long clearTicks, int ceiling, int denseBelow,
-                    Map<UUID, Traveller> players) {
+                    MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
         this.phase = Phase.valueOf(phase.toUpperCase(java.util.Locale.ROOT));
         this.remaining = remaining;
         this.activeTicks = activeTicks;
         this.clearTicks = clearTicks;
         this.ceiling = ceiling;
         this.denseBelow = denseBelow;
+        this.pattern = pattern;
+        this.windSeed = windSeed;
         this.players = new HashMap<>(players);
     }
 
@@ -61,6 +72,14 @@ final class Weather extends SavedData {
     }
 
     void enter(Phase next, ServerConfig config) {
+        if (next == Phase.CLEAR) {
+            pattern = MistPattern.NORMAL;
+            windSeed = 0;
+        } else if (next == Phase.WARNING || phase == Phase.CLEAR) {
+            // Operators can start a wave directly in its dense phase.
+            pattern = MistPattern.fromPercentile(RANDOM.nextInt(100));
+            windSeed = RANDOM.nextInt(MistPattern.MAX_WIND_SEED + 1);
+        }
         phase = next;
         remaining = phase.ticks(config);
         if (phase == Phase.CLEAR || phase == Phase.WARNING) players.clear();

@@ -11,19 +11,21 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FogSnapshotTest {
-    private FogSnapshot fog(int visibility) {
+    private FogSnapshot fog(int visibility, MistPattern pattern, int windSeed) {
         return new FogSnapshot(Identifier.withDefaultNamespace("overworld"), 96, 72, visibility,
-                1, 0.8f, 0.6f, false, true, 12, List.of(new BlockPos(3, 74, -9)));
+                1, 0.8f, 0.6f, false, true, 12, List.of(new BlockPos(3, 74, -9)), pattern, windSeed);
     }
 
     @Test void serverVisibilitySurvivesTransferAlongsideExposureAndWardPositions() {
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
-            for (int range : new int[]{12, 50, 96}) {
-                var sent = fog(range);
-                FogSnapshot.CODEC.encode(buf, sent);
-                assertEquals(sent, FogSnapshot.CODEC.decode(buf));
-                assertFalse(buf.isReadable());
+            for (MistPattern pattern : MistPattern.values()) {
+                for (int range : new int[]{12, 50, 96}) {
+                    var sent = fog(range, pattern, range == 12 ? 0 : 65535);
+                    FogSnapshot.CODEC.encode(buf, sent);
+                    assertEquals(sent, FogSnapshot.CODEC.decode(buf));
+                    assertFalse(buf.isReadable());
+                }
             }
         } finally {
             buf.release();
@@ -36,7 +38,24 @@ class FogSnapshotTest {
         for (int invalid : new int[]{11, 97}) {
             config.visibilityBlocks = invalid;
             assertThrows(IllegalArgumentException.class, config::validate);
-            assertThrows(IllegalArgumentException.class, () -> fog(invalid));
+            assertThrows(IllegalArgumentException.class, () -> fog(invalid, MistPattern.NORMAL, 0));
+        }
+    }
+
+    @Test void rejectWindSeedsThatWouldTruncateOnTheWire() {
+        assertThrows(IllegalArgumentException.class, () -> fog(50, MistPattern.NORMAL, -1));
+        assertThrows(IllegalArgumentException.class, () -> fog(50, MistPattern.NORMAL, 65536));
+        assertThrows(IllegalArgumentException.class, () -> fog(50, null, 0));
+    }
+
+    @Test void rejectUnknownPatternsOnTheWire() {
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            FogSnapshot.CODEC.encode(buf, fog(50, MistPattern.NORMAL, 0));
+            buf.setByte(buf.writerIndex() - 3, 255);
+            assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
+        } finally {
+            buf.release();
         }
     }
 }

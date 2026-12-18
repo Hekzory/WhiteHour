@@ -25,6 +25,14 @@ final class HourCommands {
             phase.then(literal(next.id()).executes(ctx -> enter(ctx.getSource(), next)));
         }
         root.then(phase);
+        var pattern = literal("pattern");
+        for (MistPattern next : MistPattern.values()) {
+            pattern.then(literal(next.getSerializedName())
+                    .executes(ctx -> setPattern(ctx.getSource(), next, WhiteHour.weather.windSeed))
+                    .then(argument("seed", IntegerArgument.integer(0, MistPattern.MAX_WIND_SEED))
+                            .executes(ctx -> setPattern(ctx.getSource(), next, IntegerArgument.getInteger(ctx, "seed")))));
+        }
+        root.then(pattern);
         root.then(literal("time").then(argument("seconds", IntegerArgument.integer(1, 86400)).executes(ctx -> {
             WhiteHour.weather.remaining = IntegerArgument.getInteger(ctx, "seconds") * 20;
             WhiteHour.weather.setDirty();
@@ -100,9 +108,25 @@ final class HourCommands {
     }
 
     private static int status(CommandSourceStack source) {
+        Weather weather = WhiteHour.weather;
+        String pattern = weather.phase == Phase.CLEAR ? ""
+                : " · " + weather.pattern.getSerializedName() + " · seed " + weather.windSeed;
         source.sendSuccess(() -> Component.literal("White Hour · " + WhiteHour.phase() + " · "
-                + WhiteHour.secondsLeft() + "s · Y " + WhiteHour.ceiling()), false);
+                + WhiteHour.secondsLeft() + "s · Y " + WhiteHour.ceiling() + pattern), false);
         return 1;
+    }
+
+    private static int setPattern(CommandSourceStack source, MistPattern pattern, int seed) {
+        Weather weather = WhiteHour.weather;
+        if (weather.phase == Phase.CLEAR) {
+            source.sendFailure(Component.literal("Start a mist wave before setting its pattern"));
+            return 0;
+        }
+        weather.pattern = pattern;
+        weather.windSeed = seed;
+        weather.setDirty();
+        for (var player : source.getServer().getPlayerList().getPlayers()) Exposure.update(player, 0);
+        return status(source);
     }
 
     private static int enter(CommandSourceStack source, Phase phase) {

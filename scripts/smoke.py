@@ -113,6 +113,7 @@ def exercise(directory, classpath):
         check("setblock 8 70 10 air", "Changed the block")
         check("whitehour inspect 10 70 10", "shelter=false")
         check("whitehour phase whiteout", "White Hour · whiteout")
+        check("whitehour pattern windy 65535", "windy · seed 65535")
         check("whitehour time 157", "whiteout · 157s")
 
     # Changing the default mist line must not move existing settlements into fog.
@@ -120,7 +121,7 @@ def exercise(directory, classpath):
         '{"preparationSeconds": 0, "ceiling": 110}\n', encoding="utf-8"
     )
     with server(directory, classpath) as check:
-        check("whitehour status", "whiteout · 157s · Y 96")
+        check("whitehour status", "whiteout · 157s · Y 96 · windy · seed 65535")
         check("execute if loaded 4 70 4", "Test passed", retry=True)
         check("whitehour inspect 6 70 4", "ward=true", retry=True)
         check("setblock 4 69 4 stone", "Changed the block")

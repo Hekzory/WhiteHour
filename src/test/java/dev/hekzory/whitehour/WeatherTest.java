@@ -48,6 +48,44 @@ class WeatherTest {
         assertEquals(0, visitor.update(config, 806, 0, 15, 5).confusion());
     }
 
+    @Test void wavePatternsHaveStableWeights() {
+        int[] counts = new int[MistPattern.values().length];
+        for (int i = 0; i < 100; i++) counts[MistPattern.fromPercentile(i).ordinal()]++;
+        assertArrayEquals(new int[]{45, 20, 15, 10, 10}, counts);
+    }
+
+    @Test void patternSurvivesWarningRestartWhiteoutAndRetreat() {
+        weather.enter(Phase.WARNING, config);
+        weather.pattern = MistPattern.STILL;
+        weather.windSeed = 65535;
+        var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow();
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        for (Phase phase : new Phase[]{Phase.WARNING, Phase.WHITEOUT, Phase.RETREAT}) {
+            assertEquals(phase, copy.phase);
+            assertEquals(MistPattern.STILL, copy.pattern);
+            assertEquals(65535, copy.windSeed);
+            assertEquals(0, copy.density(copy.ceiling));
+            copy.remaining = 1;
+            assertTrue(copy.tick(config, true));
+        }
+        assertEquals(Phase.CLEAR, copy.phase);
+        assertEquals(MistPattern.NORMAL, copy.pattern);
+        assertEquals(0, copy.windSeed);
+    }
+
+    @Test void legacySavesFinishTheirWaveWithTheOriginalWind() {
+        weather.enter(Phase.WHITEOUT, config);
+        weather.remaining = 300;
+        var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
+        json.remove("pattern");
+        json.remove("wind_seed");
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        assertEquals(MistPattern.NORMAL, copy.pattern);
+        assertEquals(0, copy.windSeed);
+        assertEquals(300, copy.remaining);
+        assertEquals(Phase.WHITEOUT, copy.phase);
+    }
+
     @Test void fixedCeilingAndSmoothDensity() {
         assertEquals(1, weather.density(72));
         assertEquals(0.5f, weather.density(84));

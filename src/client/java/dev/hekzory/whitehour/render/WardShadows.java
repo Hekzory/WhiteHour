@@ -103,14 +103,16 @@ final class WardShadows {
 
     private static Vec3[] rays() {
         // Match valley.fsh: +X, -X, +Y, -Y, +Z, -Z, with UV from YZ, XZ and XY respectively.
+        // Include both endpoints. Adjacent faces must trace the exact same
+        // direction at every shared edge and at all three-way corners.
         Vec3[] rays = new Vec3[6 * SIDE * SIDE];
         int i = 0;
         for (int face = 0; face < 6; face++) {
             int sign = face % 2 == 0 ? 1 : -1;
             for (int y = 0; y < SIDE; y++) {
-                double v = (2.0 * y + 1) / SIDE - 1;
+                double v = 2.0 * y / (SIDE - 1) - 1;
                 for (int x = 0; x < SIDE; x++) {
-                    double u = (2.0 * x + 1) / SIDE - 1;
+                    double u = 2.0 * x / (SIDE - 1) - 1;
                     Vec3 dir = switch (face / 2) {
                         case 0 -> new Vec3(sign, u, v);
                         case 1 -> new Vec3(u, sign, v);

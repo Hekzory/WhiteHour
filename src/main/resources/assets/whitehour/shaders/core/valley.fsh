@@ -83,7 +83,8 @@ float wardVisibility(int index, vec3 d, float distanceToLamp) {
     }
     int tile = index * 6 + face;
     ivec2 origin = ivec2(tile % 4, tile / 4) * 16;
-    vec2 pixel = clamp(7.5 + uv * 8.0, 0.0, 15.0);
+    // The first and last texels are shared rays on the cube edges.
+    vec2 pixel = clamp((uv + 1.0) * 7.5, 0.0, 15.0);
     vec4 depths = texelFetch(WardDepth, origin + ivec2(pixel), 0) * (1.25 * Trace.w);
     vec4 visible = smoothstep(distanceToLamp - 0.36, distanceToLamp + 0.06, depths);
     vec2 f = fract(pixel);
@@ -101,9 +102,12 @@ vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
     for (int k = 0; k < int(Trace.z); ++k) {
         vec3 delta = point - Lanterns[k].xyz;
         float d2 = dot(delta, delta);
-        if (d2 >= 1.56 * radius * radius) continue;
+        float limit = 1.25 * radius;
+        if (d2 >= limit * limit) continue;
         float d = sqrt(d2);
-        float visible = wardVisibility(k, delta, d);
+        // Long march intervals can still overlap the feathered rim at the
+        // end of the depth map. Fade that tail before leaving the atlas.
+        float visible = wardVisibility(k, delta, d) * (1.0 - smoothstep(1.15 * radius, limit, d));
         float spread = interval * abs(dot(delta, ray)) / max(d, 0.01);
         float width = min(0.55 * radius, 0.09 * radius + 0.56 * spread);
         float edge = d - radius;
@@ -306,7 +310,10 @@ void main() {
         float warmth = 0.0;
         if (Trace.z > 0.0) {
             vec2 radial;
-            vec2 field = wardField(relative, ray, next - previous, radial);
+            // Jitter the drifting mist, but keep the obstruction test at the
+            // interval midpoint so adjacent pixels agree on the lamp's shadow.
+            vec3 midpoint = ray * (0.5 * (previous + next));
+            vec2 field = wardField(midpoint, ray, next - previous, radial);
             ward = 1.0 - 0.965 * field.x;
             warmth = field.y;
             // Bend the strands along the boundary, leaving its radius fixed.

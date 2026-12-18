@@ -27,8 +27,13 @@ and dedicated worlds. Back up your world before installing or upgrading.
   12 blocks into a passage. Open the door briefly and the room stays protected for five seconds.
   Watch for a wisp at the threshold. A breach in a wall or window immediately lets mist in.
   Sealing the room restores protection while the last visible wisps disperse.
-* Use a **Mist Gauge** to check a building site. A **White Hour Clock** indicates the phase
-  and reports the time left when used.
+* Use a **Mist Gauge** to check a building site. Its red ring rises with the mist.
+  A placed post has seven readings, from 0 under cover to 6 in the densest mist.
+  Watch for condensation on the post and on the instruments in your hands.
+* The **White Hour Clock** ticks in your hand and clicks just before a phase change.
+  Its needle sweeps through four sectors, from cream (clear) through gold (warning)
+  and dark blue (dense mist) to light blue (clearing). The dial also works in your
+  hotbar and in item frames. Use the clock to lift it and read the time remaining.
 * Place a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
   chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
   state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
@@ -45,7 +50,8 @@ and dedicated worlds. Back up your world before installing or upgrading.
   in either hand also lights the path at level 9. Only a placed, ready lantern holds back the mist.
 * In first person, your hand grips the lantern handle, the gauge shaft or the edge of
   the clock. The arms use your skin and sleeve settings. All three instruments have
-  three-dimensional models in either hand and in third person. The clock face tracks the cycle.
+  three-dimensional models in either hand and in third person. The lantern swings
+  with your stride and its flame reacts when you cross a ward.
 * With [Jade](https://modrinth.com/mod/jade) on both sides, look at a lantern or gauge
   within reach to read the same information as a manual inspection. The server checks
   your line of sight. Reading the tooltip does not activate the instrument.
@@ -66,14 +72,25 @@ The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lan
 campfires and lit windows scatter light through the mist, as do Ward Lanterns in other
 players' hands.
 
-White Hour needs no shader pack. Iris and individual shader packs can affect depth
-and lighting. The renderer approximates roofs with a height map, traces shadows for
+White Hour needs no shader pack. With [Iris](https://modrinth.com/mod/iris), hand poses
+and mist lighting adapt when you enable or disable a pack in game. White Hour leaves
+your shader settings alone. Depth, reflections and light scattering can vary by pack.
+The renderer approximates roofs with a height map, traces shadows for
 up to eight visible wards and samples up to twelve nearby light sources. Small openings
 and narrow obstructions may look different from the server's exact protection check.
 
+As the mist thickens, distant animals, footsteps and outdoor sounds lose volume
+and high frequencies. Nearby steps stay clear. Village bells, voice, music and menus
+keep their normal sound. AmbientSounds birds fall silent before the wave, and distant
+Presence Footsteps fade with the mist. When Sound Physics Remastered is installed,
+White Hour uses its filter. All three integrations are optional.
+
 After you stop walking, you might hear your last three or four footsteps behind you,
-including the change from wood to gravel. The client remembers only recent step times
-and material sounds. Sometimes an invisible passerby crosses a clear stretch of ground
+including the change from wood to gravel. A gate you opened and the chest you checked
+may sound again elsewhere in the mist, with the same pauses. The client keeps up to
+eight short sequences of sound events, timings and relative positions in memory
+for up to five minutes. It records no audio and never saves or sends this history.
+Sometimes an invisible passerby crosses a clear stretch of ground
 ahead, stirring a curl of mist at each step. The sounds, figures and curls are private
 to the player who experiences them. They create no entities or blocks and require
 neither microphone access nor Origins.
@@ -100,11 +117,15 @@ same points. Use `/whitehour reload` to change this distance for everyone in a r
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
 typical delay. Set `silhouettes` to `false` to disable still and moving figures and
 the invisible passerby. Muting mist sounds silences the ambience, ward edges and
-auditory illusions. Real bell signals use Minecraft's Blocks volume. Visual cues remain visible.
+auditory illusions. Setting `sounds` to `false` or `volume` to zero also restores normal
+world audio and clears action history. Real bell signals use Minecraft's Blocks volume.
+Visual cues remain visible.
 The same rules apply in single-player through the integrated server.
 
 **Upgrading** — Update the server and all clients together. Fabric checks
-versions before joining and may label an older installation as missing. Old
+versions before joining and may label an older installation as missing. Alpha.8 syncs
+phase timing for the clock using a new packet. Existing gauge posts start measuring
+on their first random tick. Place them again if random ticks are disabled. Old
 `intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
 the defaults, put these keys in `server.json`.
 
@@ -135,6 +156,7 @@ Visual cues also need enough level ground ahead.
 /whitehour event @s crossing
 /whitehour event @s passerby
 /whitehour event @s footsteps
+/whitehour event @s memory
 /whitehour integrations
 /whitehour stop
 /whitehour reload
@@ -142,6 +164,8 @@ Visual cues also need enough level ground ahead.
 
 To test the echo, walk over two surfaces and request `footsteps` as you stop.
 With fewer than three recent steps, the same command plays a generic sequence.
+For `memory`, open and close a gate, wait at least ten seconds, then request the
+event on open ground. It stays silent if there is no suitable sequence or location.
 Try `watcher` near trees, `waiting` by a sign or door, or `pair`, `companion` and
 `departing` on a road. For `latecomer`, turn around after requesting the event.
 Use `bell` to hear a false chime. Use `/whitehour phase retreat` and then

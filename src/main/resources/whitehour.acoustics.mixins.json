@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "package": "dev.hekzory.whitehour.acoustics.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.hekzory.whitehour.acoustics.mixin.AcousticsPlugin",
+  "client": ["SoundEngineMixin", "ChannelMixin"],
+  "injectors": {"defaultRequire": 1}
+}

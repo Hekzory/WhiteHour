@@ -22,6 +22,7 @@
     "whitehour:jade_client": ["dev.hekzory.whitehour.world.WhiteHourJadeClient"]
   },
   "mixins": [
+    {"config": "whitehour.acoustics.mixins.json", "environment": "client"},
     {"config": "whitehour.illusion.mixins.json", "environment": "client"},
     {"config": "whitehour.render.mixins.json", "environment": "client"}
   ],

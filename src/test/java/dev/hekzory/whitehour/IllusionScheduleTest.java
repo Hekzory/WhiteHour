@@ -26,8 +26,9 @@ class IllusionScheduleTest {
         assertNull(tick(0, 0, 0));
         assertNull(tick(240, 0, 0.19f));
         assertNull(tick(245, 50, 0.3f));
-        assertNull(tick(460, 50, 0.3f));
-        assertEquals("rustle", tick(465, 50, 0.3f));
+        assertNull(tick(340, 50, 0.3f));
+        // A rustle no longer waits six seconds for a stop.
+        assertEquals("rustle", tick(345, 50, 0.3f));
     }
 
     @Test void silenceAndCooldownUseTheServerInterval() {
@@ -38,13 +39,48 @@ class IllusionScheduleTest {
             schedule.defer(config, MistPattern.NORMAL, random, 100, "silence");
             int end = 100 + seconds * 40;
             assertNull(tick(end - 1, 0, 0.3f));
-            assertEquals("rustle", tick(end + 120, 0, 0.3f));
-            assertNull(tick(end + 120 + seconds * 40 / 3 - 1, 0, 0.3f));
-            assertEquals("rustle", tick(end + 240 + seconds * 80 / 3, 0, 0.3f));
+            assertEquals("rustle", tick(end, 0, 0.3f));
+            assertNull(tick(end + seconds * 40 / 3 - 1, 0, 0.3f));
+            // No other sound is eligible yet, so the repeat becomes a quiet interval.
+            assertEquals("silence", tick(end + seconds * 80 / 3, 0, 0.3f));
         }
         for (int invalid : new int[]{4, 601}) {
             config.intervalSeconds = invalid;
             assertThrows(IllegalArgumentException.class, config::validate);
+        }
+    }
+
+    @Test void anEchoThatFindsNoStopFallsBackOnlyOnce() {
+        for (int t = 0; t < 220; t += 5) assertNull(tick(t, t / 5.0, 0.3f));
+        assertEquals("rustle", tick(220, 44, 0.3f));
+        assertNull(tick(225, 44, 0.3f));
+    }
+
+    @Test void shortWalksDoNotReplaceEveryEventWithFootsteps() {
+        // Four seconds walking and two stationary used to claim every six-second window.
+        for (MistPattern pattern : MistPattern.values()) {
+            for (int seed = 0; seed < 32; seed++) {
+                var schedule = new IllusionSchedule();
+                var rng = new Random(seed);
+                double x = 0;
+                String previous = null;
+                int figures = 0;
+                for (int t = 0; t < config.whiteoutSeconds * 20; t += 5) {
+                    if (t % 120 < 80) x++;
+                    float confusion = Math.min(1, t / (20f * config.disorientationSeconds));
+                    String cue = schedule.tick(config, pattern, rng, t, 5, new Vec3(x, 70, 0), true, confusion);
+                    if (cue == null) continue;
+                    assertNotEquals(previous, cue);
+                    if (cue.equals("footsteps")) assertEquals(80, t % 120);
+                    if (IllusionCue.VISUAL.contains(cue)) {
+                        assertTrue(confusion >= 0.6f);
+                        assertFalse(IllusionCue.VISUAL.contains(previous));
+                        figures++;
+                    }
+                    previous = cue;
+                }
+                assertTrue(figures > 0, pattern + " seed " + seed);
+            }
         }
     }
 
@@ -67,9 +103,7 @@ class IllusionScheduleTest {
                 assertTrue(IllusionCue.NAMES.contains(cue));
                 cues.add(cue);
             }
-            assertEquals(enabled, cues.contains("silhouette"));
-            assertEquals(enabled, cues.contains("crossing"));
-            assertEquals(enabled, cues.contains("passerby"));
+            for (String cue : IllusionCue.VISUAL) assertEquals(enabled, cues.contains(cue), cue);
             assertTrue(cues.contains("presence"));
         }
     }

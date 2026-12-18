@@ -49,11 +49,23 @@ class FogSnapshotTest {
         assertThrows(IllegalArgumentException.class, () -> fog(50, null, 0));
     }
 
-    @Test void rejectUnknownPatternsOnTheWire() {
+    @Test void rejectInvalidPhaseProgressAndPatternOnTheWire() {
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
             FogSnapshot.CODEC.encode(buf, fog(50, MistPattern.NORMAL, 0));
-            buf.setByte(buf.writerIndex() - 3, 255);
+            // The final fields are phase, progress, pattern and the two-byte wind seed.
+            int phase = buf.writerIndex() - 8;
+            buf.setByte(phase, 255);
+            assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
+            buf.setByte(phase, Phase.WARNING.ordinal());
+            for (float invalid : new float[]{-0.1f, 1.1f, Float.NaN}) {
+                buf.readerIndex(0);
+                buf.setFloat(phase + 1, invalid);
+                assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
+            }
+            buf.readerIndex(0);
+            buf.setFloat(phase + 1, 0.6f);
+            buf.setByte(phase + 5, 255);
             assertThrows(IllegalArgumentException.class, () -> FogSnapshot.CODEC.decode(buf));
         } finally {
             buf.release();

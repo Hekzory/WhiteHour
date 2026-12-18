@@ -7,8 +7,9 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FogType;
 
 /** Exact shelter roof, mist surface, water mask and pooling factor packed in RGBA. */
-record RoofMap(int x, int y, int z, byte[] heights) {
+record RoofMap(int x, int y, int z, byte[] heights, byte[] columns) {
     static final int SIDE = 64;
+    private static final byte[] sampled = new byte[SIDE * SIDE * 4];
 
     static RoofMap capture(ClientLevel level, BlockPos position, RoofMap last, boolean refresh) {
         int x = (position.getX() & ~15) - 16;
@@ -19,8 +20,7 @@ record RoofMap(int x, int y, int z, byte[] heights) {
         if (reuse) y = last.y;
 
         // Use the same heightmap as the server's outdoor air test. Never request a chunk.
-        var probe = new BlockPos.MutableBlockPos();
-        byte[] heights = new byte[SIDE * SIDE * 4];
+        Arrays.fill(sampled, (byte) 0);
         for (int dz = 0; dz < SIDE; dz += 16) {
             for (int dx = 0; dx < SIDE; dx += 16) {
                 var chunk = level.getChunkSource().getChunkNow((x + dx) >> 4, (z + dz) >> 4);
@@ -30,18 +30,22 @@ record RoofMap(int x, int y, int z, byte[] heights) {
                     for (int col = 0; col < 16; col++) {
                         int offset = ((dz + row) * SIDE + dx + col) * 4;
                         int top = roof == null ? y + 255 : roof.getFirstAvailable(col, row);
-                        heights[offset] = heights[offset + 1] = (byte) Math.clamp(top - y, 0, 255);
+                        sampled[offset] = sampled[offset + 1] = (byte) Math.clamp(top - y, 0, 255);
                         if (roof == null || top <= y || top >= y + 255) continue;
-                        probe.set(x + dx + col, top - 1, z + dz + row);
-                        if (chunk.getFluidState(probe).getType().getFogType() == FogType.WATER) {
-                            heights[offset + 2] = (byte) 255;
+                        if (top > level.getMinY()) {
+                            var section = chunk.getSection(chunk.getSectionIndex(top - 1));
+                            if (section.hasFluid() && section.getFluidState(col, (top - 1) & 15, row)
+                                    .getType().getFogType() == FogType.WATER) sampled[offset + 2] = (byte) 255;
                         }
                         // Extra moisture under a canopy, even if the terrain is flat.
-                        heights[offset + 3] = (byte) (trees.getFirstAvailable(col, row) > top ? 172 : 127);
+                        sampled[offset + 3] = (byte) (trees.getFirstAvailable(col, row) > top ? 172 : 127);
                     }
                 }
             }
         }
+        // Replay the filter only on changes. Never publish the client-thread scratch buffer.
+        if (reuse && Arrays.equals(last.columns, sampled)) return last;
+        byte[] heights = sampled.clone();
         // Filter ridges one block wide across either axis. Following the
         // top of a handrail would raise vertical bands of mist along a bridge.
         // Leave the exact roof channel untouched, especially above windows.
@@ -63,7 +67,8 @@ record RoofMap(int x, int y, int z, byte[] heights) {
                 heights[i + 3] = (byte) Math.max(heights[i + 3] & 255, pool);
             }
         }
-        return reuse && Arrays.equals(last.heights, heights) ? last : new RoofMap(x, y, z, heights);
+        if (reuse && Arrays.equals(last.heights, heights)) heights = last.heights;
+        return new RoofMap(x, y, z, heights, sampled.clone());
     }
 
     private static int bank(byte[] field, int offset, int top) {

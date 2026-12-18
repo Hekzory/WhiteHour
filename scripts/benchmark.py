@@ -54,7 +54,7 @@ pause-when-empty-seconds=-1
 """
 
 
-def stage(check):
+def stage(check, patterns):
     check("forceload add -48 -16 48 64", "Marked")
     check("execute if loaded 48 69 64", "Test passed", retry=True)
     check("gamerule minecraft:advance_time false", "false")
@@ -79,8 +79,7 @@ def stage(check):
     for z in (4, 17, 30):
         check(f"fill 4 70 {z} 4 72 {z} spruce_fence", "Successfully filled")
         check(f"setblock 4 73 {z} lantern", "Changed the block")
-    check("whitehour phase whiteout", "whiteout")
-    check("whitehour time 510", "510s")
+    set_phase(check, patterns)
 
 
 def wait_for(client, marker, seconds=180):
@@ -97,6 +96,168 @@ def install(directory, jars):
         shutil.copyfile(jar, directory / "mods" / Path(jar).name)
 
 
+# The first shot of each sequence is timed. Later shots use the same camera
+# and extend the comparison vertically without counting pauses between poses.
+SEQUENCES = {
+    "ward": ("ward_gauge",),
+    "ceiling": ("ceiling_high",),
+    "transition": ("transition_peak",),
+    "wind": ("wind_1", "wind_2"),
+    "companion": ("companion_safe",),
+}
+
+
+def save_scene(client, output, scene):
+    if scene not in SEQUENCES:
+        shutil.copyfile(client / f"{scene}.png", output / f"{scene}.png")
+        return
+    from PIL import Image
+
+    names = (scene, *SEQUENCES[scene])
+    for index, name in enumerate(names):
+        with Image.open(client / f"{name}.png") as image:
+            if not index:
+                strip = Image.new("RGB", (image.width, image.height * len(names)))
+            if image.size != (strip.width, strip.height // len(names)):
+                raise RuntimeError(f"Mismatched frames for {scene}")
+            strip.paste(image, (0, index * image.height))
+    strip.save(output / f"{scene}.png")
+
+
+def set_phase(check, patterns, pattern="normal", *, warning=False):
+    phase = "warning" if warning else "whiteout"
+    check(f"whitehour phase {phase}", phase)
+    if patterns:
+        check(f"whitehour pattern {pattern} 0", f"{pattern} · seed 0")
+    # Stretch the warning phase so slow software rendering cannot advance
+    # to whiteout between the first and last sample. Start 75% of the way in.
+    seconds = 21600 if warning else 510
+    check(f"whitehour time {seconds}", f"{seconds}s")
+
+
+def landscape(check, patterns, shot):
+    check("clear Capture", "Removed")
+    check("setblock 0 102 0 air", "Changed the block")
+    check("setblock 0 70 3 air", "Changed the block")
+    check("setblock 3 70 3 air", "Changed the block")
+    check("forceload add 49 -16 95 64", "Marked")
+    check("execute if loaded 95 69 64", "Test passed", retry=True)
+    check("fill 51 68 -8 92 69 56 water", "Successfully filled")
+    check("fill 69 70 -8 75 70 56 spruce_planks", "Successfully filled")
+    for x in (69, 75):
+        check(f"fill {x} 71 -8 {x} 71 56 spruce_fence", "Successfully filled")
+        for z in range(6, 55, 12):
+            check(f"fill {x} 69 {z} {x} 72 {z} stripped_spruce_log", "Successfully filled")
+            check(f"setblock {x} 73 {z} lantern", "Changed the block")
+    check("time set 17000", "17000")
+    set_phase(check, patterns)
+    check("tp Capture 72.5 71 0.5 0 5", "Teleported")
+    shot("bridge")
+
+    for z in (4, 17, 30):
+        check(f"fill 4 70 {z} 4 72 {z} spruce_fence", "Successfully filled")
+        check(f"setblock 4 73 {z} lantern", "Changed the block")
+    set_phase(check, patterns, "low")
+    check("tp Capture 0.5 70 0.5 0 5", "Teleported")
+    shot("forest")
+
+    check("whitehour stop", "White Hour · clear")
+    check("setblock 4 73 17 air", "Changed the block")
+    check("fill 4 70 17 4 72 17 stone_bricks", "Successfully filled")
+    check("setblock 4 73 17 whitehour:ward_lantern", "Changed the block")
+    check("execute if block 4 73 17 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+    set_phase(check, patterns, "deep")
+    check("tp Capture 0.5 70 2.5 -8 4", "Teleported")
+    shot("ward")
+    check("item replace entity Capture weapon.mainhand with whitehour:gauge_post", "Replaced")
+    shot("ward_gauge")
+    check("clear Capture whitehour:gauge_post", "Removed")
+
+    # The camera stays inside. Check the actual server grace period, not
+    # just whether the door has a model or the window faces the road.
+    check("fill -4 69 -12 4 74 -5 spruce_planks hollow", "Successfully filled")
+    check("fill -3 71 -5 1 72 -5 glass", "Successfully filled")
+    check("setblock 2 70 -5 spruce_door[half=lower,facing=south]", "Changed the block")
+    check("setblock 2 71 -5 spruce_door[half=upper,facing=south]", "Changed the block")
+    check("setblock -3 73 -6 lantern[hanging=true]", "Changed the block")
+    check("setblock -3 70 -6 barrel", "Changed the block")
+    check("setblock -3 71 -6 potted_fern", "Changed the block")
+    check("tp Capture 0.5 70 -9.5 -7 5", "Teleported")
+    debug = "execute as Capture at @s run whitehour debug"
+    check(debug, "sheltered=true", retry=True)
+    shot("shelter")
+    check("setblock 2 70 -5 spruce_door[half=lower,facing=south,open=true]", "Changed the block")
+    check(debug, "sheltered=false", retry=True)
+    shot("breach")
+
+    check("time set 12100", "12100")
+    check("setblock 0 94 -14 stone", "Changed the block")
+    set_phase(check, patterns)
+    check("tp Capture 0.5 95 -13.5 0 18", "Teleported")
+    shot("ceiling")
+    check("setblock 0 95 -14 stone", "Changed the block")
+    check("tp Capture 0.5 96 -13.5 0 18", "Teleported")
+    shot("ceiling_high")
+    set_phase(check, patterns, "still")
+    check("setblock 84 70 11 lily_pad", "Changed the block")
+    check("tp Capture 84.5 70.1 11.5 32 10", "Teleported")
+    shot("water")
+    set_phase(check, patterns, warning=True)
+    check("tp Capture 72.5 71 3.5 0 6", "Teleported")
+    shot("transition")
+    set_phase(check, patterns)
+    shot("transition_peak")
+    set_phase(check, patterns, "windy")
+    check("tp Capture 72.5 71 8.5 0 4", "Teleported")
+    shot("wind_2")
+
+
+def companion(directory, runtime, jars, port, check, patterns, shot):
+    # This player must be tracked by the server and rendered with a real
+    # player nameplate. A mannequin would bypass both checks.
+    helper = directory / "walker"
+    install(helper, jars)
+    (helper / "options.txt").write_text(OPTIONS.replace("maxFps:260", "maxFps:10").replace(
+        "renderDistance:6", "renderDistance:2"))
+    args = [runtime["java"], "-Xmx1500m", "--enable-native-access=ALL-UNNAMED",
+            "-Drenderpearl.vulkan.allowcpudevice=true", "-cp", runtime["client"],
+            "net.fabricmc.loader.impl.launch.knot.KnotClient", "--gameDir", ".",
+            "--assetsDir", runtime["assets"], "--assetIndex", runtime["index"],
+            "--username", "Walker", "--uuid", "af30774e86c2437ca979a906b7c8a9db", "--accessToken", "0",
+            "--version", runtime["version"], "--width", "320", "--height", "240",
+            "--quickPlayMultiplayer", f"127.0.0.1:{port}"]
+    check("whitehour stop", "White Hour · clear")
+    check("setblock 0 70 3 whitehour:ward_lantern", "Changed the block")
+    check("execute if block 0 70 3 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+    check("setblock 4 73 17 air", "Changed the block")
+    log = directory / "walker.log"
+    with log.open("wb") as stream:
+        process = subprocess.Popen(args, cwd=helper, stdout=stream, stderr=subprocess.STDOUT)
+        try:
+            check("execute if entity @a[name=Walker]", "Test passed", retry=True, timeout=180)
+            check("tp Walker 1.5 70 16.5 180 0", "Teleported")
+            check("item replace entity Walker weapon.mainhand with whitehour:ward_lantern", "Replaced")
+            check("time set 13500", "13500")
+            set_phase(check, patterns)
+            check("tp Capture 0.5 70 9.5 0 5", "Teleported")
+            check("whitehour inspect 0 70 9", "ward=true")
+            check("whitehour inspect 1 70 16", "ward=false")
+            shot("companion")
+            check("whitehour stop", "White Hour · clear")
+            check("setblock -2 69 23 stone_bricks", "Changed the block")
+            check("setblock -2 70 23 whitehour:ward_lantern", "Changed the block")
+            check("execute if block -2 70 23 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+            set_phase(check, patterns)
+            check("whitehour inspect 1 70 16", "ward=true")
+            shot("companion_safe")
+        except BaseException:
+            print(log.read_text(errors="replace")[-3500:])
+            raise
+        finally:
+            process.kill()
+            process.wait()
+
+
 def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
     client, world = directory / "client", directory / "server"
     jars = [mod, runtime["api"], runtime["jade"]]
@@ -111,14 +272,19 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
     (world / "eula.txt").write_text("eula=true\n")
     (world / "config/whitehour").mkdir(parents=True)
     # Keep automatic illusions out of long captures. Only the harness triggers cues.
-    (world / "config/whitehour/server.json").write_text('{"preparationSeconds":0,"disorientationSeconds":86400}')
+    (world / "config/whitehour/server.json").write_text(json.dumps({
+        "preparationSeconds": 0, "disorientationSeconds": 86400, "warningSeconds": 86400,
+    }))
     (world / "server.properties").write_text(PROPERTIES + f"server-port={port}\n")
     # Historical baselines such as alpha.2 only have Jade's standard block tooltip.
     # The candidate must always supply its readings, even if its entrypoint is missing.
     with zipfile.ZipFile(mod) as jar:
+        patterns = "dev/hekzory/whitehour/MistPattern.class" in jar.namelist()
+        hidden_names = not baseline or "dev/hekzory/whitehour/NameVisibility.class" in jar.namelist()
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
             f"-Dcapture.plainJade={str(plain).lower()}", f"-Dcapture.baseline={str(baseline).lower()}",
+            f"-Dcapture.hiddenNames={str(hidden_names).lower()}",
             "-Drenderpearl.vulkan.allowcpudevice=true", f"-Dcapture.frames={frames}", f"-Dcapture.port={port}",
             "-cp", runtime["client"], "net.fabricmc.loader.impl.launch.knot.KnotClient",
             "--gameDir", ".", "--assetsDir", runtime["assets"], "--assetIndex", runtime["index"],
@@ -126,7 +292,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
             "--version", runtime["version"], "--userType", "legacy", "--width", str(size), "--height", str(size*9//16)]
     log = directory / "client.log"
     with server(world, runtime["server"], java=runtime["java"]) as check:
-        stage(check)
+        stage(check, patterns)
         with log.open("wb") as stream:
             process = subprocess.Popen(args, cwd=client, stdout=stream, stderr=subprocess.STDOUT)
             try:
@@ -144,7 +310,6 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
                 wait_for(process, client / "echo.png")
                 # Stage these after the encounter so ward protection cannot suppress it.
                 check("whitehour stop", "White Hour · clear")
-                # Vanilla lantern textures animate independently of the frozen world clock.
                 # Remove the lanterns first so breaking their supports drops no items.
                 check("fill 4 73 4 4 73 30 air replace lantern", "Successfully filled 3 block")
                 check("fill 4 70 4 4 72 30 air replace spruce_fence", "Successfully filled 9 block")
@@ -170,6 +335,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
                 wait_for(process, client / "lantern_front.png")
                 check(equip + "offhand with whitehour:gauge_post", "Replaced")
                 wait_for(process, client / "lantern_side.png")
+
+                def shot(scene):
+                    wait_for(process, client / f"{scene}.png")
+
+                landscape(check, patterns, shot)
+                companion(directory, runtime, jars, port, check, patterns, shot)
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -191,7 +362,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False):
         results["scenes"][scene] = data["samples"]
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
-        shutil.copyfile(client / f"{scene}.png", output / f"{scene}.png")
+        save_scene(client, output, scene)
     shutil.copyfile(client / "echo-trace.json", output / "echo-trace.json")
     (output / "metrics.json").write_text(json.dumps(results, indent=2))
 

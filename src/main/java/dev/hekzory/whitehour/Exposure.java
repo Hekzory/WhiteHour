@@ -51,6 +51,7 @@ final class Exposure {
         boolean ward = low && WardSystem.warded(player);
         float density = low && !shelter && !ward ? weather.density(player.getY()) : 0;
         float danger = weather.phase == Phase.WHITEOUT ? density * strength : 0;
+        NameVisibility.update(player, danger);
         int recovery = ward ? config.lanternRecoverySeconds
                 : shelter ? config.shelterRecoverySeconds : config.highlandRecoverySeconds;
         var state = weather.players.getOrDefault(id, Weather.Traveller.NEW);
@@ -61,11 +62,13 @@ final class Exposure {
         }
         boolean refreshLights = changedLevel || previous.strength() == 0 || activeTicks() % 20 == 0
                 || (previous.exposure() > 0) != (danger > 0);
-        var lights = strength == 0 ? List.<BlockPos>of()
+        // The gauge also works while building in clear weather. Stop sending
+        // positions as soon as the player puts it away and there is no mist.
+        var lights = strength == 0 && !WardSystem.surveying(player) ? List.<BlockPos>of()
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
-                config.lanternRadius, lights);
+                config.lanternRadius, lights, weather.pattern, weather.windSeed);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return;
             ServerPlayNetworking.send(player, value);
@@ -74,7 +77,7 @@ final class Exposure {
         if (changedLevel || danger == 0 || !player.isAlive()) SCHEDULES.remove(id);
         if (elapsed > 0 && danger > 0 && player.isAlive()) {
             var schedule = SCHEDULES.computeIfAbsent(id, key -> new IllusionSchedule());
-            String cue = schedule.tick(config, RANDOM, activeTicks(), elapsed, player.position(),
+            String cue = schedule.tick(config, weather.pattern, RANDOM, activeTicks(), elapsed, player.position(),
                     player.onGround() && !player.isPassenger(), value.disorientation());
             if (cue != null && ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) {
                 ServerPlayNetworking.send(player, new IllusionCue(cue));
@@ -86,7 +89,7 @@ final class Exposure {
         if (!config.silhouettes && IllusionCue.VISUAL.contains(cue)) return false;
         if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return false;
         var schedule = SCHEDULES.get(player.getUUID());
-        if (schedule != null) schedule.defer(config, RANDOM, activeTicks(), cue);
+        if (schedule != null) schedule.defer(config, weather.pattern, RANDOM, activeTicks(), cue);
         ServerPlayNetworking.send(player, new IllusionCue(cue));
         return true;
     }

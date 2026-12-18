@@ -1,4 +1,5 @@
 {
+  "whitehour.subtitle.ward_draft": "Ветер у границы защиты фонаря",
   "config.jade.plugin_whitehour": "Белый час",
   "config.jade.plugin_whitehour.instruments": "Сторожевые фонари и измерительные столбики",
   "whitehour.phase.clear": "Воздух снова чист.",
@@ -34,9 +35,9 @@
   "whitehour.settings.quality.1": "Средняя",
   "whitehour.settings.quality.2": "Высокая",
   "whitehour.settings.quality.description": "При высокой детализации солнце подсвечивает края тумана и тонкие пряди света. На любом уровне плотность тумана и дальность видимости задаёт сервер.",
-  "whitehour.settings.sounds": "Призрачные звуки",
-  "whitehour.settings.sounds.description": "В тумане слышны шаги, скрип дверей и далёкий звон. Даже если отключить эти звуки, деревенские колокола предупредят о начале Белого часа.",
+  "whitehour.settings.sounds": "Звуки тумана",
+  "whitehour.settings.sounds.description": "Призрачные звуки, ветер и потрескивание фитиля у границы защиты фонаря. Деревенские колокола предупредят о начале Белого часа даже при отключённой настройке.",
   "whitehour.settings.volume": "Громкость звуков",
-  "whitehour.settings.volume.description": "Громкость призрачных звуков. На неё также влияет громкость окружающей среды в настройках Minecraft.",
+  "whitehour.settings.volume.description": "Громкость звуков тумана. На неё также влияет громкость окружающей среды в настройках Minecraft.",
   "whitehour.settings.error": "Не удалось сохранить настройки."
 }

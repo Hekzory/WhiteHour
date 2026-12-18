@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,6 +12,22 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConfigFileTest {
+    @Test void existingServersCanControlNamesAndMapsIndependently() {
+        var gson = new Gson();
+        var legacy = gson.fromJson("""
+                {"obscureXaeroMaps":false,"visibilityBlocks":32}
+                """, ServerConfig.class);
+        assertTrue(legacy.obscurePlayerNames);
+        assertFalse(legacy.obscureXaeroMaps);
+        assertEquals(32, legacy.visibilityBlocks);
+
+        var namesVisible = gson.fromJson("""
+                {"obscurePlayerNames":false}
+                """, ServerConfig.class);
+        assertFalse(namesVisible.obscurePlayerNames);
+        assertTrue(namesVisible.obscureXaeroMaps);
+    }
+
     @Test void savesPreserveUnknownSettings(@TempDir Path temp) throws IOException {
         var path = temp.resolve("whitehour/client.json");
         ConfigFile.write(path, Map.of("quality", 1, "future", Map.of("mode", "auto")));

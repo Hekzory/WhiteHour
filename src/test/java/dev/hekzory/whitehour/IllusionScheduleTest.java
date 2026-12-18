@@ -13,7 +13,7 @@ class IllusionScheduleTest {
     private final Random random = new Random(1984);
 
     private String tick(long now, double x, float confusion) {
-        return schedule.tick(config, random, now, 5, new Vec3(x, 70, 0), true, confusion);
+        return schedule.tick(config, MistPattern.NORMAL, random, now, 5, new Vec3(x, 70, 0), true, confusion);
     }
 
     @Test void stoppingAfterWalkingCanTriggerAnEchoBeforeTheFallback() {
@@ -35,7 +35,7 @@ class IllusionScheduleTest {
             config.intervalSeconds = seconds;
             config.validate();
             tick(0, 0, 0.3f);
-            schedule.defer(config, random, 100, "silence");
+            schedule.defer(config, MistPattern.NORMAL, random, 100, "silence");
             int end = 100 + seconds * 40;
             assertNull(tick(end - 1, 0, 0.3f));
             assertEquals("rustle", tick(end + 120, 0, 0.3f));
@@ -46,6 +46,14 @@ class IllusionScheduleTest {
             config.intervalSeconds = invalid;
             assertThrows(IllegalArgumentException.class, config::validate);
         }
+    }
+
+    @Test void wavePatternScalesTheDelayWithoutChangingTheConfiguredInterval() {
+        assertEquals(900, MistPattern.NORMAL.intervalTicks(config.intervalSeconds));
+        assertEquals(900, MistPattern.LOW.intervalTicks(config.intervalSeconds));
+        assertEquals(900, MistPattern.WINDY.intervalTicks(config.intervalSeconds));
+        assertEquals(1350, MistPattern.STILL.intervalTicks(config.intervalSeconds));
+        assertEquals(720, MistPattern.DEEP.intervalTicks(config.intervalSeconds));
     }
 
     @Test void serverCanDisableVisualCuesWhileKeepingOtherCues() {

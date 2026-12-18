@@ -60,9 +60,9 @@ def server(directory, classpath, *, java=None):
                 return "".join(output)
             output.append(line)
 
-    def check(command, expected, *, retry=False):
+    def check(command, expected, *, retry=False, timeout=30):
         # The marker separates command results, including commands that produce no output.
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + timeout
         print(f"> {command}", flush=True)
         while True:
             process.stdin.write(f"{command}\nsay WHITEHOUR_CHECK_END\n")
@@ -107,12 +107,19 @@ def exercise(directory, classpath):
         check("whitehour inspect 6 70 4", "ward=false")
         check("setblock 5 70 4 glass", "Changed the block")
         check("whitehour inspect 6 70 4", "ward=true")
+        check("setblock 5 70 4 tinted_glass", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("setblock 5 70 4 oak_trapdoor[facing=west,open=true]", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=false")
+        check("setblock 5 70 4 oak_trapdoor[facing=west,open=false]", "Changed the block")
+        check("whitehour inspect 6 70 4", "ward=true")
 
         check("fill 8 68 8 12 72 12 glass hollow", "Successfully filled")
         check("whitehour inspect 10 70 10", "shelter=true")
         check("setblock 8 70 10 air", "Changed the block")
         check("whitehour inspect 10 70 10", "shelter=false")
         check("whitehour phase whiteout", "White Hour · whiteout")
+        check("whitehour pattern windy 65535", "windy · seed 65535")
         check("whitehour time 157", "whiteout · 157s")
 
     # Changing the default mist line must not move existing settlements into fog.
@@ -120,7 +127,7 @@ def exercise(directory, classpath):
         '{"preparationSeconds": 0, "ceiling": 110}\n', encoding="utf-8"
     )
     with server(directory, classpath) as check:
-        check("whitehour status", "whiteout · 157s · Y 96")
+        check("whitehour status", "whiteout · 157s · Y 96 · windy · seed 65535")
         check("execute if loaded 4 70 4", "Test passed", retry=True)
         check("whitehour inspect 6 70 4", "ward=true", retry=True)
         check("setblock 4 69 4 stone", "Changed the block")

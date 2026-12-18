@@ -9,7 +9,7 @@ final class IllusionSchedule {
     private long nextEvent;
     private int walking;
 
-    String tick(ServerConfig config, RandomGenerator random, long now, int elapsed,
+    String tick(ServerConfig config, MistPattern pattern, RandomGenerator random, long now, int elapsed,
                 Vec3 position, boolean onFoot, float confusion) {
         if (previous == null || position.distanceToSqr(previous) > 16 * 16) {
             previous = position;
@@ -28,12 +28,12 @@ final class IllusionSchedule {
         // Allow six seconds for one before falling back to another cue.
         if (!stopped && now - nextEvent < 120) return null;
         String cue = stopped ? "footsteps" : choose(config, random, confusion);
-        defer(config, random, now, cue);
+        defer(config, pattern, random, now, cue);
         return cue;
     }
 
-    void defer(ServerConfig config, RandomGenerator random, long now, String cue) {
-        int interval = config.intervalSeconds * 20;
+    void defer(ServerConfig config, MistPattern pattern, RandomGenerator random, long now, String cue) {
+        int interval = pattern.intervalTicks(config.intervalSeconds);
         nextEvent = now + (cue.equals("silence") ? interval * 2
                 : random.nextInt(interval * 2 / 3, interval * 4 / 3 + 1));
     }

@@ -162,8 +162,9 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(body.count(f"]({URL})"), len(report.SCENES))
         self.assertIn("#### Jade · Mist Gauge", body)
         self.assertIn("#### Jade · Ward Lantern", body)
-        self.assertEqual(len(report.SCENES), 12)
-        for name in ("hands_gauge", "hands_clock", "lantern_front", "lantern_side", "passerby", "echo"):
+        self.assertEqual(len(report.SCENES), 22)
+        for name in ("hands_gauge", "hands_clock", "lantern_front", "lantern_side", "passerby", "echo",
+                     "bridge", "forest", "ward", "shelter", "breach", "companion", "ceiling", "water", "transition", "wind"):
             self.assertIn("#### " + report.SCENES[name], body)
         human = {"id": 5, "user": {"login": "human"}, "body": body}
         bot = {"id": 7, "user": {"login": "github-actions[bot]"}, "body": body}

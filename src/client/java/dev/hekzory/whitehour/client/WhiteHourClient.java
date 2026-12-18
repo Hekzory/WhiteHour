@@ -16,10 +16,12 @@ public final class WhiteHourClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(FogSnapshot.TYPE, (data, context) -> ClientFog.receive(data));
         ClientPlayNetworking.registerGlobalReceiver(IllusionCue.TYPE, (data, context) -> Illusions.trigger(data.name()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            WardAmbience.clear(client);
             ClientFog.clear();
             Illusions.clear();
         });
         ClientTickEvents.END_CLIENT_TICK.register(ClientFog::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(WardAmbience::tick);
         FogRenderer.init();
         XaeroMaps.init();
         Illusions.init();

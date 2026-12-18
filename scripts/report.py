@@ -156,7 +156,7 @@ NOTES = (
     "show larger changes. Jade previews zoom in on the tooltip. "
     "The echo preview adds a timeline of the input and queued steps below the game frame. "
     "Frame times and pixel counts exclude this chart. "
-    "Read stacked views from top to bottom. The companion moves from open air to ward light, "
+    "Read stacked views from top to bottom. Only the first view is timed. The companion gains ward protection, "
     "the lookout rises one block, the warning becomes a whiteout and the wind advances in three steps."
 )
 FALLBACK = "* Mod Menu's mod list replaces missing White Hour settings. Timing deltas are omitted for this scene."

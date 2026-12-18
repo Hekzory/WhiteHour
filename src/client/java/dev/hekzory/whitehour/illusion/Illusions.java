@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour.illusion;
 
+import dev.hekzory.whitehour.IllusionCue;
 import dev.hekzory.whitehour.client.ClientFog;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -33,6 +35,9 @@ public final class Illusions {
     private static final FootstepEcho echo = new FootstepEcho();
     private static boolean echoPending;
     private static Apparition figure;
+    private static Apparition second;
+    private static int turnDeadline;
+    private static float facing;
     private static Passerby passerby;
     private static Vec3 previous;
     private static int time;
@@ -61,6 +66,7 @@ public final class Illusions {
             Apparition visible = figure;
             if (visible != null && ClientFog.exposure() > 0) {
                 visible.submit(context, time);
+                if (second != null) second.submit(context, time);
             }
         });
     }
@@ -74,7 +80,8 @@ public final class Illusions {
             playing.forEach(Minecraft.getInstance().getSoundManager()::stop);
             playing.clear();
         }
-        figure = null;
+        figure = second = null;
+        turnDeadline = 0;
         passerby = null;
         previous = null;
         time = 0;
@@ -93,7 +100,14 @@ public final class Illusions {
         if (client.isPaused()) return;
         time++;
         if (updateListener(player) && echo.advance(time, player.moveDist)) rememberStep(player);
-        if (figure != null && time - figure.began() >= figure.lifetime()) figure = null;
+        if (turnDeadline > 0) {
+            if (time > turnDeadline) turnDeadline = 0;
+            else if (Math.abs(Mth.wrapDegrees(player.getYRot() - facing)) >= 95) {
+                figure = Apparition.find(client.level, player, RANDOM, "latecomer", time);
+                turnDeadline = 0;
+            }
+        }
+        if (figure != null && time - figure.began() >= figure.lifetime()) figure = second = null;
         if (passerby != null && passerby.finished()) passerby = null;
         playDue(client);
     }
@@ -119,7 +133,7 @@ public final class Illusions {
         surfaceSound(player.level(), support).ifPresent(sound -> echo.remember(time, sound.value()));
     }
 
-    private static Optional<Holder<SoundEvent>> surfaceSound(Level level, BlockPos support) {
+    static Optional<Holder<SoundEvent>> surfaceSound(Level level, BlockPos support) {
         var block = level.getBlockState(support);
         if (block.isAir()) return Optional.empty();
         // Match the player's primary step sound on thin coverings such as snow.
@@ -141,13 +155,22 @@ public final class Illusions {
             clear();
             return;
         }
-        if (id.equals("silhouette") || id.equals("crossing")) {
-            figure = Apparition.find(client.level, player, RANDOM, id.equals("crossing"), time);
+        turnDeadline = 0;
+        if (id.equals("latecomer")) {
+            // Reserve a short window. Only a genuine look back can reveal this figure.
+            figure = second = null;
+            facing = player.getYRot();
+            turnDeadline = time + 100;
+            return;
+        }
+        if (IllusionCue.isFigure(id)) {
+            figure = Apparition.find(client.level, player, RANDOM, id, time);
+            second = figure != null && id.equals("pair") ? figure.partner(client.level, player, RANDOM) : null;
             return;
         }
         Vec3 forward = Vec3.directionFromRotation(0, player.getYRot());
-        Vec3 side = forward.cross(Vec3.Y_AXIS).scale(RANDOM.nextBoolean() ? 1 : -1);
         if (id.equals("passerby")) {
+            Vec3 side = forward.cross(Vec3.Y_AXIS).scale(RANDOM.nextBoolean() ? 1 : -1);
             Vec3 stride = side.scale(STRIDE);
             Vec3 start = Apparition.findTrail(client.level, player, RANDOM, forward, side,
                     stride.scale(Passerby.COUNT - 1), true);
@@ -159,22 +182,10 @@ public final class Illusions {
             return;
         }
         if (!ClientFog.sounds() || ClientFog.volume() <= 0) return;
-        Vec3 nearby = previous.add(side.scale(5)).add(forward.scale(RANDOM.nextInt(9) - 4));
         pending.clear();
         echoPending = id.equals("footsteps");
-        switch (id) {
-            case "footsteps" -> echoSteps(previous.subtract(forward.scale(2)), forward.reverse());
-            case "parallel" -> steps(nearby.subtract(forward.scale(3)), forward, 5);
-            case "creak" -> cue(0, nearby.add(0, 1, 0), SoundEvents.WOODEN_DOOR_OPEN, 0.35f, 0.72f);
-            // The vanilla bell sample has a built-in 12x gain.
-            case "bell" -> cue(0, previous.add(side.scale(9)).add(0, 3, 0), SoundEvents.BELL_BLOCK, 0.033f, 0.76f);
-            case "rustle" -> cue(0, nearby, SoundEvents.PALE_HANGING_MOSS_IDLE, 0.56f, 0.9f);
-            case "presence" -> {
-                steps(nearby, forward, 3);
-                cue(34, nearby.add(forward.scale(3)), SoundEvents.WOODEN_TRAPDOOR_OPEN, 0.36f, 0.84f);
-                cue(55, nearby.add(forward.scale(4)), SoundEvents.WOODEN_DOOR_CLOSE, 0.24f, 0.79f);
-            }
-        }
+        if (echoPending) echoSteps(previous.subtract(forward.scale(2)), forward.reverse());
+        else LocalSoundscape.play(id, client.level, player, RANDOM);
         playDue(client);
     }
 
@@ -204,7 +215,7 @@ public final class Illusions {
         }
     }
 
-    private static void cue(int delay, Vec3 point, SoundEvent sound, float gain, float pitch) {
+    static void cue(int delay, Vec3 point, SoundEvent sound, float gain, float pitch) {
         pending.add(new Cue(time + delay, point, sound, gain, pitch));
     }
 

@@ -9,7 +9,6 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
@@ -17,6 +16,8 @@ import net.minecraft.world.phys.Vec3;
 final class WardAmbience {
     private static final SoundEvent DRAFT = SoundEvent.createVariableRangeEvent(
             Identifier.fromNamespaceAndPath("whitehour", "ward_draft"));
+    private static final SoundEvent WICK = SoundEvent.createVariableRangeEvent(
+            Identifier.fromNamespaceAndPath("whitehour", "wick"));
     private static ClientLevel world;
     private static Draft wind;
     private static SoundInstance wick;
@@ -27,6 +28,7 @@ final class WardAmbience {
 
     static void clear(Minecraft client) {
         silence(client);
+        MistAmbience.clear(client);
         world = null;
         nextWick = retry = 0;
     }
@@ -40,15 +42,17 @@ final class WardAmbience {
 
     static void tick(Minecraft client) {
         var level = client.level;
-        if (level != world) clear(client);
-        world = level;
         var player = client.player;
-        float gain = ClientFog.strength() * ClientFog.volume();
+        float warning = ClientFog.warningProgress();
+        float gain = ClientFog.strength() * ClientFog.volume() * MistAmbience.hush(warning);
         if (level == null || player == null || !player.isAlive() || player.isSpectator()
-                || !ClientFog.sounds() || gain <= 0 || player.getY() >= ClientFog.ceiling()) {
-            silence(client);
+                || !ClientFog.sounds() || ClientFog.volume() <= 0 || player.getY() >= ClientFog.ceiling()
+                || player.isUnderWater() || (gain <= 0 && warning < 0 && ClientFog.afterglow() <= 0)) {
+            if (world != null) clear(client);
             return;
         }
+        if (level != world) clear(client);
+        world = level;
         if (client.isPaused()) return;
         if (nextWick > 0) nextWick--;
         if (retry > 0) retry--;
@@ -65,8 +69,9 @@ final class WardAmbience {
             lamp = Vec3.atCenterOf(pos);
         }
         double edge = Math.sqrt(nearest) - radius;
+        MistAmbience.tick(client, warning, edge <= 0);
         // Deep inside any overlapping field there is no audible boundary.
-        if (lamp == null || edge < -4) {
+        if (gain <= 0 || lamp == null || edge < -4) {
             silence(client);
             return;
         }
@@ -81,7 +86,7 @@ final class WardAmbience {
             if (start) wind = new Draft();
             Vec3 rim = lamp.lerp(body, radius / Math.sqrt(nearest));
             float envelope = (float) Math.min(1, Math.min(edge * 1.5, (4 - edge) * 0.6));
-            wind.update(rim, gain * 0.18f * envelope);
+            wind.update(rim, gain * 0.52f * envelope);
             if (start) {
                 sounds.play(wind);
                 retry = 20;
@@ -92,11 +97,10 @@ final class WardAmbience {
             if (wick != null && !sounds.isActive(wick)) wick = null;
             if (wick != null || nextWick > 0) return;
             var random = ThreadLocalRandom.current();
-            // Vanilla candle samples attenuate to silence at three blocks.
-            // Keep the direction to the wick even at the edge of a large ward.
-            Vec3 point = eye.lerp(lamp, 1.0 / Math.max(1.0, eye.distanceTo(lamp)));
-            wick = new SimpleSoundInstance(SoundEvents.CANDLE_AMBIENT, SoundSource.AMBIENT,
-                    gain * 1.4f, random.nextFloat(0.9f, 1.1f), SoundInstance.createUnseededRandom(),
+            // Keep the direction audible even with custom 32-block ward radii.
+            Vec3 point = eye.lerp(lamp, Math.min(1, 5 / Math.max(1, eye.distanceTo(lamp))));
+            wick = new SimpleSoundInstance(WICK, SoundSource.AMBIENT,
+                    gain * 0.74f, random.nextFloat(0.9f, 1.1f), SoundInstance.createUnseededRandom(),
                     point.x, point.y, point.z);
             sounds.play(wick);
             nextWick = random.nextInt(90, 181);
@@ -109,7 +113,7 @@ final class WardAmbience {
         Draft() {
             super(DRAFT, SoundSource.AMBIENT, SoundInstance.createUnseededRandom());
             looping = true;
-            pitch = 0.65f;
+            pitch = 1;
             volume = 0;
         }
 

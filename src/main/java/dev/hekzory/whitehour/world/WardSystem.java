@@ -117,6 +117,7 @@ public final class WardSystem {
 
     public static void tick(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) WardLanternItem.tick(player);
+        Instruments.tick(server);
         while (!SCHEDULE.isEmpty() && SCHEDULE.firstKey() <= WhiteHour.clearTicks()) {
             for (WardLantern lamp : SCHEDULE.pollFirstEntry().getValue()) {
                 DEADLINES.remove(lamp);

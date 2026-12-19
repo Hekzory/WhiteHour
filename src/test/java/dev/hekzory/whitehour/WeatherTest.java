@@ -155,4 +155,27 @@ class WeatherTest {
         config.ceiling = 39;
         assertThrows(IllegalArgumentException.class, config::validate);
     }
+
+    @Test void animalWarningOccursOnceEvenIfTheDeadlineMovesOrTheWorldReopens() {
+        assertFalse(weather.warnAnimals(config));
+        weather.enter(Phase.WARNING, config);
+        weather.setSecondsLeft(16);
+        assertFalse(weather.warnAnimals(config));
+        weather.setSecondsLeft(15);
+        assertTrue(weather.warnAnimals(config));
+        weather.setSecondsLeft(45);
+        weather.setSecondsLeft(12);
+        var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
+        assertFalse(copy.warnAnimals(config));
+        saved.remove("animals_warned");
+        assertTrue(Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow().warnAnimals(config));
+        copy.enter(Phase.WHITEOUT, config);
+        assertFalse(copy.warnAnimals(config));
+        config.warningSeconds = 4;
+        copy.enter(Phase.WARNING, config);
+        assertFalse(copy.warnAnimals(config));
+        copy.setSecondsLeft(1);
+        assertTrue(copy.warnAnimals(config));
+    }
 }

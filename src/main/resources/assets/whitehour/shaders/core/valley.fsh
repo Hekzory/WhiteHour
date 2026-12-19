@@ -25,7 +25,7 @@ layout(std140) uniform Volume {
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
     vec4 Home;      // nearby cold faces, slow 12.8 s droplet cycle, door draft
-    vec4 Windows[12];
+    vec4 Windows[24]; // first pane center and orientation, then rectangle size
     vec4 Lanterns[8];
     vec4 Emitters[36]; // position/radius, color/intensity and window normal XZ
 };
@@ -497,16 +497,19 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             // wind-relative directions. Bend approaching banks around walls,
             // slow them in a lee eddy and speed them up in a narrow channel.
             vec4 flow = textureLod(Currents, (RoofEye.xz + relative.xz) / vec2(textureSize(Currents, 0)), 0.0);
-            vec2 axis = normalize(Sampling.zw);
-            vec2 side = vec2(-axis.y, axis.x);
-            float influence = localCurl * dot(field.weight, 1.0 - smoothstep(2.0, 6.0, abs(altitude)));
-            float lee = flow.r * influence;
-            float squeeze = min(flow.b, flow.a) * influence;
-            float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (layers.y - 0.5) * 2.0;
             vec3 stream = world;
-            stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
-            stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
-            slow = max(slow, 0.84 * lee) * (1.0 - squeeze);
+            float squeeze = 0.0;
+            if (any(greaterThan(flow, vec4(0)))) {
+                vec2 axis = normalize(Sampling.zw);
+                vec2 side = vec2(-axis.y, axis.x);
+                float influence = localCurl * dot(field.weight, 1.0 - smoothstep(2.0, 6.0, abs(altitude)));
+                float lee = flow.r * influence;
+                squeeze = min(flow.b, flow.a) * influence;
+                float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (layers.y - 0.5) * 2.0;
+                stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
+                stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
+                slow = max(slow, 0.84 * lee) * (1.0 - squeeze);
+            }
             vec3 plume = billows(stream, wind, layers.y, 1.0 + 1.5 * windy, slow, squeeze);
             nearAir = mix(nearAir, veil * (0.16 + 1.93 * plume.x), localCurl);
             highlight = plume.y;
@@ -559,16 +562,21 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
 // against the sill, furniture and entities. The middle stays nearly clear.
 vec4 condensation(vec3 ray, float limit) {
     for (int i = 0; i < int(Home.x); i++) {
-        vec4 pane = Windows[i];
+        vec4 pane = Windows[2 * i];
         vec3 face = pane.w > 0.5 ? pane.xyz : pane.zyx;
         vec3 view = pane.w > 0.5 ? ray : ray.zyx;
         if (abs(view.z) < 0.12) continue;
         float t = face.z / view.z;
         if (t <= 0.1 || t > limit + 0.008 || t >= 7.0) continue;
-        vec2 uv = view.xy * t - face.xy;
+        // One intersection per rectangle. Recover the individual pane for
+        // the edge falloff and the same droplet seed as an isolated block.
+        vec2 local = view.xy * t - face.xy;
+        vec2 tile = floor(local + 0.5);
+        if (any(lessThan(tile, vec2(0))) || any(greaterThanEqual(tile, Windows[2 * i + 1].xy))) continue;
+        vec2 uv = local - tile;
         float edge = max(abs(uv.x), abs(uv.y));
-        if (edge >= 0.5) continue;
-        vec3 origin = floor(Eye.xyz + pane.xyz + 0.01);
+        vec3 offset = pane.w > 0.5 ? vec3(tile, 0) : vec3(0, tile.yx);
+        vec3 origin = floor(Eye.xyz + pane.xyz + offset + 0.01);
         float seed = mist(origin * 1.5);
         float haze = mist(vec3(uv * 5.0, seed * 31.0));
         float misting = smoothstep(0.30, 0.5, edge + 0.08 * (haze - 0.5));

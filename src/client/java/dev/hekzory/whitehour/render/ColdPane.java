@@ -14,7 +14,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 /** Interior faces of nearby windows with cold outdoor air on the other side. */
-record ColdPane(Vec3 face, boolean acrossX) {
+record ColdPane(Vec3 face, boolean acrossX, int width, int height) {
     static final int LIMIT = 12;
 
     static List<ColdPane> capture(ClientLevel level, Vec3 eye, List<BlockPos> candidates) {
@@ -40,11 +40,38 @@ record ColdPane(Vec3 face, boolean acrossX) {
                 if (!level.hasChunk(outer.getX() >> 4, outer.getZ() >> 4)
                         || level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                         outer.getX(), outer.getZ()) > outer.getY() || !level.getBlockState(outer).isAir()) continue;
-                if (WardSystem.reaches(level, pos, eye)) result.add(new ColdPane(face, acrossX));
+                if (WardSystem.reaches(level, pos, eye)) result.add(new ColdPane(face, acrossX, 1, 1));
                 break;
             }
             if (result.size() == LIMIT) break;
         }
+        // Merge complete rows first, then equal rows on top of each other.
+        // Never span a missing pane, a corner or a change in glass thickness.
+        merge(result, true);
+        merge(result, false);
         return List.copyOf(result);
+    }
+
+    private static void merge(List<ColdPane> panes, boolean horizontal) {
+        for (int i = 0; i < panes.size(); i++) {
+            var a = panes.get(i);
+            for (int j = i + 1; j < panes.size(); j++) {
+                var b = panes.get(j);
+                if (a.acrossX != b.acrossX) continue;
+                Vec3 delta = b.face.subtract(a.face);
+                if ((a.acrossX ? delta.z : delta.x) != 0) continue;
+                double lateral = a.acrossX ? delta.x : delta.z;
+                if (horizontal) {
+                    if (delta.y != 0 || (lateral != a.width && lateral != -b.width)) continue;
+                    a = new ColdPane(lateral > 0 ? a.face : b.face, a.acrossX, a.width + b.width, 1);
+                } else {
+                    if (lateral != 0 || a.width != b.width || (delta.y != a.height && delta.y != -b.height)) continue;
+                    a = new ColdPane(delta.y > 0 ? a.face : b.face, a.acrossX, a.width, a.height + b.height);
+                }
+                panes.set(i, a);
+                panes.remove(j);
+                j = i; // Either end of the merged rectangle may now have a neighbour.
+            }
+        }
     }
 }

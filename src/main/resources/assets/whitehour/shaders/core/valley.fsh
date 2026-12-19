@@ -24,7 +24,7 @@ layout(std140) uniform Volume {
     vec4 Inlet;     // nearby opening relative to the camera, plume strength
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
-    vec4 Home;      // nearby cold faces, slow 12.8 s droplet cycle, door draft
+    vec4 Home;      // cold faces, 12.8 s droplet cycle, door draft and fall to the floor
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
     vec4 Lanterns[8];
     vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
@@ -293,7 +293,7 @@ float incoming(vec3 p, vec3 wind, float fill) {
     float along = dot(d.xz, axis);
     float reach = 0.35 + Inlet.w * 2.25 + 2.0 * fill;
     float side = dot(d.xz, vec2(axis.y, -axis.x));
-    float fall = min(0.55 * max(0.0, along), max(0.0, Inlet.y + 1.1));
+    float fall = min(0.55 * max(0.0, along), Home.w);
     // Both noise samples are in [0,1]. Reject points outside even the widest
     // possible sheet before reading either texture.
     float widest = 0.5 + 0.22 * max(along, 0.0) + 0.30 + 0.425;

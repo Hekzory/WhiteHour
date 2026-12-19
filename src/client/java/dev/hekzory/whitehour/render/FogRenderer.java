@@ -245,7 +245,7 @@ public final class FogRenderer {
         data.putFloat(Math.round(15 * Math.cos(angleWind)) / 2048f);
         data.putFloat(Math.round(15 * Math.sin(angleWind)) / 2048f);
         data.putFloat(air.windows().size()).putFloat((float) ((tick % 256) / 256));
-        data.putFloat(room.draft()).putFloat(0);
+        data.putFloat(room.draft()).putFloat(room.floorDrop());
         for (var pane : air.windows()) {
             var face = pane.face().subtract(pos);
             data.putFloat((float) face.x).putFloat((float) face.y).putFloat((float) face.z);

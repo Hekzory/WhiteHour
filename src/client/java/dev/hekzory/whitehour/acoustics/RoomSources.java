@@ -25,9 +25,9 @@ final class RoomSources {
     private final Set<SoundInstance> active = Collections.newSetFromMap(new IdentityHashMap<>());
     private volatile Map<Long, RoomPath> paths = new ConcurrentHashMap<>();
 
-    static BlockPos opening(ClientLevel level, Vec3 ear) {
+    static BlockPos opening(ClientLevel level) {
         BlockPos at = ClientFog.opening();
-        return ClientFog.roomAcoustics() && at != null && RoomMist.isOpening(level, ear, at) ? at : null;
+        return ClientFog.roomAcoustics() && at != null && RoomMist.isOpening(level, at) ? at : null;
     }
 
     void start(ClientLevel level, Vec3 ear, SoundInstance sound) {

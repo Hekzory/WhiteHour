@@ -199,7 +199,11 @@ vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
                 // Keep both pulses inside its usual, depth-clipped halo.
                 vec2 radial = (t * ray.xz - lamp.xz) / lamp.w;
                 float forward = smoothstep(-0.2, 0.22, dot(radial - 0.18 * ray.xz, signal.xy));
-                falloff += signal.z * ((0.25 + 0.78 * forward) * halo + 0.7 * core * core * core);
+                // Up close the model is already bright. Widen the glow without
+                // washing out the brass frame, saving the hot core for distance.
+                float farSignal = smoothstep(5.0, 15.0, t);
+                float spread = (0.25 + 0.78 * forward) * halo;
+                falloff += signal.z * (mix(0.58, 1.0, farSignal) * spread + 0.7 * farSignal * core * core * core);
             }
         }
         float attenuation = (carried ? 0.46 : 0.67) * extinction;

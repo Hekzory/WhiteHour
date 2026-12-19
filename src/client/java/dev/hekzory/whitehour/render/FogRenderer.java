@@ -226,7 +226,9 @@ public final class FogRenderer {
         data.putFloat(ClientFog.afterglow()).putFloat(room.plume() > 0 ? room.angle() : 0);
         data.putFloat(sharedDepth == null ? 0 : (float) grid.getWidth(0) / sharedDepth.getWidth(0));
         data.putFloat(sharedDepth == null ? 0 : (float) grid.getHeight(0) / sharedDepth.getHeight(0));
-        data.putLong(0); // std140 padding
+        // Whole wavelengths across the 2048-block wrap keep moving fronts continuous.
+        data.putFloat(Math.round(15 * Math.cos(angleWind)) / 2048f);
+        data.putFloat(Math.round(15 * Math.sin(angleWind)) / 2048f);
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);

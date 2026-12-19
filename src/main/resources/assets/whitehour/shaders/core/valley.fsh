@@ -22,7 +22,7 @@ layout(std140) uniform Volume {
     vec4 Tint;      // forest, coast, vanilla lightning flash, gauge held
     vec4 Inlet;     // nearby opening relative to the camera, plume strength
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
-    vec4 Sampling;  // grid-to-scene dimensions in XY, zero for native integration
+    vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
     vec4 Lanterns[8];
     vec4 Emitters[24]; // alternating relative position/radius and color/intensity
 };
@@ -68,6 +68,21 @@ vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow) {
     float field = 0.65 * lobe + 0.23 * lace + 0.12 * spiral;
     return vec3(smoothstep(0.32, 0.73, field),
                 smoothstep(0.41, 0.71, field + 0.25 * (lace - 0.5)), spiral);
+}
+
+// Banks travel in the same direction as the lattice (toward negative wind).
+// Tie the leading edge to world space, never to the viewer. River bottoms
+// fill first, followed by open roads and finally the higher air.
+float arrival(vec3 world, float bank, float below, float water, float ground) {
+    float advance = clamp(Profile.z / 0.65, 0.0, 1.0);
+    float phase = dot(world.xz, Sampling.zw) + advance * 0.65 + 0.26 * (bank - 0.5);
+    float ridge = sin(6.2831853 * phase);
+    float high = 1.0 - smoothstep(0.0, 1.12, below);
+    float delay = 0.42 + 0.27 * high + 0.18 * ridge + 0.22 * (0.5 - bank);
+    delay -= min(0.23, 0.14 * water + 0.11 * ground);
+    float front = smoothstep(delay - 0.17, delay + 0.13, advance);
+    // Keep some thin haze ahead of the front. Fade the crest before whiteout.
+    return mix(0.19, 1.0, front) + 1.55 * front * (1.0 - front);
 }
 
 // Each tile is one of the six radial faces written by WardShadows.
@@ -457,6 +472,10 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         float airWeight = 1.0 - 0.56 * early;
         float lowWeight = 1.0 + 1.8 * sheets + (0.95 + 0.9 * water) * banks;
         float opticalDepth = (density * nearAir * airWeight + level * ground * veil * lowWeight) * ward;
+        if (early > 0.0) {
+            float front = arrival(world, layers.x, below, water, ground);
+            opticalDepth *= mix(1.0, front, early);
+        }
         if (indoors) opticalDepth *= 1.0 - Trace.y;
         float opacity = 1.0 - exp(-extinction * opticalDepth * (next - previous));
 

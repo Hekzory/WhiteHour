@@ -41,7 +41,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 16 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 17 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
@@ -129,7 +129,12 @@ public final class FogRenderer {
         });
     }
 
-    public static void render(GameRenderer renderer) {
+    private record Frame(Atmosphere air, WaveMotion wave, RoomMist room, float strength, MistHorizon horizon) {}
+    private static Frame frame;
+
+    /** Freeze the same atmosphere for terrain submission and the later composite. */
+    public static void begin(GameRenderer renderer) {
+        frame = null;
         Atmosphere air = Atmosphere.current();
         if (air == null) return;
         WaveMotion wave = ClientFog.motion();
@@ -141,6 +146,24 @@ public final class FogRenderer {
         if (!camera.initialized || camera.isPanoramicMode || camera.entityRenderState.doesMobEffectBlockSky
                 || (camera.fogType != FogType.NONE && camera.fogType != FogType.ATMOSPHERIC)) return;
 
+        if (renderer.mainRenderTarget().getDepthTextureView() == null) return;
+        float strength = air.terrain() == null ? 0 : wave.strength(level.worldPartialTicks);
+        var room = air.room().sample(air.priorRoom(), level.worldPartialTicks);
+        var horizon = MistHorizon.at(ClientFog.visibilityBlocks(), ClientFog.ceiling(), ClientFog.denseBelow(),
+                strength * room.fill(), camera.pos.y);
+        frame = new Frame(air, wave, room, strength, horizon);
+    }
+
+    public static void render(GameRenderer renderer) {
+        Frame current = frame;
+        frame = null;
+        if (current == null) return;
+        var air = current.air();
+        var room = current.room();
+        float strength = current.strength();
+        var wave = current.wave();
+        LevelRenderState level = renderer.gameRenderState().levelRenderState;
+        CameraRenderState camera = level.cameraRenderState;
         RenderTarget target = renderer.mainRenderTarget();
         var depth = target.getDepthTextureView();
         if (depth == null) return;
@@ -156,8 +179,6 @@ public final class FogRenderer {
         // At the crest even a one-pixel change in pitch can move the ray's
         // entry point many blocks. Preserve the native horizon and its dither.
         int ceiling = ClientFog.ceiling();
-        float strength = air.terrain() == null ? 0 : wave.strength(level.worldPartialTicks);
-        var room = air.room().sample(air.priorRoom(), level.worldPartialTicks);
         boolean share = strength > 0 && room.fill() == 1 && room.plume() == 0
                 && ceiling - camera.pos.y >= 0.5 * (ceiling - ClientFog.denseBelow());
         if (share) ensureGrid(device, depth);
@@ -170,7 +191,7 @@ public final class FogRenderer {
         GpuBufferSlice parameters;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(UNIFORM_BYTES, alignment, GpuBuffer.USAGE_UNIFORM)) {
             var buffer = mapped.data();
-            writeParameters(buffer, level, strength, wave, room, air, share ? depth : null, field);
+            writeParameters(buffer, level, strength, wave, room, air, share ? depth : null, field, current.horizon());
             parameters = mapped.slice();
         }
 
@@ -203,7 +224,7 @@ public final class FogRenderer {
 
     private static void writeParameters(ByteBuffer data, LevelRenderState level, float strength,
                                         WaveMotion wave, RoomMist room, Atmosphere air, GpuTextureView sharedDepth,
-                                        FieldFrame field) {
+                                        FieldFrame field, MistHorizon horizon) {
         CameraRenderState camera = level.cameraRenderState;
         var pos = camera.pos;
         RoofMap map = air.terrain();
@@ -293,6 +314,7 @@ public final class FogRenderer {
         }
         data.position(data.position() + 48 * (LocalLights.LIMIT - air.lights().size()));
         density.parameters(data, field, pos, level.worldPartialTicks);
+        data.putFloat(horizon.end()).putFloat(horizon.amount()).putFloat(horizon.top()).putFloat(horizon.shoulder());
         double whole = field == null ? 0 : field.tick() & 2097151;
         data.putFloat(drift(whole, dx)).putFloat(drift(whole, dz));
         data.putFloat((float) dx / 16384).putFloat((float) dz / 16384);

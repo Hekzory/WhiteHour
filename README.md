@@ -88,17 +88,21 @@ Their tooltips follow your key bindings.
   height restores access. Map files and individual preferences are left untouched.
 
 The renderer integrates animated density up to the visible surface. Rays follow the
-camera's optical origin during view bobbing. The height of each sample determines
-the shape of the bank. As the spacing between samples increases, fine strands fade
-first and broad folds remain visible. In the lower half
-of the bank, neighbouring outdoor pixels can share a fog sample from the same frame.
+camera's optical origin during view bobbing. In dense mist, up to 19 intervals
+concentrate detail close to the camera. Approaching a wall shortens the last
+interval without shifting earlier samples. As the spacing increases, fine strands
+fade first, followed by curls and finally the low layer over terrain and water.
+In the lower half of the bank, neighbouring outdoor pixels can share a fog sample from the same frame.
 A depth or opacity discontinuity triggers a fresh ray. The crest, indoor air, doorway
 wisps, light halos, the gauge line and footsteps retain full resolution. The extra
 RGBA16F texture uses about 4 MiB at 1080p or 16 MiB at 4K.
 
 A low layer gathers beside walls, in hollows and over water beneath short bridges.
-Wind bends around walls, slows in their lee and accelerates between close banks.
-Faster billows cross the road at eye level. Their colors shift with the biome, sunlight, rain and lightning.
+The broad banks stay in place while smaller folds drift through them. During windy
+waves the banks also move and the billows stretch into sheets. Wind bends around
+walls, slows in their lee and accelerates between close banks. Wisps follow the
+orientation of an opening and sink towards the floor. Mist colors shift with the
+biome, sunlight, rain and lightning.
 The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lanterns,
 campfires and lit windows scatter light through the mist, as do Ward Lanterns in other
 players' hands. Light passing through a stained window picks up the glass color and

@@ -38,7 +38,7 @@ final class LocalSoundscape {
         return SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("whitehour", name));
     }
 
-    static void play(String id, ClientLevel level, LocalPlayer player, RandomSource random) {
+    static void play(String id, ClientLevel level, LocalPlayer player, RandomSource random, IllusionStats.Attempt event) {
         if (id.equals("bell")) {
             Vec3 side = Vec3.directionFromRotation(0, player.getYRot() + (random.nextBoolean() ? 90 : -90));
             cue(0, player.position().add(side.scale(9)).add(0, 3, 0), BELL, 0.65f, 0.95f + 0.09f * random.nextFloat());
@@ -71,7 +71,11 @@ final class LocalSoundscape {
         for (Site site : Site.values()) {
             BlockPos pos = positions[site.ordinal()];
             int preference = priority(id, site);
-            if (pos == null || preference <= 0 || preference < best || ClientFog.nearLight(Vec3.atCenterOf(pos))) continue;
+            if (pos == null || preference <= 0 || preference < best) continue;
+            if (ClientFog.nearLight(Vec3.atCenterOf(pos))) {
+                event.blocked();
+                continue;
+            }
             if (site == Site.STABLE && !nearFence(level, pos)) continue;
             // A shallow ray to the centre of a floor block first hits its neighbour.
             Vec3 target = source(site, pos);

@@ -121,9 +121,12 @@ public final class ActionRecorder {
         }
     }
 
-    static void replay(LocalPlayer player, RandomSource random) {
+    static void replay(LocalPlayer player, RandomSource random, IllusionStats.Attempt event) {
         var beats = memory.take(clock);
-        if (beats.isEmpty()) return;
+        if (beats.isEmpty()) {
+            event.finish(IllusionStats.Outcome.NO_MEMORY);
+            return;
+        }
         double extent = 1;
         for (var beat : beats) extent = Math.max(extent, beat.offset().length());
         // Retain the path but keep the entire phrase in earshot and away from the listener.
@@ -135,7 +138,7 @@ public final class ActionRecorder {
             Vec3 origin = player.position().add(direction.scale(6));
             for (int i = 0; i < beats.size(); i++) {
                 var beat = beats.get(i);
-                points[i] = place(player.level(), origin.add(beat.offset().scale(scale)), beat.step());
+                points[i] = place(player.level(), origin.add(beat.offset().scale(scale)), beat.step(), event);
                 if (points[i] == null) break;
             }
             // Avoid losing half a phrase to an adjacent ward or cliff.
@@ -146,9 +149,10 @@ public final class ActionRecorder {
             }
             return;
         }
+        event.reject(IllusionStats.Outcome.TERRAIN);
     }
 
-    private static Vec3 place(Level level, Vec3 point, boolean step) {
+    private static Vec3 place(Level level, Vec3 point, boolean step, IllusionStats.Attempt event) {
         BlockPos at = BlockPos.containing(point);
         if (!level.hasChunk(at.getX() >> 4, at.getZ() >> 4)) return null;
         for (int dy : new int[]{0, 1, -1, 2, -2}) {
@@ -159,6 +163,7 @@ public final class ActionRecorder {
             if (!level.getBlockState(feet).getCollisionShape(level, feet).isEmpty() || !level.getFluidState(feet).isEmpty()) continue;
             Vec3 source = new Vec3(point.x, feet.getY() + (step ? 0.05 : 0.85), point.z);
             if (source.y < ClientFog.ceiling() && !ClientFog.nearLight(source)) return source;
+            event.blocked();
         }
         return null;
     }

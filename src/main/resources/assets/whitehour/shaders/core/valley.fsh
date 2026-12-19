@@ -603,6 +603,11 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         shade = mix(shade, coreLight + curlLight * highlight, localCurl);
         shade *= 1.0 + 0.50 * localCurl * relief;
         shade += min(ground, 1.0) * (0.14 * sky + water * vec3(0.035, 0.055, 0.08));
+        // Soft shoulder above water. Apply one gain to preserve hue and
+        // leave shadows, ward light and the extinction curve untouched.
+        float peak = max(shade.r, max(shade.g, shade.b));
+        float excess = max(0.0, peak - 0.80);
+        shade *= 1.0 - water * excess * excess / ((0.80 + excess) * (0.20 + excess));
         shade += vec3(0.094, 0.079, 0.046) * warmth * (0.54 + 0.74 * n) / (0.36 + ward);
         scattering += transmission * opacity * shade;
         transmission *= 1.0 - opacity;

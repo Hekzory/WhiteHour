@@ -4,6 +4,7 @@
 uniform sampler2D SceneDepth;
 uniform sampler2D Noise;
 uniform sampler2D Roof;
+uniform sampler2D Currents;
 uniform sampler2D WardDepth;
 #ifndef INTEGRATE_GRID
 uniform sampler2D Grid;
@@ -52,8 +53,10 @@ vec2 drift(vec3 point, vec3 wind) {
 
 // Flatten the leading edges and pull filaments off their backs. A slower
 // broad band below the crest keeps openings moving independently of detail.
-vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow) {
+vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow, float squeeze) {
     vec3 stream = point * vec3(0.1875, 0.78, 0.25) + 3.0 * wind;
+    // Shear must be spatially constant. Varying it by shelter amplifies
+    // block-scale changes by absolute world height and produces stripes.
     stream.xz += stream.y * vec2(0.36, -0.21) * shear;
     vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
     float spiral = mist(seam + vec3(20, 10, 4) + wind);
@@ -63,6 +66,7 @@ vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow) {
     // Blend repeats instead of scaling the clock by height. Fractional wind
     // multipliers would jump when the lattice clock wraps.
     if (slow > 0.0) lobe = mix(lobe, mist(curl - 2.0 * wind), slow);
+    if (squeeze > 0.0) lobe = mix(lobe, mist(curl + 2.0 * wind), 0.75 * squeeze);
     vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + wind;
     float lace = mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5));
     float field = 0.65 * lobe + 0.23 * lace + 0.12 * spiral;
@@ -283,7 +287,13 @@ Surface surfaceAt(vec3 local) {
                                   texelFetch(Roof, ivec2(hi.x, lo.y), 0),
                                   texelFetch(Roof, ivec2(lo.x, hi.y), 0),
                                   texelFetch(Roof, hi, 0)));
-    return Surface(local.y - columns[1] * 255.0, weight, columns[3], columns[2]);
+    vec4 depth = round(columns[2] * 255.0);
+    vec4 covered = step(0.5, depth) * (1.0 - step(254.5, depth));
+    // Keep the roof exact for rooms and switch to water only below a real deck.
+    vec4 roof = columns[0] * 255.0;
+    vec4 beneath = covered * step(local.y + 0.9, roof);
+    vec4 floorY = mix(columns[1] * 255.0, roof - depth, beneath);
+    return Surface(local.y - floorY, weight, columns[3], step(254.5, depth) + beneath);
 }
 
 // A short, separate near-field pass. Once the bank lifts, only disconnected
@@ -459,7 +469,21 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             vec4 altitude = field.altitude;
             vec4 drag = min(vec4(1.0), 2.0 * field.pool) * (1.0 - smoothstep(0.25, 1.8, abs(altitude)));
             float slow = max(0.82 * warmth, 0.62 * dot(field.weight, drag));
-            vec3 plume = billows(world, wind, layers.y, 1.0 + 1.5 * windy, slow);
+            // The local texture stores how much terrain obstructs the four
+            // wind-relative directions. Bend approaching banks around walls,
+            // slow them in a lee eddy and speed them up in a narrow channel.
+            vec4 flow = textureLod(Currents, (RoofEye.xz + relative.xz) / vec2(textureSize(Currents, 0)), 0.0);
+            vec2 axis = normalize(Sampling.zw);
+            vec2 side = vec2(-axis.y, axis.x);
+            float influence = localCurl * dot(field.weight, 1.0 - smoothstep(2.0, 6.0, abs(altitude)));
+            float lee = flow.r * influence;
+            float squeeze = min(flow.b, flow.a) * influence;
+            float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (layers.y - 0.5) * 2.0;
+            vec3 stream = world;
+            stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
+            stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
+            slow = max(slow, 0.84 * lee) * (1.0 - squeeze);
+            vec3 plume = billows(stream, wind, layers.y, 1.0 + 1.5 * windy, slow, squeeze);
             nearAir = mix(nearAir, veil * (0.16 + 1.93 * plume.x), localCurl);
             highlight = plume.y;
 

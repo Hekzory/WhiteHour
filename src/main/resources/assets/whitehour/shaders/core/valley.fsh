@@ -1,13 +1,16 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-uniform sampler2D SceneDepth;
 uniform sampler2D Noise;
 uniform sampler2D Roof;
 uniform sampler2D Currents;
+#ifndef BUILD_FIELD
+uniform sampler2D SceneDepth;
+uniform sampler2D Density;
 uniform sampler2D WardDepth;
 #ifndef INTEGRATE_GRID
 uniform sampler2D Grid;
+#endif
 #endif
 
 layout(std140) uniform Volume {
@@ -28,6 +31,9 @@ layout(std140) uniform Volume {
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
     vec4 Lanterns[8];
     vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
+    vec4 Field;     // eye relative to atlas centre, enabled
+    vec4 History;   // shift since previous atlas, elapsed ticks
+    vec4 Transport; // wind at integer tick, displacement per tick
 };
 
 layout(location = 0) in vec4 farPoint;
@@ -60,13 +66,69 @@ vec2 drift(vec3 point, vec3 bankOffset, vec3 wind) {
     return vec2(bank, mix(bank, mist(folds), 0.36));
 }
 
+// Interpolating height across a cliff invents a steep ramp through open air.
+// Each march interval then paints a separate bright line on that ramp.
+// Evaluate the vertical profile at each real surface before filtering it.
+struct Surface {
+    vec4 altitude;
+    vec4 weight;
+    vec4 pool;
+    vec4 water;
+};
+
+Surface surfaceAt(vec3 local) {
+    vec2 p = clamp(local.xz - 0.5, vec2(0), vec2(textureSize(Roof, 0) - 1));
+    ivec2 lo = ivec2(p);
+    ivec2 hi = min(lo + 1, textureSize(Roof, 0) - 1);
+    vec2 f = fract(p);
+    vec4 weight = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.yy, f.yy);
+    mat4 columns = transpose(mat4(texelFetch(Roof, lo, 0),
+                                  texelFetch(Roof, ivec2(hi.x, lo.y), 0),
+                                  texelFetch(Roof, ivec2(lo.x, hi.y), 0),
+                                  texelFetch(Roof, hi, 0)));
+    vec4 depth = round(columns[2] * 255.0);
+    vec4 covered = step(0.5, depth) * (1.0 - step(254.5, depth));
+    // Keep the roof exact for rooms and switch to water only below a real deck.
+    vec4 roof = columns[0] * 255.0;
+    vec4 beneath = covered * step(local.y + 0.9, roof);
+    vec4 floorY = mix(columns[1] * 255.0, roof - depth, beneath);
+    return Surface(local.y - floorY, weight, columns[3], step(254.5, depth) + beneath);
+}
+
 // Round, rising lobes in calm air. Only a windy wave stretches the wisps
 // into long sheets. Keep horizontal frequencies on the 2048-block tile.
-vec3 billows(vec3 point, vec3 wind, float bank, float windy, float slow, float squeeze, float fine) {
+vec3 streamAt(vec3 point, float windy) {
     vec3 stream = point * mix(vec3(0.25, 0.48, 0.25), vec3(0.1875, 0.70, 0.25), windy);
     // Shear must be spatially constant. Varying it by shelter amplifies
     // block-scale changes by absolute world height and produces stripes.
     stream.xz += stream.y * vec2(0.36, -0.21) * mix(0.30, 1.65, windy);
+    return stream;
+}
+
+vec2 lobes(vec3 world, vec3 relative, vec3 wind, float bank, float windy, float warmth, Surface field) {
+    vec4 altitude = field.altitude;
+    vec4 drag = clamp(3.0 * field.pool - 1.0, 0.0, 1.0) * (1.0 - smoothstep(0.25, 2.25, abs(altitude)));
+    float slow = max(0.90 * warmth, 0.80 * dot(field.weight, drag));
+    vec3 stream = world;
+    float squeeze = 0.0;
+    // The local texture stores how much terrain obstructs the four
+    // wind-relative directions. Bend approaching banks around walls,
+    // slow them in a lee eddy and speed them up in a narrow channel.
+    vec4 flow = textureLod(Currents, (RoofEye.xz + relative.xz) / vec2(textureSize(Currents, 0)), 0.0);
+    if (any(greaterThan(flow, vec4(0)))) {
+        vec2 axis = normalize(Sampling.zw);
+        vec2 side = vec2(-axis.y, axis.x);
+        // Apply the detail filter to the result only. Scaling the
+        // displacement itself steers the wind as the viewer moves.
+        float influence = dot(field.weight, 1.0 - smoothstep(2.0, 6.0, abs(altitude)));
+        float lee = flow.r * influence;
+        squeeze = min(flow.b, flow.a) * influence;
+        float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (bank - 0.5) * 2.0;
+        stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
+        stream.xz += lee * (bank - 0.5) * 2.5 * side;
+        slow = max(slow, lee) * (1.0 - squeeze);
+    }
+    stream = streamAt(stream, windy);
     vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
     float spiral = mist(seam + vec3(20, 10, 4) + 2.0 * wind);
     vec3 curl = stream + 3.0 * wind + vec3(0.78, 0.95, -0.72) * (spiral - 0.5);
@@ -76,16 +138,81 @@ vec3 billows(vec3 point, vec3 wind, float bank, float windy, float slow, float s
     // multipliers would jump when the lattice clock wraps.
     if (slow > 0.0) lobe = mix(lobe, mist(curl - 2.0 * wind), slow);
     if (squeeze > 0.0) lobe = mix(lobe, mist(curl + 2.0 * wind), 0.75 * squeeze);
+    return vec2(lobe, spiral);
+}
+
+vec3 billows(vec3 world, vec3 wind, float windy, vec2 shape, float fine) {
+    float lobe = shape.x;
+    float spiral = shape.y;
     // Once a filament is narrower than a sample interval, use the lattice
     // mean. The larger curl keeps the same phase on both sides of the blend.
     float lace = 0.5;
     if (fine > 0.0) {
+        vec3 stream = streamAt(world, windy);
+        vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
         vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + 5.0 * wind;
         lace = mix(0.5, mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5)), fine);
     }
     float field = 0.65 * lobe + 0.23 * lace + 0.12 * spiral;
     return vec3(smoothstep(0.32, 0.73, field),
                 smoothstep(0.41, 0.71, field + 0.25 * (lace - 0.5)), spiral);
+}
+
+
+// Two 80 x 32 x 80 volumes stored as XZ slices. Filter XZ in hardware,
+// then Y explicitly. Clamping inside each slice keeps adjacent rows apart.
+vec4 volumeAt(sampler2D atlas, vec3 delta, bool farLevel) {
+    vec3 pos = delta * (farLevel ? 0.5 : 2.0) + vec3(39.5, 15.5, 39.5);
+    float y = clamp(pos.y, 0.0, 31.0);
+    float layer = floor(y) + (farLevel ? 32.0 : 0.0);
+    vec2 uv = clamp(pos.xz, vec2(0), vec2(79)) + 0.5;
+    vec2 a = vec2(mod(layer, 8.0), floor(layer / 8.0));
+    vec2 b = vec2(mod(layer + 1.0, 8.0), floor((layer + 1.0) / 8.0));
+    return mix(textureLod(atlas, (uv + a * 80.0) / 640.0, 0.0),
+               textureLod(atlas, (uv + b * 80.0) / 640.0, 0.0), fract(y));
+}
+
+#ifdef BUILD_FIELD
+void main() {
+    ivec2 tile = ivec2(gl_FragCoord.xy) / 80;
+    int index = tile.x + tile.y * 8;
+    bool farLevel = index >= 32;
+    vec2 xz = gl_FragCoord.xy - vec2(tile) * 80.0 - 40.0;
+    vec3 delta = vec3(xz.x, float(index % 32) - 15.5, xz.y) * (farLevel ? 2.0 : 0.5);
+    vec3 relative = delta - Field.xyz;
+    vec3 world = Eye.xyz + relative;
+    vec3 wind = vec3(Transport.x, 0.0, Transport.y);
+    float windy = Wind.z == 2.0 ? 1.0 : 0.0;
+    vec3 offset = windy > 0.0 ? wind : vec3(Sampling.z, 0.0, Sampling.w) * 4096.0;
+    vec2 layers = drift(world, offset, wind);
+    vec2 shape = vec2(0.5);
+    if (!farLevel) {
+        Surface ground = surfaceAt(RoofEye.xyz + relative);
+        shape = lobes(world, relative, wind, layers.y, windy, 0.0, ground);
+    }
+    fog = vec4(layers, shape);
+}
+#else
+// The volumes contain just the density components. Depth, light, shelter,
+// and the last part of each ray always come from the current view.
+vec4 airAt(vec3 world, vec3 p, vec3 bankOffset, vec3 wind, out float local) {
+    float weight = smoothstep(0.35, 0.65, (Profile.x - world.y) / max(1.0, Profile.x - Profile.y));
+    local = 0.0;
+    if (Field.w == 0.0) return vec4(drift(world, bankOffset, wind), 0.5, 0.5);
+    vec3 q = Field.xyz + p;
+    float extent = max(abs(p.x), abs(p.z));
+    local = (1.0 - smoothstep(14.0, 17.0, extent)) * (1.0 - smoothstep(4.5, 6.0, abs(p.y)));
+    if (local >= 1.0) return volumeAt(Density, q, false);
+    float coarse = weight * (1.0 - smoothstep(48.0, 72.0, extent)) * (1.0 - smoothstep(20.0, 28.0, abs(p.y)));
+    if (coarse <= 0.0 && local == 0.0) return vec4(drift(world, bankOffset, wind), 0.5, 0.5);
+    vec4 air = coarse > 0.0 ? volumeAt(Density, q, true) : vec4(0.5);
+    if (coarse < 1.0) air.xy = mix(drift(world, bankOffset, wind), air.xy, coarse);
+    if (local > 0.0) {
+        vec4 closeAir = volumeAt(Density, q, false);
+        air.xy = mix(air.xy, closeAir.xy, local);
+        air.zw = closeAir.zw;
+    }
+    return air;
 }
 
 // Banks travel in the same direction as the lattice (toward negative wind).
@@ -320,35 +447,6 @@ float incoming(vec3 p, vec3 wind, float fill) {
     return Inlet.w * edge * sheet * lengthFade * (0.25 + 0.75 * flow);
 }
 
-// Interpolating height across a cliff invents a steep ramp through open air.
-// Each march interval then paints a separate bright line on that ramp.
-// Evaluate the vertical profile at each real surface before filtering it.
-struct Surface {
-    vec4 altitude;
-    vec4 weight;
-    vec4 pool;
-    vec4 water;
-};
-
-Surface surfaceAt(vec3 local) {
-    vec2 p = clamp(local.xz - 0.5, vec2(0), vec2(textureSize(Roof, 0) - 1));
-    ivec2 lo = ivec2(p);
-    ivec2 hi = min(lo + 1, textureSize(Roof, 0) - 1);
-    vec2 f = fract(p);
-    vec4 weight = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.yy, f.yy);
-    mat4 columns = transpose(mat4(texelFetch(Roof, lo, 0),
-                                  texelFetch(Roof, ivec2(hi.x, lo.y), 0),
-                                  texelFetch(Roof, ivec2(lo.x, hi.y), 0),
-                                  texelFetch(Roof, hi, 0)));
-    vec4 depth = round(columns[2] * 255.0);
-    vec4 covered = step(0.5, depth) * (1.0 - step(254.5, depth));
-    // Keep the roof exact for rooms and switch to water only below a real deck.
-    vec4 roof = columns[0] * 255.0;
-    vec4 beneath = covered * step(local.y + 0.9, roof);
-    vec4 floorY = mix(columns[1] * 255.0, roof - depth, beneath);
-    return Surface(local.y - floorY, weight, columns[3], step(254.5, depth) + beneath);
-}
-
 // A short, separate near-field pass. Once the bank lifts, only disconnected
 // pools remain where the surface holds moisture. Never dim the horizon.
 vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
@@ -559,7 +657,9 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             // Bend the strands along the boundary, leaving its radius fixed.
             world.xz += vec2(-radial.y, radial.x) * (2.1 * warmth);
         }
-        vec2 layers = drift(world, bankOffset, wind);
+        float cached;
+        vec4 air = airAt(world, world - Eye.xyz, bankOffset, wind, cached);
+        vec2 layers = air.xy;
         float n = mix(0.5, smoothstep(0.18, 0.82, layers.y), detail);
         float below = (ceiling - world.y) / span;
         float crest = 1.0 - smoothstep(0.13, 1.02, below);
@@ -591,33 +691,17 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         if (terrain > 0.0) {
             Surface field = surfaceAt(RoofEye.xyz + relative);
             vec4 altitude = field.altitude;
-            vec4 drag = clamp(3.0 * field.pool - 1.0, 0.0, 1.0) * (1.0 - smoothstep(0.25, 2.25, abs(altitude)));
-            float slow = max(0.90 * warmth, 0.80 * dot(field.weight, drag));
-            vec3 stream = world;
-            float squeeze = 0.0;
-            // The local texture stores how much terrain obstructs the four
-            // wind-relative directions. Bend approaching banks around walls,
-            // slow them in a lee eddy and speed them up in a narrow channel.
-            vec4 flow = textureLod(Currents, (RoofEye.xz + relative.xz) / vec2(textureSize(Currents, 0)), 0.0);
-            if (any(greaterThan(flow, vec4(0)))) {
-                vec2 axis = normalize(Sampling.zw);
-                vec2 side = vec2(-axis.y, axis.x);
-                // Apply the detail filter to the result only. Scaling the
-                // displacement itself steers the wind as the viewer moves.
-                float influence = dot(field.weight, 1.0 - smoothstep(2.0, 6.0, abs(altitude)));
-                float lee = flow.r * influence;
-                squeeze = min(flow.b, flow.a) * influence;
-                float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (layers.y - 0.5) * 2.0;
-                stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
-                stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
-                slow = max(slow, lee) * (1.0 - squeeze);
-            }
             // Anchored cells retain more filament detail without dragging
             // the pattern along with the camera.
             float footprint = previous < bankEnd ? 0.85 * interval : interval;
             float fine = (1.0 - smoothstep(9.0, 17.0, distanceAlongRay))
                     * (1.0 - smoothstep(0.65, 2.0, footprint));
-            vec3 plume = curls > 0.0 ? billows(stream, wind, layers.y, windy, slow, squeeze, fine) : vec3(0);
+            vec2 shape = air.zw;
+            cached *= 1.0 - smoothstep(0.0, 0.6, warmth);
+            if (cached < 1.0 && curls > 0.0) {
+                shape = mix(lobes(world, relative, wind, layers.y, windy, warmth, field), shape, cached);
+            }
+            vec3 plume = curls > 0.0 ? billows(world, wind, windy, shape, fine) : vec3(0);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);
             highlight = plume.y;
             water = terrain * dot(field.weight, field.water);
@@ -840,3 +924,4 @@ void main() {
     fog = vec4(scattering, 1.0 - transmission) + transmission * fog;
 #endif
 }
+#endif

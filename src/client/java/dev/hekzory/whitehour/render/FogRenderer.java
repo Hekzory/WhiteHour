@@ -40,7 +40,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 12 + MAX_LANTERNS + 2 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 12 + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
@@ -258,6 +258,9 @@ public final class FogRenderer {
             float flicker = light.intensity() < 0 || light.radius() >= 2.6f ? 1 :
                     1 + 0.043f * (float) Math.sin(phase) + 0.025f * (float) Math.sin(phase * 2.75);
             data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue()).putFloat(light.intensity() * flicker);
+            var axis = light.outward();
+            data.putFloat(axis == null ? 0 : axis.getStepX()).putFloat(axis == null ? 0 : axis.getStepZ());
+            data.putFloat(0).putFloat(0);
         }
     }
 

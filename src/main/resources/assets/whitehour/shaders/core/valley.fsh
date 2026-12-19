@@ -25,7 +25,7 @@ layout(std140) uniform Volume {
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
     vec4 Lanterns[8];
-    vec4 Emitters[24]; // alternating relative position/radius and color/intensity
+    vec4 Emitters[36]; // position/radius, color/intensity and window normal XZ
 };
 
 layout(location = 0) in vec4 farPoint;
@@ -155,14 +155,31 @@ vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
 vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
     vec3 result = vec3(0);
     for (int i = 0; i < int(Wind.w); ++i) {
-        vec4 lamp = Emitters[i * 2];
+        vec4 lamp = Emitters[i * 3];
         float t = dot(lamp.xyz, ray);
-        if (t <= entry || t > limit + 0.65) continue;
-        vec3 delta = t * ray - lamp.xyz;
-        if (lamp.w < 0.0) delta.y *= 1.85;
-        float d2 = dot(delta, delta) / (lamp.w * lamp.w);
+        float d2;
+        if (lamp.w == 2.6) {
+            // Closest point on an outward half-ellipsoid. Clip at the
+            // actual glass face even if transparent glass wrote no depth.
+            vec3 axis = Emitters[i * 3 + 2].xzy;
+            float aim = dot(axis, ray);
+            float plane = dot(axis, lamp.xyz);
+            vec3 center = lamp.xyz + 1.12 * axis;
+            vec3 scale = vec3(0.82, 0.68, 0.82) - 0.39 * abs(axis);
+            vec3 r = ray * scale;
+            float stop = aim < -0.0001 ? min(limit, plane / aim) : limit;
+            if (stop <= entry) continue;
+            t = clamp(dot(center * scale, r) / dot(r, r), entry, stop);
+            vec3 delta = (t * ray - center) * scale;
+            d2 = dot(delta, delta);
+        } else {
+            if (t <= entry || t > limit + 0.65) continue;
+            vec3 delta = t * ray - lamp.xyz;
+            if (lamp.w < 0.0) delta.y *= 1.85;
+            d2 = dot(delta, delta) / (lamp.w * lamp.w);
+        }
         if (d2 >= 1.0) continue;
-        vec4 color = Emitters[i * 2 + 1];
+        vec4 color = Emitters[i * 3 + 1];
         vec3 point = Eye.xyz + ray * t;
         float smoke = mist(point * vec3(0.3125, 0.71, 0.3125) + 4.0 * wind);
         float falloff = (1.0 - d2) * (1.0 - d2) / (1.0 + 7.0 * d2);
@@ -333,7 +350,7 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
     // The thin highlight only lands on geometry at the lantern, never in front of it.
     if (limit < 18.0 && ray.y < 0.8) {
         for (int k = 0; k < int(Wind.w); ++k) {
-            vec4 source = Emitters[k * 2];
+            vec4 source = Emitters[k * 3];
             if (source.w != 3.4) continue;
             vec3 relative = ray * limit - source.xyz;
             if (dot(relative, relative) > 0.15) continue;

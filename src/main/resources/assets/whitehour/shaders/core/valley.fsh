@@ -76,8 +76,11 @@ vec3 billows(vec3 point, vec3 wind, float bank, float windy, float slow, float s
     if (squeeze > 0.0) lobe = mix(lobe, mist(curl + 2.0 * wind), 0.75 * squeeze);
     // Once a filament is narrower than a sample interval, use the lattice
     // mean. The larger curl keeps the same phase on both sides of the blend.
-    vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + 5.0 * wind;
-    float lace = mix(0.5, mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5)), fine);
+    float lace = 0.5;
+    if (fine > 0.0) {
+        vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + 5.0 * wind;
+        lace = mix(0.5, mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5)), fine);
+    }
     float field = 0.65 * lobe + 0.23 * lace + 0.12 * spiral;
     return vec3(smoothstep(0.32, 0.73, field),
                 smoothstep(0.41, 0.71, field + 0.25 * (lace - 0.5)), spiral);
@@ -444,20 +447,20 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     // Keep near surfaces from moving any earlier samples. Higher up, fit
     // the broad intervals to the visible column once it exceeds 24 blocks.
     // Never round a depth to an interval count as the camera moves.
-    float stride = mix(1.5, 1.0, nearDensity);
-    float column = max(24.0, reach);
+    float stride = mix(19.0 / 14.0, 1.0, nearDensity);
+    float columnLength = max(24.0, reach);
     float closeWeight = smoothstep(0.0, 0.8, nearDensity);
     float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
     float stretch = sqrt(1.0 + mix(3.0, 8.0, windy) * ray.y * ray.y);
-    for (int i = 0; i < 21 && previous < entry + reach; ++i) {
-        float s = min(21.0, float(i + 1) * stride);
-        float u = s / 21.0;
-        float regular = column * u * (0.32 + 0.68 * u);
-        // Continue the quadratic at s=15 with its tangent, then grow
-        // cubically to reach the configured horizon at s=21.
-        float outer = s - 15.0;
-        float closeStep = s <= 15.0 ? s * (0.65 + 0.027 * s)
-                : 15.825 + 1.46 * outer + (horizon - 24.585) * (outer * outer * outer / 216.0);
+    for (int i = 0; i < 19 && previous < entry + reach; ++i) {
+        float s = min(19.0, float(i + 1) * stride);
+        float u = s / 19.0;
+        float regular = columnLength * u * (0.32 + 0.68 * u);
+        // Continue the quadratic at s=13 with its tangent, then grow
+        // cubically to reach the configured horizon at s=19.
+        float outer = s - 13.0;
+        float closeStep = s <= 13.0 ? 0.45 + s * (0.8 + 0.024 * s)
+                : 14.906 + 1.424 * outer + (horizon - 23.45) * (outer * outer * outer / 216.0);
         float nominal = entry + mix(regular, closeStep, closeWeight);
         float interval = (nominal - previous) * stretch;
         float next = min(entry + reach, nominal);
@@ -536,7 +539,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         if (terrain > 0.0) {
             Surface field = surfaceAt(RoofEye.xyz + relative);
             vec4 altitude = field.altitude;
-            vec4 drag = min(vec4(1.0), 2.0 * field.pool) * (1.0 - smoothstep(0.25, 1.8, abs(altitude)));
+            vec4 drag = clamp(3.0 * field.pool - 1.0, 0.0, 1.0) * (1.0 - smoothstep(0.25, 2.25, abs(altitude)));
             float slow = max(0.90 * warmth, 0.80 * dot(field.weight, drag));
             vec3 stream = world;
             float squeeze = 0.0;
@@ -558,8 +561,8 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
                 slow = max(slow, lee) * (1.0 - squeeze);
             }
             float fine = (1.0 - smoothstep(9.0, 17.0, distanceAlongRay))
-                    * (1.0 - smoothstep(1.35, 3.8, interval));
-            vec3 plume = billows(stream, wind, layers.y, windy, slow, squeeze, fine);
+                    * (1.0 - smoothstep(0.65, 2.0, interval));
+            vec3 plume = curls > 0.0 ? billows(stream, wind, layers.y, windy, slow, squeeze, fine) : vec3(0);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);
             highlight = plume.y;
             water = terrain * dot(field.weight, field.water);

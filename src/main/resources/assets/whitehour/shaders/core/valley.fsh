@@ -561,6 +561,15 @@ float bankDepth(float s, float horizon) {
     return 14.906 + 1.424 * t + (horizon - 23.45) * (t * t * t / 216.0);
 }
 
+// Integral of the diagonal grid's linear weight, measured from the
+// beginning of the overlap. Differences give the length assigned to a
+// cell even when a wall clips it in the middle of the transition.
+const float GRID_OVERLAP = 3.0;
+float diagonalLength(float t) {
+    float x = clamp(t, 0.0, GRID_OVERLAP);
+    return x * x * (0.5 / GRID_OVERLAP) + max(t - GRID_OVERLAP, 0.0);
+}
+
 // RGB is premultiplied in-scattering, A is opacity. Keep the same intervals,
 // jitter and termination for shared rays and for native-resolution repairs.
 vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec2 pixel,
@@ -626,51 +635,65 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float locked = 14.25 * anchor;
     float bankEnd = entry + bankDepth(locked, horizon);
     float index = floor(locked / stride);
-    float pivot = entry;
+    float nearEnd = min(bankEnd, entry + reach);
+    float blendStart = bankEnd;
+    // X traverses cardinal planes, Y diagonal planes. A cursor at
+    // nearEnd is done even if the other grid still has cells to visit.
+    vec2 cursor = vec2(entry, nearEnd);
     vec2 cuts = vec2(0.0);
     vec2 cell = vec2(0.0);
     if (locked > 0.0) {
-        // Use the nearest cardinal planes and then the diagonals. Move
-        // their junction smoothly along the ray while turning. At 45°
-        // the cardinal span has already shrunk to zero. Each span uses
-        // a whole number of planes per 2048-block tile.
+        // Slide the overlap completely off the ray at either end of
+        // the turn so the unused grid has zero weight when its axis flips.
         vec3 gridEye = Eye.xyz + rayOrigin;
         vec2 axis = abs(ray.xz);
         vec2 start = gridEye.xz * sign(ray.xz);
         vec2 base = vec2(axis.x > axis.y ? start.x : start.y, 0.75 * (start.x + start.y));
         vec2 speed = vec2(max(axis.x, axis.y), 0.75 * (axis.x + axis.y));
-        float diagonal = smoothstep(0.16, 0.73, min(axis.x, axis.y) / speed.x);
-        pivot = mix(bankEnd, entry, diagonal);
+        float diagonal = smoothstep(0.16, 0.69, min(axis.x, axis.y) / speed.x);
+        blendStart = mix(bankEnd, entry - GRID_OVERLAP, diagonal);
         cell = 1.0 / speed;
-        vec2 origins = vec2(entry, pivot);
+        vec2 origins = vec2(entry, max(entry, blendStart));
         cuts = origins + (1.0 - fract(base + speed * origins)) * cell;
+        if (diagonal == 1.0) cursor.x = nearEnd;
+        if (blendStart < nearEnd) cursor.y = max(entry, cuts.y - cell.y);
     }
 
-    // One front-to-back pass. Clip at the junctions and scene depth
-    // without shrinking the filter footprint of a partial grid cell.
-    for (int i = 0; i < 28 && previous < entry + reach; ++i) {
-        float nominal;
+    // Merge the two grids front to back. Keep the sample centres fixed
+    // when the overlap moves through a cell. Only its optical length changes.
+    // Allow four more steps for the three-block overlap and its partial cells.
+    for (int i = 0; i < 32 && previous < entry + reach; ++i) {
+        float next;
         float width;
+        float lengthInAir;
+        float resumeAt;
         if (previous < bankEnd) {
-            if (previous < pivot) {
-                nominal = min(pivot, cuts.x);
-                width = cell.x;
+            bool straight = cursor.x <= cursor.y;
+            width = straight ? cell.x : cell.y;
+            next = min(nearEnd, straight ? cuts.x : cuts.y);
+            float segment = next - previous;
+            float share = diagonalLength(next - blendStart) - diagonalLength(previous - blendStart);
+            lengthInAir = clamp(straight ? segment - share : share, 0.0, segment);
+            if (straight) {
+                cursor.x = next >= blendStart + GRID_OVERLAP ? nearEnd : next;
                 cuts.x += cell.x;
             } else {
-                nominal = min(bankEnd, cuts.y);
-                width = cell.y;
+                cursor.y = next;
                 cuts.y += cell.y;
             }
+            resumeAt = min(cursor.x, cursor.y);
         } else {
             index += 1.0;
             float s = min(19.0, index * stride);
             float u = s / 19.0;
             float regular = columnLength * u * (0.32 + 0.68 * u);
-            nominal = entry + mix(regular, bankDepth(s, horizon), closeWeight);
+            float nominal = entry + mix(regular, bankDepth(s, horizon), closeWeight);
             width = nominal - previous;
+            next = min(entry + reach, nominal);
+            resumeAt = next;
+            lengthInAir = next - previous;
         }
         float interval = width * stretch;
-        float next = min(entry + reach, nominal);
         float bias = previous >= bankEnd && index == 1.0 ? 0.03 * nearDensity : 0.0;
         float distanceAlongRay = mix(previous, next, offset + bias);
         vec3 relative = rayOrigin + ray * distanceAlongRay;
@@ -678,7 +701,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         if (Inlet.w > 0.0) {
             float plume = incoming(relative, wind, 1.0 - Trace.y);
             if (plume > 0.0) {
-                float wet = 1.0 - exp(-1.04 * Profile.z * plume * (next - previous));
+                float wet = 1.0 - exp(-1.04 * Profile.z * plume * lengthInAir);
                 scattering += transmission * wet * (sky * 0.7 + vec3(0.22, 0.26, 0.29));
                 transmission *= 1.0 - wet;
             }
@@ -691,7 +714,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             if (any(lessThan(column, ivec2(0))) || any(greaterThanEqual(column, textureSize(Roof, 0)))) break;
             if (local.y < texelFetch(Roof, column, 0).r * 255.0) {
                 if (Trace.y >= 1.0) {
-                    previous = next;
+                    previous = resumeAt;
                     continue;
                 }
             } else {
@@ -779,7 +802,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             opticalDepth *= mix(1.0, front, early);
         }
         if (indoors) opticalDepth *= 1.0 - Trace.y;
-        float opacity = 1.0 - exp(-extinction * opticalDepth * (next - previous));
+        float opacity = 1.0 - exp(-extinction * opticalDepth * lengthInAir);
 
         // Quality affects scattered light only, never transmission.
         // Fine strands follow that light without repeating the detail octaves.
@@ -807,7 +830,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         shade += vec3(0.094, 0.079, 0.046) * warmth * (0.54 + 0.74 * n) / (0.36 + ward);
         scattering += transmission * opacity * shade;
         transmission *= 1.0 - opacity;
-        previous = next;
+        previous = resumeAt;
         if (transmission < 0.004) break;
     }
     return vec4(scattering, 1.0 - transmission);

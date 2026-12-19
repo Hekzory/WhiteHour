@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.client;
 
 import dev.hekzory.whitehour.MistPattern;
+import dev.hekzory.whitehour.acoustics.MistAcoustics;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -27,6 +28,8 @@ enum MistAmbience {
     BIRD("bird", 8, 22, 0.41f);
 
     private static final MistAmbience[] LAYERS = values();
+    private static Voice draft;
+    private static int retry;
     private final SoundEvent sound;
     private final int shortest;
     private final int longest;
@@ -42,6 +45,9 @@ enum MistAmbience {
     }
 
     static void clear(Minecraft client) {
+        if (draft != null) client.getSoundManager().stop(draft);
+        draft = null;
+        retry = 0;
         for (MistAmbience layer : LAYERS) {
             if (layer.voice != null) client.getSoundManager().stop(layer.voice);
             layer.voice = null;
@@ -61,6 +67,8 @@ enum MistAmbience {
         float retreat = ClientFog.retreatProgress();
         float air = ClientFog.sheltered() ? 0.22f : 1;
         float volume = ClientFog.volume() * air * hush(warning);
+        BlockPos opening = warded || !ClientFog.roomAcoustics() ? null : MistAcoustics.opening();
+        doorway(client, opening, mist * ClientFog.volume() * hush(warning) * WIND.gain * WIND.weight(ClientFog.pattern()));
         float birds = warning >= 0 ? Math.max(0, 1 - 4 * warning)
                 : Math.max(dew, Math.clamp((retreat - 0.5f) * 2, 0, 1));
         if (!level.isBrightOutside() || level.isRaining()) birds = 0;
@@ -68,11 +76,33 @@ enum MistAmbience {
             float strength = switch (layer) {
                 case BIRD -> birds;
                 case DRIP -> Math.max(mist, Math.max(dew, retreat));
-                case WIND -> warded ? 0 : mist;
+                case WIND -> warded || opening != null ? 0 : mist;
                 case DEEP -> ClientFog.exposure();
                 default -> mist;
             };
             layer.advance(client, strength * volume * layer.gain * layer.weight(ClientFog.pattern()));
+        }
+    }
+
+    // Let the same wind swell at the threshold during door grace, then fade in place on closure.
+    private static void doorway(Minecraft client, BlockPos opening, float target) {
+        var manager = client.getSoundManager();
+        if (retry > 0) retry--;
+        if (draft != null && !manager.isActive(draft)) draft = null;
+        if (opening == null || target <= 0) {
+            if (draft != null) draft.target = 0;
+            return;
+        }
+        Vec3 point = Vec3.atCenterOf(opening);
+        if (draft != null) {
+            draft.move(point);
+            draft.target = target;
+        } else if (retry == 0) {
+            draft = new Voice(WIND.sound, point, target * 0.1f, 0.95f);
+            draft.target = target;
+            draft.loop();
+            manager.play(draft);
+            retry = 20;
         }
     }
 
@@ -157,11 +187,17 @@ enum MistAmbience {
 
         Voice(SoundEvent sound, Vec3 point, float gain, float pitch) {
             super(sound, SoundSource.AMBIENT, SoundInstance.createUnseededRandom());
+            move(point);
+            volume = target = gain;
+            this.pitch = pitch;
+        }
+
+        void loop() { looping = true; }
+
+        void move(Vec3 point) {
             x = point.x;
             y = point.y;
             z = point.z;
-            volume = target = gain;
-            this.pitch = pitch;
         }
 
         @Override public void tick() {

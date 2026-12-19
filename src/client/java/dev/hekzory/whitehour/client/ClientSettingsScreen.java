@@ -34,16 +34,24 @@ final class ClientSettingsScreen {
                         .formatValue(value -> Component.literal(Math.round(value * 100) + "%")))
                 .available(draft.sounds)
                 .build();
+        var acoustics = option("roomAcoustics", defaults.roomAcoustics, () -> draft.roomAcoustics,
+                value -> draft.roomAcoustics = value)
+                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
+                .available(draft.sounds)
+                .build();
         var sounds = option("sounds", defaults.sounds, () -> draft.sounds, value -> draft.sounds = value)
                 .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
-                .addListener((option, event) -> volume.setAvailable(option.pendingValue()))
+                .addListener((option, event) -> {
+                    volume.setAvailable(option.pendingValue());
+                    acoustics.setAvailable(option.pendingValue());
+                })
                 .build();
 
         return YetAnotherConfigLib.createBuilder()
                 .title(Component.translatable(PREFIX + "title"))
                 .category(ConfigCategory.createBuilder()
                         .name(Component.translatable(PREFIX + "category"))
-                        .option(quality).option(sounds).option(volume)
+                        .option(quality).option(sounds).option(volume).option(acoustics)
                         .build())
                 .save(() -> {
                     try {

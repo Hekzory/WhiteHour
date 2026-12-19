@@ -12,8 +12,8 @@ import time
 import zipfile
 from pathlib import Path
 
-from report import SCENES
 import motion
+from report import SCENES
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
@@ -387,7 +387,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
             results["uiFallback"] = data["fallback"]
         save_scene(client, output, scene)
     for route in motion.ROUTES:
-        for step in range(motion.STEPS):
+        for step in range(motion.frame_count(route)):
             name = f"{route}_{step}.png"
             shutil.copyfile(client / name, output / name)
     shutil.copyfile(client / "echo-trace.json", output / "echo-trace.json")

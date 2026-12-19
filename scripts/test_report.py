@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
 
@@ -105,10 +106,10 @@ class ComparisonTests(unittest.TestCase):
 
     def test_motion_compares_signed_changes_and_keeps_still_metrics(self):
         for route in motion.ROUTES:
-            for i in range(motion.STEPS):
+            for i in range(motion.frame_count(route)):
                 # Identical camera motion cancels. A residual that flips from +12 to -12 should register.
                 for side in ("base", "head"):
-                    gray = 50 + 10 * i
+                    gray = 50 + 10 * (i % motion.STEPS)
                     if side == "head":
                         gray += 12 if i < 2 else -12
                     Image.new("L", (192, 96), gray).save(self.folder / side / f"{route}_{i}.png")
@@ -120,7 +121,7 @@ class ComparisonTests(unittest.TestCase):
         html = (self.output / "index.html").read_text()
         self.assertEqual(html.count('type="range"'), len(motion.ROUTES))
         for route, (scene, title) in motion.ROUTES.items():
-            self.assertEqual(len(stats[route]), motion.STEPS - 1)
+            self.assertEqual(len(stats[route]), motion.frame_count(route) - 1)
             self.assertEqual(stats[route][:2], [[10, 10, 0], [10, 14, 1]])
             self.assertEqual(changes[scene], [int(scene == "fog"), 192 * 96])
             self.assertIn(f'id="motion-{route}"', html)
@@ -132,8 +133,23 @@ class ComparisonTests(unittest.TestCase):
             with Image.open(self.output / f"{scene}.png") as strip:
                 self.assertGreater(strip.height, 96 + 22 + 4)
         self.assertIn("Peak motion mismatch   100.00%", html)
+        self.assertIn('id="motion-road" data-delay="50"', html)
+        self.assertIn('src="road_60.png"', html)
         writes, _ = self.publish([[]])
         self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
+
+    def test_road_moves_every_frame_without_more_teleports(self):
+        commands, shots = [], []
+        motion.road(self.folder, lambda line, _: commands.append(line), shots.append)
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(shots, ["road_60"])
+        request = json.loads((self.folder / "pose.json").read_text())
+        path = request["path"]
+        self.assertEqual(len(path), 61)
+        expected = ([0, 0, 0.2, 0, 0], [0.2, 0, 0, 0, 0], [0, 0, 0, 1.5, 0])
+        for i, (start, end) in enumerate(pairwise(path)):
+            delta = [round(end[key] - start[key], 5) for key in ("x", "y", "z", "yaw", "pitch")]
+            self.assertEqual(delta, expected[i // 20])
 
     def test_incomplete_or_resized_motion_is_rejected(self):
         with patch.dict(motion.ROUTES, {"route": ("water", "River")}, clear=True):

@@ -25,21 +25,35 @@ final class DensityField implements AutoCloseable {
     private static final RenderPassLayout LAYOUT =
             RenderPassLayout.simple("White Hour density", GpuFormat.RGBA16_FLOAT);
     private final RenderPipeline pipeline;
+    private final RenderPipeline resolve;
     private GpuTextureView current;
     private GpuTextureView previous;
+    private GpuTextureView display;
     private FieldFrame frame;
+    private FieldFrame prior;
+    private float resolvedAt = -1;
 
     DensityField(Identifier shader) {
+        pipeline = pipeline(shader, false);
+        resolve = pipeline(shader, true);
+    }
+
+    private static RenderPipeline pipeline(Identifier shader, boolean interpolate) {
         var uniforms = BindGroupLayout.builder()
                 .withUniform("Volume", UniformType.UNIFORM_BUFFER)
-                .withUniform("Noise", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("Roof", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Previous", UniformType.COMBINED_IMAGE_SAMPLER);
-        pipeline = RenderPipeline.builder()
-                .withLocation(Identifier.fromNamespaceAndPath("whitehour", "pipeline/density"))
+        if (interpolate) {
+            uniforms.withUniform("Density", UniformType.COMBINED_IMAGE_SAMPLER);
+        } else {
+            uniforms.withUniform("Noise", UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("Roof", UniformType.COMBINED_IMAGE_SAMPLER)
+                    .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER);
+        }
+        return RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath("whitehour",
+                        interpolate ? "pipeline/resolve" : "pipeline/density"))
                 .withVertexShader(shader).withFragmentShader(shader)
-                .withShaderDefine("BUILD_FIELD")
+                .withShaderDefine(interpolate ? "BLEND_FIELD" : "BUILD_FIELD")
                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
                 .withBindGroupLayout(uniforms.build())
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
@@ -53,29 +67,55 @@ final class DensityField implements AutoCloseable {
                 GpuFormat.RGBA16_FLOAT, SIDE, SIDE, 1, 1));
     }
 
-    void parameters(ByteBuffer data, FieldFrame next, Vec3 eye) {
+    void parameters(ByteBuffer data, FieldFrame next, Vec3 eye, float fraction) {
+        FieldFrame from = next != null && next.equals(frame) ? prior : frame;
         if (next == null) {
             data.putLong(0).putLong(0);
         } else {
             data.putFloat((float) (eye.x - next.x())).putFloat((float) (eye.y - next.y()))
-                    .putFloat((float) (eye.z - next.z())).putFloat(1);
+                    .putFloat((float) (eye.z - next.z())).putFloat(1 + next.previousWeight(from, fraction));
         }
-        int elapsed = next == null ? 0 : next.elapsed(frame);
+        int elapsed = next == null ? 0 : next.elapsed(from);
         if (elapsed == 0) {
             data.putLong(0).putLong(0);
         } else {
-            data.putFloat(next.x() - frame.x()).putFloat(next.y() - frame.y())
-                    .putFloat(next.z() - frame.z()).putFloat(elapsed);
+            data.putFloat(next.x() - from.x()).putFloat(next.y() - from.y())
+                    .putFloat(next.z() - from.z()).putFloat(elapsed);
         }
     }
 
-    GpuTextureView update(FieldFrame next, GpuDevice device, CommandEncoder encoder, GpuBufferSlice parameters,
-                          GpuTextureView noise, GpuTextureView roof, GpuTextureView currents) {
+    GpuTextureView update(FieldFrame next, float fraction, GpuDevice device, CommandEncoder encoder,
+                          GpuBufferSlice parameters, GpuTextureView noise, GpuTextureView roof, GpuTextureView currents) {
         if (next == null) {
-            frame = null;
+            prior = frame = null;
             return noise;
         }
-        if (next.equals(frame)) return current;
+        if (!next.equals(frame)) {
+            advance(device, encoder, parameters, noise, roof, currents);
+            prior = frame;
+            frame = next;
+            resolvedAt = -1;
+        }
+        if (frame.previousWeight(prior, fraction) == 0) return current;
+        if (resolvedAt == fraction) return display;
+        // Blend once per voxel rather than reading both volumes for every ray.
+        // Never feed the interpolated result back into the simulation.
+        if (display == null) display = create(device);
+        var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        try (var pass = encoder.createRenderPass(() -> "White Hour temporal resolve", LAYOUT, display)) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(resolve, pass.activeSubpass()));
+            pass.setUniform("Projection", RenderSystem.getProjectionMatrixBuffer());
+            pass.setUniform("Volume", parameters);
+            pass.setUniform("Density", current, nearest);
+            pass.setUniform("Previous", previous, nearest);
+            pass.draw(3, 1, 0, 0);
+        }
+        resolvedAt = fraction;
+        return display;
+    }
+
+    private void advance(GpuDevice device, CommandEncoder encoder, GpuBufferSlice parameters,
+                         GpuTextureView noise, GpuTextureView roof, GpuTextureView currents) {
         GpuTextureView output = previous != null ? previous : create(device);
         var linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         try (var pass = encoder.createRenderPass(() -> "White Hour density", LAYOUT, output)) {
@@ -90,8 +130,6 @@ final class DensityField implements AutoCloseable {
         }
         previous = current;
         current = output;
-        frame = next;
-        return current;
     }
 
     private static void release(GpuTextureView view) {
@@ -104,8 +142,10 @@ final class DensityField implements AutoCloseable {
     @Override public void close() {
         release(current);
         release(previous);
+        release(display);
         current = null;
         previous = null;
-        frame = null;
+        display = null;
+        prior = frame = null;
     }
 }

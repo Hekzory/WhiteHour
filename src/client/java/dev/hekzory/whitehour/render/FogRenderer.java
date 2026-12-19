@@ -163,7 +163,8 @@ public final class FogRenderer {
         if (share) ensureGrid(device, depth);
         var map = air.terrain();
         FieldFrame field = strength > 0 && camera.pos.y < ceiling + 28 && map != null
-                ? FieldFrame.at(camera.pos, level.gameTime, ClientFog.pattern(), ClientFog.windSeed(),
+                ? FieldFrame.at(camera.pos, FieldFrame.sampleTick(level.gameTime, level.worldPartialTicks),
+                        ClientFog.pattern(), ClientFog.windSeed(),
                         map.heights(), map.currents()) : null;
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         GpuBufferSlice parameters;
@@ -173,7 +174,7 @@ public final class FogRenderer {
             parameters = mapped.slice();
         }
 
-        var volume = density.update(field, device, encoder, parameters, noiseView, roofView, flowView);
+        var volume = density.update(field, level.worldPartialTicks, device, encoder, parameters, noiseView, roofView, flowView);
         if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, volume, null);
         draw(encoder, parameters, target.getColorTextureView(), depth, roofView, flowView, shadowView, volume,
                 share ? grid : noiseView);
@@ -290,8 +291,8 @@ public final class FogRenderer {
             data.putFloat(light.lastPulse() + (light.pulse() - light.lastPulse()) * level.worldPartialTicks).putFloat(0);
         }
         data.position(data.position() + 48 * (LocalLights.LIMIT - air.lights().size()));
-        density.parameters(data, field, pos);
-        double whole = level.gameTime & 2097151;
+        density.parameters(data, field, pos, level.worldPartialTicks);
+        double whole = field == null ? 0 : field.tick() & 2097151;
         data.putFloat(drift(whole, dx)).putFloat(drift(whole, dz));
         data.putFloat((float) dx / 16384).putFloat((float) dz / 16384);
     }

@@ -23,4 +23,14 @@ record FieldFrame(int x, int y, int z, long tick, MistPattern pattern, int seed,
         long ticks = tick - before.tick;
         return ticks > 0 && ticks <= 3 ? (int) ticks : 0;
     }
+
+    // At an integer tick use that exact volume. Between ticks the renderer
+    // predicts the next one and resolves the pair at the display time.
+    static long sampleTick(long tick, float fraction) {
+        return fraction > 0 ? tick + 1 : tick;
+    }
+
+    float previousWeight(FieldFrame before, float fraction) {
+        return fraction > 0 && fraction < 1 && elapsed(before) == 1 ? 1 - fraction : 0;
+    }
 }

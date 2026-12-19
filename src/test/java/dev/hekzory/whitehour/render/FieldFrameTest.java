@@ -54,4 +54,18 @@ class FieldFrameTest {
         assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 5, heights, currents).elapsed(old));
         assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.DEEP, 4, heights, currents).elapsed(old));
     }
+
+    @Test void interpolateBetweenAdjacentSamplesButNeverAcrossACut() {
+        assertEquals(31, FieldFrame.sampleTick(31, 0));
+        assertEquals(32, FieldFrame.sampleTick(31, 0.25f));
+        assertEquals(32, FieldFrame.sampleTick(31, 1));
+        var old = at(0, 72, 0, 31);
+        var next = at(4, 72, 0, 32);
+        assertEquals(0, next.previousWeight(old, 0));
+        assertEquals(0.75f, next.previousWeight(old, 0.25f));
+        assertEquals(0, next.previousWeight(old, 1));
+        assertEquals(0, next.previousWeight(null, 0.25f));
+        assertEquals(0, next.previousWeight(at(-4, 72, 0, 31), 0.25f));
+        assertEquals(0, next.previousWeight(at(0, 72, 0, 30), 0.25f));
+    }
 }

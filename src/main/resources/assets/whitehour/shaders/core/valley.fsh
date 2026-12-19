@@ -1,6 +1,10 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
+#ifdef BLEND_FIELD
+uniform sampler2D Density;
+uniform sampler2D Previous;
+#else
 uniform sampler2D Noise;
 uniform sampler2D Roof;
 uniform sampler2D Currents;
@@ -12,6 +16,7 @@ uniform sampler2D Density;
 uniform sampler2D WardDepth;
 #ifndef INTEGRATE_GRID
 uniform sampler2D Grid;
+#endif
 #endif
 #endif
 
@@ -33,7 +38,7 @@ layout(std140) uniform Volume {
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
     vec4 Lanterns[8];
     vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
-    vec4 Field;     // eye relative to atlas centre, enabled
+    vec4 Field;     // eye relative to atlas centre, 0 when off or 1 + prior weight
     vec4 History;   // shift since previous atlas, elapsed ticks
     vec4 Transport; // wind at integer tick, displacement per tick
 };
@@ -43,6 +48,26 @@ layout(location = 1) in vec4 nearPoint;
 layout(location = 2) flat in vec3 lens;
 layout(location = 0) out vec4 fog;
 
+#ifdef BLEND_FIELD
+void main() {
+    // Both origins snap to multiples of the voxel size, so reprojection
+    // needs just one fetch. Reject newly uncovered cells instead of
+    // borrowing density from an adjacent slice or another height.
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    vec4 now = texelFetch(Density, at, 0);
+    fog = now;
+    ivec2 tile = at / 80;
+    int slice = tile.y * 8 + tile.x;
+    ivec3 cell = ivec3(at.x % 80, slice % 32, at.y % 80);
+    cell += ivec3(History.xyz * (slice < 32 ? 2.0 : 0.5));
+    if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, ivec3(80, 32, 80)))) return;
+    int oldSlice = cell.y + (slice < 32 ? 0 : 32);
+    ivec2 source = ivec2(oldSlice % 8, oldSlice / 8) * 80 + cell.xz;
+    vec4 old = texelFetch(Previous, source, 0);
+    vec4 weight = (Field.w - 1.0) * (1.0 - smoothstep(0.055, 0.16, abs(old - now)));
+    fog = mix(now, old, weight);
+}
+#else
 // All positions in the uniform block are relative to the unbobbed camera.
 // March from the optical centre in that same frame of reference.
 vec3 rayOrigin;
@@ -200,7 +225,7 @@ vec2 advect(vec2 fresh, vec3 delta, vec3 relative, vec2 upstream, Surface ground
     vec2 parcel = volumeAt(Previous, source, false).zw;
     // Replenishment from the analytic field controls diffusion and keeps
     // an isolated parcel from persisting through a sudden change in flow.
-    float carry = interior * openAir * pow(0.84, History.w);
+    float carry = interior * openAir * pow(0.52, History.w);
     return fresh + carry * clamp(parcel - fresh, vec2(-0.085), vec2(0.085));
 }
 
@@ -958,4 +983,5 @@ void main() {
     fog = vec4(scattering, 1.0 - transmission) + transmission * fog;
 #endif
 }
+#endif
 #endif

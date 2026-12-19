@@ -56,9 +56,9 @@ def echo_timeline(path, width):
     return panel, len(trace["echo"])
 
 
-def pixels(base, head, output):
+def compare_images(base, head):
     """Count all visible RGB differences at native resolution. Amplify only the preview."""
-    from PIL import Image, ImageChops, ImageDraw, ImageFont
+    from PIL import Image, ImageChops
 
     with Image.open(base, formats=["PNG"]) as before, Image.open(head, formats=["PNG"]) as after:
         if before.size != after.size:
@@ -73,6 +73,14 @@ def pixels(base, head, output):
         delta.point(lambda v: min(255, v * 3)),
         delta.point(lambda v: v),
     ))
+    return (left, right, heat), changed
+
+
+def pixels(base, head, output):
+    from PIL import Image, ImageDraw, ImageFont
+
+    (left, right, heat), changed = compare_images(base, head)
+    width, height = left.size
     total = width * height
     if base.stem.startswith("jade_"):
         # GUI scale 2 holds the tooltip at the top centre even in a 1080p run.
@@ -106,6 +114,97 @@ def pixels(base, head, output):
                             spacing=margin, anchor="mm", align="center")
     strip.save(output)
     return changed, total
+
+
+def motion_strip(folder, route, title, steps, width):
+    """Keep the original frames for playback. Only downsample the contact sheet."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageStat
+
+    size = max(8, width // 90)
+    font = ImageFont.load_default(size=size)
+    gap = max(2, size // 4)
+    gutter = 6 * size
+    thumb = (width - gutter) // steps - gap
+    previous = None
+    jumps = []
+    for i in range(steps):
+        name = f"{route}_{i}.png"
+        (before, after, diff), _ = compare_images(folder / "base" / name, folder / "head" / name)
+        if not i:
+            frame_size = before.size
+            height = round(thumb * before.height / before.width)
+            strip = Image.new("RGB", (width, 3 * (height + gap) + 4 * size), "#17292e")
+            draw = ImageDraw.Draw(strip)
+            draw.text((gap, size), f"Motion / {title}", fill="#f0bf80", font=font, anchor="lm")
+            for row, label in enumerate(("Before", "After", "Difference")):
+                mid = 2 * size + row * (height + gap) + height // 2
+                draw.text((gap, mid), label, fill="#dbeddc", font=font, anchor="lm")
+        elif before.size != frame_size:
+            raise ValueError(f"{name} has different dimensions along the route")
+        diff.save(folder / "report" / name)
+        x = gutter + i * (thumb + gap)
+        for row, panel in enumerate((before, after, diff)):
+            strip.paste(panel.resize((thumb, height), Image.Resampling.LANCZOS), (x, 2 * size + row * (height + gap)))
+
+        # Track the signed luma residual in two channels so an edge that flips
+        # from brighter to darker counts even when the absolute diff is unchanged.
+        a, b = before.convert("L"), after.convert("L")
+        means = [ImageStat.Stat(frame).mean[0] for frame in (a, b)]
+        pos, neg = ImageChops.subtract(b, a), ImageChops.subtract(a, b)
+        label = "1"
+        if previous is not None:
+            last, plus, minus = previous
+            change = ImageChops.add(ImageChops.difference(pos, plus), ImageChops.difference(neg, minus))
+            mismatch = sum(change.histogram()[24:]) / (change.width * change.height)
+            jumps.append([abs(means[0] - last[0]), abs(means[1] - last[1]), mismatch])
+            label = f"{i + 1}   {mismatch:.2%}"
+        draw.text((x + thumb // 2, strip.height - size), label, fill="#b4ccc5", font=font, anchor="mm")
+        previous = means, pos, neg
+
+    summary = motion_summary(jumps)
+    draw.text((width - gap, size), summary, fill="#dbeddc", font=font, anchor="rm")
+    return strip, jumps
+
+
+def motion_summary(jumps):
+    before, after, mismatch = map(max, zip(*jumps))
+    return f"Peak brightness jump   {before:.2f} to {after:.2f} / 255   |   Peak motion mismatch   {mismatch:.2%}"
+
+
+def attach_motion(folder):
+    from PIL import Image
+    from motion import ROUTES, STEPS
+
+    # Historical comparisons have no paths. Reject a partial capture once any frame exists.
+    if not any((folder / side / f"{route}_{i}.png").exists()
+               for route in ROUTES for side in ("base", "head") for i in range(STEPS)):
+        return {}
+    players = {}
+    stats = {}
+    for scene in SCENES:
+        routes = [(key, title) for key, (parent, title) in ROUTES.items() if parent == scene]
+        if not routes:
+            continue
+        output = folder / "report" / f"{scene}.png"
+        with Image.open(output) as still:
+            strips = [still]
+            players[scene] = []
+            for route, title in routes:
+                strip, stats[route] = motion_strip(folder, route, title, STEPS, still.width)
+                strips.append(strip)
+                players[scene].append(player(route, title, stats[route]))
+            joined = Image.new("RGB", (still.width, sum(panel.height for panel in strips)))
+            y = 0
+            for panel in strips:
+                joined.paste(panel, (0, y))
+                y += panel.height
+        joined.save(output)
+        # GitHub limits each attachment. Keep the measurements and raw frames at native resolution.
+        while output.stat().st_size >= 10 * 1024 * 1024:
+            joined = joined.resize((joined.width * 3 // 4, joined.height * 3 // 4), Image.Resampling.LANCZOS)
+            joined.save(output)
+    (folder / "report" / "motion.json").write_text(json.dumps(stats))
+    return players
 
 
 def load_metrics(folder):
@@ -185,7 +284,58 @@ def markdown(caption, data, notes):
     return "\n".join(lines) + "\n\n" + "\n\n".join(notes) + "\n"
 
 
-def gallery(caption, data, notes):
+def player(route, title, jumps):
+    """Use relative image URLs so the unpacked report works offline."""
+    frames = len(jumps) + 1
+    html = [f'<article id="motion-{route}"><h3>{escape(title)}</h3><p>{motion_summary(jumps)}</p>',
+            '<div class="controls"><button type="button">Play</button>',
+            f'<input aria-label="{escape(title)} frame" type="range" min="1" max="{frames}" value="1">',
+            f'<output>1 / {frames}</output></div>']
+    for i in range(frames):
+        hidden = " hidden" if i else ""
+        html.append(f'<div class="pose"{hidden}>')
+        for caption, directory in (("Before", "../base/"), ("After", "../head/"), ("Pixel difference", "")):
+            path = f"{directory}{route}_{i}.png"
+            html.append(f'<a href="{path}">{caption}<img loading="lazy" src="{path}" '
+                        f'alt="{escape(title)}, {caption}, frame {i + 1}"></a>')
+        if i:
+            left, right, mismatch = jumps[i - 1]
+            label = f"Brightness jump   {left:.2f} to {right:.2f} / 255   |   Motion mismatch   {mismatch:.2%}"
+        else:
+            label = "First frame"
+        html.append(f'<small>{label}</small></div>')
+    return "\n".join([*html, "</article>"])
+
+
+CONTROLS = """<script>
+for (const player of document.querySelectorAll("article")) {
+  const frames = player.querySelectorAll(".pose");
+  const slider = player.querySelector("input"), button = player.querySelector("button");
+  let timer;
+  function show(index) {
+    frames.forEach((frame, i) => frame.hidden = i !== index);
+    slider.value = index + 1;
+    player.querySelector("output").value = (index + 1) + " / " + frames.length;
+  }
+  function pause() {
+    clearInterval(timer);
+    timer = null;
+    button.textContent = "Play";
+  }
+  slider.oninput = () => {
+    pause();
+    show(slider.valueAsNumber - 1);
+  };
+  button.onclick = () => {
+    if (timer) return pause();
+    button.textContent = "Pause";
+    timer = setInterval(() => show(slider.valueAsNumber % frames.length), 700);
+  };
+}
+</script>"""
+
+
+def gallery(caption, data, notes, players):
     html = ["""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>White Hour · Frame comparison</title>
@@ -195,6 +345,13 @@ h1,h2{font-weight:550;letter-spacing:-.03em}p{color:#b4ccc5}div{overflow:auto}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
 td,th{padding:.75em;text-align:right;border-bottom:1px solid #3c5157}td:first-child,th:first-child{text-align:left}
 a{color:#c3efbd}img{width:100%;display:block}section{margin-block:3rem}
+article{background:#17292e;padding:1em;margin-block:1em;border-radius:8px;font-variant-numeric:tabular-nums}
+h3{margin:0;color:#f0bf80}.controls{display:flex;align-items:center;gap:1em;margin-bottom:1em}
+input{flex:1;min-width:0;accent-color:#c3efbd}button{background:#c3efbd;border:0;border-radius:4px;
+color:#101c22;cursor:pointer;font:inherit;width:5em;padding:.35em}
+.pose:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1em}
+.pose img{aspect-ratio:16/9;object-fit:contain}
+small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden]){grid-template-columns:1fr}}
 </style><h1>White Hour · Frame comparison</h1>""", f"<p>{escape(caption)}</p>", "<div><table>"]
     for row, tag in [(HEADINGS, "th"), *((values, "td") for values in data)]:
         html.append("<tr>" + "".join(f"<{tag}>{escape(val)}</{tag}>" for val in row) + "</tr>")
@@ -202,7 +359,11 @@ a{color:#c3efbd}img{width:100%;display:block}section{margin-block:3rem}
     html.extend(f"<p>{escape(note)}</p>" for note in notes)
     for scene, name in SCENES.items():
         html.append(f'<section id="{scene}"><h2>{name}</h2><a href="{scene}.png">'
-                    f'<img src="{scene}.png" alt="{name} before, after and pixel difference"></a></section>')
+                    f'<img src="{scene}.png" alt="{name} before, after and pixel difference"></a>')
+        html.extend(players.get(scene, []))
+        html.append("</section>")
+    if players:
+        html.append(CONTROLS)
     return "\n".join(html) + "\n</html>\n"
 
 
@@ -214,9 +375,17 @@ def generate(folder):
         filename = f"{scene}.png"
         changes[scene] = pixels(folder / "base" / filename, folder / "head" / filename, output / filename)
     (output / "changes.json").write_text(json.dumps(changes))
-    report = summary(folder)
-    (output / "report.md").write_text(markdown(*report))
-    (output / "index.html").write_text(gallery(*report))
+    players = attach_motion(folder)
+    caption, data, notes = summary(folder)
+    if players:
+        notes.append(
+            "Motion strips show matched camera positions from left to right, outside the timed scenes. "
+            "Brightness jump measures the absolute change in mean luma between consecutive positions. "
+            "Motion mismatch gives the share of pixels where that step's signed luma change differs between "
+            "builds by at least 24 out of 255. Peaks can reflect intentional changes as well as flicker."
+        )
+    (output / "report.md").write_text(markdown(caption, data, notes))
+    (output / "index.html").write_text(gallery(caption, data, notes, players))
 
 
 if __name__ == "__main__":

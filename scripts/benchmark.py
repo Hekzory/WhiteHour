@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 from report import SCENES
+import motion
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
@@ -358,6 +359,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 landscape(check, patterns, shot)
                 companion(directory, runtime, jars, port, check, patterns, shot)
                 shore(check, patterns, shot)
+                motion.capture(client, check, shot, lambda: set_phase(check, patterns))
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -382,6 +384,10 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
         save_scene(client, output, scene)
+    for route in motion.ROUTES:
+        for step in range(motion.STEPS):
+            name = f"{route}_{step}.png"
+            shutil.copyfile(client / name, output / name)
     shutil.copyfile(client / "echo-trace.json", output / "echo-trace.json")
     (output / "metrics.json").write_text(json.dumps(results, indent=2))
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import benchmark
+import motion
 import report
 import report_comment as comment
 from PIL import Image
@@ -101,6 +102,49 @@ class ComparisonTests(unittest.TestCase):
         with Image.open(self.folder / "base/water.png") as strip:
             self.assertEqual(strip.getpixel((112, 95)), (0, 0, 0))
             self.assertEqual(strip.getpixel((112, 96)), (180, 218, 255))
+
+    def test_motion_compares_signed_changes_and_keeps_still_metrics(self):
+        for route in motion.ROUTES:
+            for i in range(motion.STEPS):
+                # Identical camera motion cancels. A residual that flips from +12 to -12 should register.
+                for side in ("base", "head"):
+                    gray = 50 + 10 * i
+                    if side == "head":
+                        gray += 12 if i < 2 else -12
+                    Image.new("L", (192, 96), gray).save(self.folder / side / f"{route}_{i}.png")
+        report.generate(self.folder)
+        stats = json.loads((self.output / "motion.json").read_text())
+        self.assertEqual(set(stats), set(motion.ROUTES))
+        changes = json.loads((self.output / "changes.json").read_text())
+        self.assertEqual(set(changes), set(report.SCENES))
+        html = (self.output / "index.html").read_text()
+        self.assertEqual(html.count('type="range"'), len(motion.ROUTES))
+        for route, (scene, title) in motion.ROUTES.items():
+            self.assertEqual(len(stats[route]), motion.STEPS - 1)
+            self.assertEqual(stats[route][:2], [[10, 10, 0], [10, 14, 1]])
+            self.assertEqual(changes[scene], [int(scene == "fog"), 192 * 96])
+            self.assertIn(f'id="motion-{route}"', html)
+            self.assertIn(title, html)
+            for source in ("../base/", "../head/", ""):
+                self.assertIn(f'src="{source}{route}_1.png"', html)
+            with Image.open(self.output / f"{route}_1.png") as heat:
+                self.assertEqual(heat.getpixel((0, 0)), (96, 36, 12))
+            with Image.open(self.output / f"{scene}.png") as strip:
+                self.assertGreater(strip.height, 96 + 22 + 4)
+        self.assertIn("Peak motion mismatch   100.00%", html)
+        writes, _ = self.publish([[]])
+        self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
+
+    def test_incomplete_or_resized_motion_is_rejected(self):
+        with patch.dict(motion.ROUTES, {"route": ("water", "River")}, clear=True):
+            for side in ("base", "head"):
+                Image.new("L", (192, 96)).save(self.folder / side / "route_0.png")
+            with self.assertRaises(FileNotFoundError):
+                report.generate(self.folder)
+            for side in ("base", "head"):
+                Image.new("L", (96, 48)).save(self.folder / side / "route_1.png")
+            with self.assertRaisesRegex(ValueError, "different dimensions"):
+                report.generate(self.folder)
 
     def test_jade_previews_focus_on_the_tooltip_but_count_the_whole_frame(self):
         for scene in ("jade_gauge", "jade_lantern"):

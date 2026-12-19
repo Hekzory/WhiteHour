@@ -1,15 +1,22 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.illusion.IllusionSite;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.random.RandomGenerator;
 import net.minecraft.world.phys.Vec3;
 
 /** One server-side schedule per exposed player. Only the chosen cue goes over the wire. */
 final class IllusionSchedule {
-    private static final List<String> SOUNDS = List.of("parallel", "creak", "memory", "bell", "silence", "presence");
+    @FunctionalInterface
+    interface Survey {
+        Set<IllusionSite> around(boolean landmarks);
+    }
+
+    private static final List<String> SOUNDS = List.of("parallel", "creak", "rockfall", "memory", "bell", "silence", "presence");
     private final Map<String, Long> ready = new HashMap<>();
     private Vec3 previous;
     private String last;
@@ -26,7 +33,7 @@ final class IllusionSchedule {
     }
 
     String tick(ServerConfig config, MistPattern pattern, RandomGenerator random, long now, int elapsed,
-                Vec3 position, boolean onFoot, float confusion) {
+                Vec3 position, boolean onFoot, float confusion, Survey survey) {
         if (previous == null || position.distanceToSqr(previous) > 16 * 16) {
             previous = position;
             walking = 0;
@@ -46,9 +53,9 @@ final class IllusionSchedule {
         String cue;
         if (echoUntil != 0) {
             if (moving && now < echoUntil) return null;
-            cue = stopped && now <= echoUntil ? "footsteps" : choose(config, random, now, confusion, false);
+            cue = stopped && now <= echoUntil ? "footsteps" : choose(config, random, now, survey, confusion, false);
         } else {
-            cue = choose(config, random, now, confusion, stopped || walking >= 12);
+            cue = choose(config, random, now, survey, confusion, stopped || walking >= 12);
             if (cue.equals("footsteps") && !stopped) {
                 echoUntil = now + 120;
                 return null;
@@ -80,22 +87,32 @@ final class IllusionSchedule {
         return !cue.equals(last) && now >= ready.getOrDefault(cue, 0L);
     }
 
-    private String choose(ServerConfig config, RandomGenerator random, long now, float confusion, boolean canEcho) {
+    private String choose(ServerConfig config, RandomGenerator random, long now, Survey survey,
+                          float confusion, boolean canEcho) {
         if (confusion >= 0.60f && config.silhouettes && soundsSinceFigure > 0
                 && (soundsSinceFigure >= 3 || random.nextInt(3) == 0)) {
-            var figures = IllusionCue.VISUAL.stream().filter(cue -> available(cue, now)).toList();
+            var figures = new ArrayList<String>();
+            var landmarks = survey.around(true);
+            for (String cue : IllusionCue.VISUAL) add(figures, cue, now, landmarks);
             if (!figures.isEmpty()) return figures.get(random.nextInt(figures.size()));
         }
         var sounds = new ArrayList<String>();
-        if (available("rustle", now)) sounds.add("rustle");
+        var nearby = survey.around(false);
+        add(sounds, "rustle", now, nearby);
         if (canEcho && available("footsteps", now)) sounds.add("footsteps");
         if (confusion >= 0.40f) {
             for (String cue : SOUNDS) {
                 if (cue.equals("presence") && confusion < 0.80f) continue;
-                if (available(cue, now)) sounds.add(cue);
+                add(sounds, cue, now, nearby);
             }
         }
         // At low disorientation there may be no new sound ready yet.
         return sounds.isEmpty() ? "silence" : sounds.get(random.nextInt(sounds.size()));
+    }
+
+    private void add(List<String> pool, String cue, long now, Set<IllusionSite> sites) {
+        if (!available(cue, now)) return;
+        int weight = IllusionSite.weight(cue, sites);
+        for (int i = 0; i < weight; i++) pool.add(cue);
     }
 }

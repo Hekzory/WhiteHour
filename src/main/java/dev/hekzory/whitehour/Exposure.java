@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.illusion.IllusionSite;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.HashMap;
 import java.util.List;
@@ -88,7 +89,8 @@ final class Exposure {
         if (elapsed > 0 && player.isAlive()) {
             var schedule = SCHEDULES.computeIfAbsent(id, key -> new IllusionSchedule());
             String cue = schedule.tick(config, weather.pattern, RANDOM, activeTicks(), elapsed, player.position(),
-                    player.onGround() && !player.isPassenger(), value.disorientation());
+                    player.onGround() && !player.isPassenger(), value.disorientation(),
+                    landmarks -> IllusionSite.survey(player, landmarks, ceiling()));
             if (cue != null && ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) {
                 ServerPlayNetworking.send(player, new IllusionCue(cue));
             }

@@ -1,6 +1,9 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.illusion.IllusionSite;
+import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.Random;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
@@ -8,12 +11,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class IllusionScheduleTest {
+    private static final IllusionSchedule.Survey FIELD = landmarks -> landmarks
+            ? Set.of(IllusionSite.TREE, IllusionSite.SIGN) : Set.of(IllusionSite.GRASS);
+
     private final ServerConfig config = new ServerConfig();
     private final IllusionSchedule schedule = new IllusionSchedule();
     private final Random random = new Random(1984);
 
     private String tick(long now, double x, float confusion) {
-        return schedule.tick(config, MistPattern.NORMAL, random, now, 5, new Vec3(x, 70, 0), true, confusion);
+        return schedule.tick(config, MistPattern.NORMAL, random, now, 5, new Vec3(x, 70, 0), true, confusion, FIELD);
     }
 
     @Test void stoppingAfterWalkingCanTriggerAnEchoBeforeTheFallback() {
@@ -90,7 +96,7 @@ class IllusionScheduleTest {
                 for (int t = 0; t < config.whiteoutSeconds * 20; t += 5) {
                     if (t % 120 < 80) x++;
                     float confusion = Math.min(1, t / (20f * config.disorientationSeconds));
-                    String cue = schedule.tick(config, pattern, rng, t, 5, new Vec3(x, 70, 0), true, confusion);
+                    String cue = schedule.tick(config, pattern, rng, t, 5, new Vec3(x, 70, 0), true, confusion, FIELD);
                     if (cue == null) continue;
                     assertNotEquals(previous, cue);
                     if (cue.equals("footsteps")) assertEquals(80, t % 120);
@@ -144,13 +150,46 @@ class IllusionScheduleTest {
         for (boolean enabled : new boolean[]{true, false}) {
             config.silhouettes = enabled;
             var cues = new HashSet<String>();
-            for (int i = 0; i < 200; i++) {
+            // Landmark weighting makes the less common figures rarer in this forest.
+            for (int i = 0; i < 1000; i++) {
                 String cue = tick(time += 2500, 0, 1);
                 assertTrue(IllusionCue.NAMES.contains(cue));
                 cues.add(cue);
             }
             for (String cue : IllusionCue.VISUAL) assertEquals(enabled, cues.contains(cue), cue);
             assertTrue(cues.contains("presence"));
+        }
+    }
+
+    @Test void inspectOnlyWhenDueAndRespectTheLocalSetting() {
+        var seen = new HashSet<String>();
+        int[] scans = {0};
+        for (long t = 0; t < 180_000; t += 5) {
+            var cue = schedule.tick(config, MistPattern.NORMAL, random, t, 5, Vec3.ZERO, false, 1, visual -> {
+                scans[0]++;
+                return visual ? Set.of(IllusionSite.TREE) : Set.of(IllusionSite.STONE);
+            });
+            if (cue != null) seen.add(cue);
+        }
+        assertTrue(scans[0] < 300);
+        assertTrue(seen.containsAll(Set.of("watcher", "rockfall")));
+        assertFalse(seen.contains("waiting") || seen.contains("rustle") || seen.contains("creak"));
+    }
+
+    @Test void preferStrongLocalCluesAndLeaveSilenceIfThereIsNoMatch() {
+        var empty = EnumSet.noneOf(IllusionSite.class);
+        assertNull(schedule.tick(config, MistPattern.NORMAL, random, 0, 5, Vec3.ZERO, true, 0.3f, v -> empty));
+        assertEquals("silence", schedule.tick(config, MistPattern.NORMAL, random, 100, 5, Vec3.ZERO, true, 0.3f, v -> empty));
+        for (var site : IllusionSite.values()) {
+            var places = Set.of(site);
+            switch (site) {
+                case SIGN -> assertTrue(IllusionSite.weight("waiting", places) > 1);
+                case DOOR, GATE, HATCH -> assertTrue(IllusionSite.weight("creak", places) > 1);
+                case WATER, LEAVES -> assertTrue(IllusionSite.weight("rustle", places) > 1);
+                case STABLE -> assertTrue(IllusionSite.weight("presence", places) > 1);
+                case PLANKS, STAIRS -> assertTrue(IllusionSite.weight("parallel", places) > 1);
+                default -> { }
+            }
         }
     }
 }

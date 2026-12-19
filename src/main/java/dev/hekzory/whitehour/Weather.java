@@ -15,6 +15,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 /** One clock for the whole save, independent of the daylight cycle and weather. */
 final class Weather extends SavedData {
     private static final RandomGenerator RANDOM = RandomGenerator.getDefault();
+    private static final int RISE_TICKS = 20 * 20;
 
     static final Codec<Weather> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.fieldOf("phase").forGetter(w -> w.phase.id()),
@@ -22,6 +23,7 @@ final class Weather extends SavedData {
             Codec.LONG.fieldOf("active_ticks").forGetter(w -> w.activeTicks),
             Codec.LONG.fieldOf("clear_ticks").forGetter(w -> w.clearTicks),
             Codec.LONG.optionalFieldOf("cleared_at", -1L).forGetter(w -> w.clearedAt),
+            Codec.intRange(0, RISE_TICKS).optionalFieldOf("rise_ticks", -1).forGetter(w -> w.riseTicks),
             Codec.INT.fieldOf("ceiling").forGetter(w -> w.ceiling),
             Codec.INT.fieldOf("dense_below").forGetter(w -> w.denseBelow),
             StringRepresentable.fromEnum(MistPattern::values).optionalFieldOf("pattern", MistPattern.NORMAL)
@@ -43,20 +45,24 @@ final class Weather extends SavedData {
     long activeTicks;
     long clearTicks;
     private long clearedAt;
+    private int riseTicks;
     // The map belongs to this wave only. Clearing it also expires offline players' effects.
     final Map<UUID, Traveller> players;
 
     Weather(ServerConfig config) {
-        this("clear", Phase.CLEAR.ticks(config), 0, 0, -1, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
+        this("clear", Phase.CLEAR.ticks(config), 0, 0, -1, 0, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
     }
 
-    private Weather(String phase, int remaining, long activeTicks, long clearTicks, long clearedAt, int ceiling, int denseBelow,
-                    MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
+    private Weather(String phase, int remaining, long activeTicks, long clearTicks, long clearedAt, int riseTicks,
+                    int ceiling, int denseBelow, MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
         this.phase = Phase.valueOf(phase.toUpperCase(java.util.Locale.ROOT));
         this.remaining = remaining;
         this.activeTicks = activeTicks;
         this.clearTicks = clearTicks;
         this.clearedAt = clearedAt;
+        // Older saves only have the deadline. Recover their ramp once, even if the configured duration shrank.
+        this.riseTicks = this.phase != Phase.WHITEOUT ? 0 : riseTicks >= 0 ? riseTicks
+                : Math.clamp(Phase.WHITEOUT.ticks(WhiteHour.config()) - remaining, 0, RISE_TICKS);
         this.ceiling = ceiling;
         this.denseBelow = denseBelow;
         this.pattern = pattern;
@@ -68,6 +74,7 @@ final class Weather extends SavedData {
         if (!occupied) return false;
         activeTicks++;
         if (phase == Phase.CLEAR) clearTicks++;
+        if (phase == Phase.WHITEOUT && riseTicks < RISE_TICKS) riseTicks++;
         setDirty();
         if (--remaining > 0) return false;
         enter(phase.next(), config);
@@ -88,7 +95,18 @@ final class Weather extends SavedData {
         }
         phase = next;
         remaining = phase.ticks(config);
+        riseTicks = 0;
         if (phase == Phase.CLEAR || phase == Phase.WARNING) players.clear();
+        setDirty();
+    }
+
+    void setSecondsLeft(int seconds) {
+        int ticks = seconds * 20;
+        // Shortening the phase skips ahead. Extending it must never rewind the fog.
+        if (phase == Phase.WHITEOUT && ticks < remaining) {
+            riseTicks = Math.min(RISE_TICKS, riseTicks + remaining - ticks);
+        }
+        remaining = ticks;
         setDirty();
     }
 
@@ -107,7 +125,7 @@ final class Weather extends SavedData {
         return switch (phase) {
             case CLEAR -> 0;
             case WARNING -> (1 - t) * 0.65f;
-            case WHITEOUT -> 0.65f + 0.35f * Math.min(1, (phase.ticks(config) - remaining) / 400f);
+            case WHITEOUT -> 0.65f + 0.35f * ((float) riseTicks / RISE_TICKS);
             case RETREAT -> t;
         };
     }

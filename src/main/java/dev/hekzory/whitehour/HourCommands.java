@@ -34,8 +34,7 @@ final class HourCommands {
         }
         root.then(pattern);
         root.then(literal("time").then(argument("seconds", IntegerArgument.integer(1, 86400)).executes(ctx -> {
-            WhiteHour.weather.remaining = IntegerArgument.getInteger(ctx, "seconds") * 20;
-            WhiteHour.weather.setDirty();
+            WhiteHour.weather.setSecondsLeft(IntegerArgument.getInteger(ctx, "seconds"));
             return status(ctx.getSource());
         })));
         root.then(literal("reload").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))

@@ -74,8 +74,8 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shad
             current = new Atmosphere(null, wards, radius, shadows, List.of(), 0, 0, 0, true, RoomMist.OUTSIDE);
             return;
         }
-        var terrain = RoofMap.capture(level, pos, last == null ? null : last.terrain, ++refresh % 8 == 0);
         var eye = client.gameRenderer.mainCamera().position();
+        var terrain = RoofMap.capture(level, BlockPos.containing(eye), last == null ? null : last.terrain, ++refresh % 8 == 0);
         var room = RoomMist.tick(level, eye, last == null ? null : last.room());
         var lights = LocalLights.capture(level, eye);
         float forest = 0, coast = 0;

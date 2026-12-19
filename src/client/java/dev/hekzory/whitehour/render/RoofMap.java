@@ -12,8 +12,11 @@ record RoofMap(int x, int y, int z, byte[] heights, byte[] columns) {
     private static final byte[] sampled = new byte[SIDE * SIDE * 4];
 
     static RoofMap capture(ClientLevel level, BlockPos position, RoofMap last, boolean refresh) {
-        int x = (position.getX() & ~15) - 16;
-        int z = (position.getZ() & ~15) - 16;
+        // Round to the nearest chunk boundary. Even at the last position
+        // before a shift the camera has 24 columns on all sides. The last
+        // dew sample at 22.29 blocks still has a full filtering neighbourhood.
+        int x = ((position.getX() + 8) & ~15) - SIDE / 2;
+        int z = ((position.getZ() + 8) & ~15) - SIDE / 2;
         int y = position.getY() - 128;
         boolean reuse = last != null && x == last.x && z == last.z && Math.abs(y - last.y) < 32;
         if (reuse && !refresh) return last;

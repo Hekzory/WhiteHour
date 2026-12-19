@@ -561,11 +561,11 @@ float bankDepth(float s, float horizon) {
     return 14.906 + 1.424 * t + (horizon - 23.45) * (t * t * t / 216.0);
 }
 
-// Integral of the diagonal grid's linear weight, measured from the
+// Integral of a grid's linear weight, measured from the
 // beginning of the overlap. Differences give the length assigned to a
 // cell even when a wall clips it in the middle of the transition.
 const float GRID_OVERLAP = 3.0;
-float diagonalLength(float t) {
+float rampLength(float t) {
     float x = clamp(t, 0.0, GRID_OVERLAP);
     return x * x * (0.5 / GRID_OVERLAP) + max(t - GRID_OVERLAP, 0.0);
 }
@@ -628,60 +628,73 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
     float stretch = sqrt(1.0 + mix(3.0, 8.0, windy) * ray.y * ray.y);
 
-    // Anchor only the dense outdoor air. Shorten this section gradually
-    // near the crest, on steep rays and when crossing into a sheltered room.
-    float anchor = smoothstep(0.8, 1.0, nearDensity) * (1.0 - smoothstep(0.30, 0.68, abs(ray.y)));
+    // Anchor the dense outdoor air. Shorten this section only near the
+    // crest or inside shelter. Changing its length with camera pitch
+    // cuts the last cells into concentric rings on snow and in the sky.
+    float anchor = smoothstep(0.8, 1.0, nearDensity);
     anchor *= 1.0 - smoothstep(0.0, 0.4, max(Trace.y, Inlet.w));
     float locked = 14.25 * anchor;
     float bankEnd = entry + bankDepth(locked, horizon);
     float index = floor(locked / stride);
     float nearEnd = min(bankEnd, entry + reach);
     float blendStart = bankEnd;
-    // X traverses cardinal planes, Y diagonal planes. A cursor at
-    // nearEnd is done even if the other grid still has cells to visit.
-    vec2 cursor = vec2(entry, nearEnd);
-    vec2 cuts = vec2(0.0);
-    vec2 cell = vec2(0.0);
+    // Cursors follow cardinal, diagonal and horizontal planes in that
+    // order. A cursor at nearEnd has finished its part of the ray.
+    float verticalStart = bankEnd;
+    vec3 cursor = vec3(entry, nearEnd, nearEnd);
+    vec3 cuts = vec3(0.0);
+    vec3 cell = vec3(0.0);
     if (locked > 0.0) {
-        // Slide the overlap completely off the ray at either end of
-        // the turn so the unused grid has zero weight when its axis flips.
+        // Slide each overlap completely off the ray before its grid
+        // changes axis. The speed floor only affects inactive grids.
         vec3 gridEye = Eye.xyz + rayOrigin;
         vec2 axis = abs(ray.xz);
         vec2 start = gridEye.xz * sign(ray.xz);
-        vec2 base = vec2(axis.x > axis.y ? start.x : start.y, 0.75 * (start.x + start.y));
-        vec2 speed = vec2(max(axis.x, axis.y), 0.75 * (axis.x + axis.y));
+        vec3 base = vec3(axis.x > axis.y ? start.x : start.y, 0.75 * (start.x + start.y),
+                         gridEye.y * sign(ray.y));
+        vec3 speed = max(vec3(max(axis.x, axis.y), 0.75 * (axis.x + axis.y), abs(ray.y)), vec3(0.35));
         float diagonal = smoothstep(0.16, 0.69, min(axis.x, axis.y) / speed.x);
-        blendStart = mix(bankEnd, entry - GRID_OVERLAP, diagonal);
+        float vertical = smoothstep(0.35, 0.84, abs(ray.y));
+        verticalStart = mix(bankEnd, entry - GRID_OVERLAP, vertical);
+        blendStart = mix(verticalStart, entry - GRID_OVERLAP, diagonal);
         cell = 1.0 / speed;
-        vec2 origins = vec2(entry, max(entry, blendStart));
+        vec3 origins = vec3(entry, max(entry, blendStart), max(entry, verticalStart));
         cuts = origins + (1.0 - fract(base + speed * origins)) * cell;
-        if (diagonal == 1.0) cursor.x = nearEnd;
-        if (blendStart < nearEnd) cursor.y = max(entry, cuts.y - cell.y);
+        if (diagonal == 1.0 || vertical == 1.0) cursor.x = nearEnd;
+        if (diagonal > 0.0 && vertical < 1.0 && blendStart < nearEnd) cursor.y = max(entry, cuts.y - cell.y);
+        if (verticalStart < nearEnd) cursor.z = max(entry, cuts.z - cell.z);
     }
 
-    // Merge the two grids front to back. Keep the sample centres fixed
-    // when the overlap moves through a cell. Only its optical length changes.
-    // Allow four more steps for the three-block overlap and its partial cells.
-    for (int i = 0; i < 32 && previous < entry + reach; ++i) {
+    // Merge front to back. For two equal-width ramps D and V, D starts
+    // first. The three weights (1-D, D-V, V) sum to one even when a wall
+    // clips the overlap. Pitch changes their integrals, not the sample grid.
+    for (int i = 0; i < 36 && previous < entry + reach; ++i) {
         float next;
         float width;
         float lengthInAir;
         float resumeAt;
         if (previous < bankEnd) {
-            bool straight = cursor.x <= cursor.y;
-            width = straight ? cell.x : cell.y;
-            next = min(nearEnd, straight ? cuts.x : cuts.y);
+            bool straight = previous == cursor.x;
+            bool vertical = !straight && cursor.y != previous;
+            float cut = straight ? cuts.x : vertical ? cuts.z : cuts.y;
+            width = straight ? cell.x : vertical ? cell.z : cell.y;
+            next = min(nearEnd, cut);
             float segment = next - previous;
-            float share = diagonalLength(next - blendStart) - diagonalLength(previous - blendStart);
-            lengthInAir = clamp(straight ? segment - share : share, 0.0, segment);
+            float share = rampLength(next - blendStart) - rampLength(previous - blendStart);
+            float up = !straight && verticalStart < next
+                    ? rampLength(next - verticalStart) - rampLength(previous - verticalStart) : 0.0;
+            lengthInAir = clamp(straight ? segment - share : vertical ? up : share - up, 0.0, segment);
             if (straight) {
                 cursor.x = next >= blendStart + GRID_OVERLAP ? nearEnd : next;
                 cuts.x += cell.x;
+            } else if (vertical) {
+                cursor.z = next;
+                cuts.z += cell.z;
             } else {
-                cursor.y = next;
+                cursor.y = next >= verticalStart + GRID_OVERLAP ? nearEnd : next;
                 cuts.y += cell.y;
             }
-            resumeAt = min(cursor.x, cursor.y);
+            resumeAt = min(min(cursor.x, cursor.y), cursor.z);
         } else {
             index += 1.0;
             float s = min(19.0, index * stride);

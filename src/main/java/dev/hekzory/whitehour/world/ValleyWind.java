@@ -2,6 +2,8 @@ package dev.hekzory.whitehour.world;
 
 /** Local wind response on a filtered height field. Rebuilt only after a terrain or wind change. */
 public final class ValleyWind {
+    static final int REACH = 5;
+
     private ValleyWind() {}
 
     public static double angle(int seed) {
@@ -10,7 +12,13 @@ public final class ValleyWind {
 
     /** RGBA channels measure upwind shelter, downwind obstruction and the two side walls. */
     public static byte[] currents(byte[] terrain, int side, int seed) {
-        byte[] response = new byte[terrain.length];
+        return currents(terrain, side, seed, 0);
+    }
+
+    // Keep the outer columns as inputs without computing unused output texels.
+    static byte[] currents(byte[] terrain, int side, int seed, int border) {
+        int width = side - 2 * border;
+        byte[] response = new byte[width * width * 4];
         double wind = angle(seed);
         // Positive lattice displacement in the shader means air arrives from +wind.
         for (int channel = 0; channel < 4; channel++) {
@@ -20,18 +28,20 @@ public final class ValleyWind {
                 case 2 -> Math.PI / 2;
                 default -> -Math.PI / 2;
             };
-            for (int distance = 1; distance <= 5; distance += 2) {
+            for (int distance = 1; distance <= REACH; distance += 2) {
                 int dx = (int) Math.round(distance * Math.cos(axis));
                 int dz = (int) Math.round(distance * Math.sin(axis));
                 int offset = 4 * (dz * side + dx);
                 int weight = distance == 1 ? 30 : distance == 3 ? 20 : 13;
-                for (int z = Math.max(0, -dz); z < Math.min(side, side - dz); z++) {
-                    int i = 4 * (z * side + Math.max(0, -dx));
-                    int end = 4 * (z * side + Math.min(side, side - dx));
-                    for (; i < end; i += 4) {
+                int x0 = Math.max(border, -dx), x1 = Math.min(side - border, side - dx);
+                int z0 = Math.max(border, -dz), z1 = Math.min(side - border, side - dz);
+                for (int z = z0; z < z1; z++) {
+                    int out = 4 * ((z - border) * width + x0 - border) + channel;
+                    int end = 4 * (z * side + x1);
+                    for (int i = 4 * (z * side + x0); i < end; i += 4, out += 4) {
                         if (terrain[i + 3] == 0 || terrain[i + offset + 3] == 0) continue;
                         int rise = surface(terrain, i + offset) - surface(terrain, i);
-                        response[i + channel] += (byte) (weight * Math.clamp(rise - 1, 0, 4));
+                        response[out] += (byte) (weight * Math.clamp(rise - 1, 0, 4));
                     }
                 }
             }

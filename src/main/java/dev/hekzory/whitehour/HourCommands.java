@@ -86,7 +86,7 @@ final class HourCommands {
                     int value = IntegerArgument.getInteger(ctx, "value");
                     var records = WhiteHour.weather.players;
                     var old = records.getOrDefault(player.getUUID(), Weather.Traveller.NEW);
-                    records.put(player.getUUID(), new Weather.Traveller(value / 100.0, old.graceUntil()));
+                    records.put(player.getUUID(), new Weather.Traveller(value / 100.0, old.graceUntil(), old.lightDrawn()));
                     WhiteHour.weather.setDirty();
                     Exposure.update(player, 0);
                     ctx.getSource().sendSuccess(() -> Component.literal("Disorientation " + value + "%"), false);

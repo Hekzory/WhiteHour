@@ -145,23 +145,35 @@ final class Weather extends SavedData {
         return InstrumentReadings.density(y, ceiling, denseBelow);
     }
 
+    // A missed draw also spends the chance. Keep it with the wave across
+    // reconnects, changes of dimension, time extensions and server restarts.
+    boolean drawLight(UUID id, RandomGenerator random) {
+        Traveller visitor = players.get(id);
+        if (phase != Phase.WHITEOUT || visitor == null || visitor.lightDrawn) return false;
+        players.put(id, new Traveller(visitor.confusion, visitor.graceUntil, true));
+        setDirty();
+        return random.nextInt(5) == 0;
+    }
+
     // An absolute deadline keeps reconnects from extending the grace period.
-    record Traveller(double confusion, long graceUntil) {
+    record Traveller(double confusion, long graceUntil, boolean lightDrawn) {
+        Traveller(double confusion, long graceUntil) { this(confusion, graceUntil, false); }
         static final Traveller NEW = new Traveller(0, -1);
         static final Codec<Traveller> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.doubleRange(0, 1).fieldOf("confusion").forGetter(Traveller::confusion),
-                Codec.LONG.fieldOf("grace_until").forGetter(Traveller::graceUntil)
+                Codec.LONG.fieldOf("grace_until").forGetter(Traveller::graceUntil),
+                Codec.BOOL.optionalFieldOf("light_drawn", false).forGetter(Traveller::lightDrawn)
         ).apply(i, Traveller::new));
 
         Traveller join(long now, ServerConfig config) {
-            return graceUntil < 0 ? new Traveller(confusion, now + 20L * config.loginGraceSeconds) : this;
+            return graceUntil < 0 ? new Traveller(confusion, now + 20L * config.loginGraceSeconds, lightDrawn) : this;
         }
 
         Traveller update(ServerConfig config, long now, float density, int recoverySeconds, int elapsed) {
             double change = density > 0
                     ? density * Math.clamp(now - graceUntil, 0L, (long) elapsed) / (20.0 * config.disorientationSeconds)
                     : -elapsed / (20.0 * recoverySeconds);
-            return new Traveller(Math.clamp(confusion + change, 0, 1), graceUntil);
+            return new Traveller(Math.clamp(confusion + change, 0, 1), graceUntil, lightDrawn);
         }
     }
 }

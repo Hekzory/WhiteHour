@@ -71,12 +71,12 @@ final class IllusionSchedule {
             case "silence", "bell" -> 5;
             case "memory" -> 6;
             case "footsteps", "presence" -> 3;
-            default -> IllusionCue.VISUAL.contains(cue) ? 6 : 2;
+            default -> IllusionCue.visual(cue) ? 6 : 2;
         };
         echoUntil = 0;
         last = cue;
         ready.put(cue, now + (long) repeatDelay * interval);
-        soundsSinceFigure = IllusionCue.VISUAL.contains(cue) ? 0 : soundsSinceFigure + 1;
+        soundsSinceFigure = IllusionCue.visual(cue) ? 0 : soundsSinceFigure + 1;
         nextEvent = now + (cue.equals("silence") ? interval * 2
                 : random.nextInt(interval * 2 / 3, interval * 4 / 3 + 1));
         // A short configured interval must still leave room for the eight-second sequence.

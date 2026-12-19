@@ -92,13 +92,15 @@ final class Exposure {
                     player.onGround() && !player.isPassenger(), value.disorientation(),
                     landmarks -> IllusionSite.survey(player, landmarks, ceiling()));
             if (cue != null && ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) {
+                // Keep the original slot and its cooldown. A failed placement never retries.
+                if (IllusionCue.visual(cue) && weather.drawLight(id, RANDOM)) cue = "wisp";
                 ServerPlayNetworking.send(player, new IllusionCue(cue));
             }
         }
     }
 
     static boolean request(ServerPlayer player, String cue) {
-        if (!config.silhouettes && IllusionCue.VISUAL.contains(cue)) return false;
+        if (!config.silhouettes && IllusionCue.visual(cue)) return false;
         if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return false;
         var schedule = SCHEDULES.get(player.getUUID());
         if (schedule != null) schedule.defer(config, weather.pattern, RANDOM, activeTicks(), cue);

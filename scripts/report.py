@@ -10,7 +10,7 @@ from html import escape
 from pathlib import Path
 
 SCENES = {
-    "menu": "Main menu", "ui": "Settings", "fog": "Fog", "event": "Event",
+    "menu": "Main menu", "ui": "Settings", "fog": "Fog", "event": "Illusion · Roadside figure and wandering light",
     "jade_gauge": "Jade · Mist Gauge", "jade_lantern": "Jade · Ward Lantern",
     "hands_gauge": "First person · Lantern and gauge", "hands_clock": "First person · Clock and lantern",
     "lantern_front": "Third person · Two lanterns", "lantern_side": "Third person · Three-quarter view",
@@ -256,7 +256,7 @@ NOTES = (
     "show larger changes. Jade previews zoom in on the tooltip. "
     "The echo preview adds a timeline of the input and queued steps below the game frame. "
     "Frame times and pixel counts exclude this chart. "
-    "Read stacked views from top to bottom. Only the first view is timed. The observer equips the Mist Gauge, "
+    "Read stacked views from top to bottom. Only the first view is timed. A wandering light replaces the figure, the observer equips the Mist Gauge, "
     "the companion raises a lantern, then gains ward protection, "
     "the lookout rises one block, the warning becomes a whiteout and the wind advances in three steps."
 )

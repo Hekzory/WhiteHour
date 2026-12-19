@@ -2,6 +2,7 @@ package dev.hekzory.whitehour.render;
 
 import dev.hekzory.whitehour.WhiteHour;
 import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.world.WardLanternItem;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.ArrayList;
@@ -81,6 +82,16 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
             LocalLights light = state.getLightEmission() > 0
                     ? flame(pos, state) : window(level, eye, pos, state, visible);
             if (light != null && WardSystem.reaches(level, pos, eye)) visible.add(light);
+        }
+        // The private glimmer never displaces a real light or emits the two-pulse signal.
+        var glow = Illusions.light(level, eye, visible.size() < LIMIT);
+        if (glow != null && glow.gain() > 0) {
+            visible.add(new LocalLights(glow.point(), glow.previous(), 0.96f, 0.34f, 1, 0.82f,
+                    -2.35f * glow.gain(), Vec3.ZERO, 0, 0));
+            if (Double.isFinite(glow.surface()) && visible.size() < LIMIT) {
+                Vec3 reflection = new Vec3(glow.point().x, glow.surface(), glow.point().z);
+                visible.add(new LocalLights(reflection, -0.75f, 0.33f, 0.9f, 0.85f, glow.gain()));
+            }
         }
         return List.copyOf(visible);
     }

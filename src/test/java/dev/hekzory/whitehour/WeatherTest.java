@@ -178,4 +178,33 @@ class WeatherTest {
         copy.setSecondsLeft(1);
         assertTrue(copy.warnAnimals(config));
     }
+
+    @Test void onlyOneLightDrawPerTravellerPerWaveEvenWhenTheDrawMisses() {
+        var visitor = Weather.Traveller.NEW;
+        var rng = new java.util.Random(0); // First draw hits, second misses.
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        weather.enter(Phase.WHITEOUT, config);
+        weather.players.put(first, visitor);
+        weather.players.put(second, visitor);
+        assertTrue(weather.drawLight(first, rng));
+        assertFalse(weather.drawLight(second, rng));
+        weather.setSecondsLeft(86400);
+        for (var id : new UUID[]{first, second}) {
+            var joined = weather.players.get(id).join(100, config).update(config, 500, 0, 15, 5);
+            assertTrue(joined.lightDrawn());
+            weather.players.put(id, joined);
+        }
+        var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
+        for (var id : new UUID[]{first, second}) assertFalse(copy.drawLight(id, new java.util.Random(0)));
+        saved.getAsJsonObject("players").getAsJsonObject(first.toString()).remove("light_drawn");
+        assertTrue(Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow().drawLight(first, new java.util.Random(0)));
+        copy.enter(Phase.WARNING, config);
+        copy.enter(Phase.WHITEOUT, config);
+        copy.players.put(first, Weather.Traveller.NEW);
+        assertTrue(copy.drawLight(first, new java.util.Random(0)));
+        assertFalse(IllusionCue.VISUAL.contains("wisp"));
+        assertTrue(IllusionCue.visual("wisp"));
+        assertFalse(IllusionCue.isFigure("wisp"));
+    }
 }

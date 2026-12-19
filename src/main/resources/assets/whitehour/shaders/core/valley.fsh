@@ -4,7 +4,9 @@
 uniform sampler2D Noise;
 uniform sampler2D Roof;
 uniform sampler2D Currents;
-#ifndef BUILD_FIELD
+#ifdef BUILD_FIELD
+uniform sampler2D Previous;
+#else
 uniform sampler2D SceneDepth;
 uniform sampler2D Density;
 uniform sampler2D WardDepth;
@@ -105,12 +107,14 @@ vec3 streamAt(vec3 point, float windy) {
     return stream;
 }
 
-vec2 lobes(vec3 world, vec3 relative, vec3 wind, float bank, float windy, float warmth, Surface field) {
+vec2 lobes(vec3 world, vec3 relative, vec3 wind, float bank, float windy, float warmth,
+           Surface field, out vec2 upstream) {
     vec4 altitude = field.altitude;
     vec4 drag = clamp(3.0 * field.pool - 1.0, 0.0, 1.0) * (1.0 - smoothstep(0.25, 2.25, abs(altitude)));
     float slow = max(0.90 * warmth, 0.80 * dot(field.weight, drag));
     vec3 stream = world;
     float squeeze = 0.0;
+    vec2 deflection = vec2(0);
     // The local texture stores how much terrain obstructs the four
     // wind-relative directions. Bend approaching banks around walls,
     // slow them in a lee eddy and speed them up in a narrow channel.
@@ -124,10 +128,15 @@ vec2 lobes(vec3 world, vec3 relative, vec3 wind, float bank, float windy, float 
         float lee = flow.r * influence;
         squeeze = min(flow.b, flow.a) * influence;
         float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (bank - 0.5) * 2.0;
+        deflection = side * influence * bend - axis * influence * flow.g * 0.65;
         stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
         stream.xz += lee * (bank - 0.5) * 2.5 * side;
         slow = max(slow, lee) * (1.0 - squeeze);
     }
+    // The curl octave advances by three lattice units per wind unit.
+    // Convert that motion to blocks, with slower flow behind obstacles.
+    vec2 stepWind = Transport.zw * vec2(mix(12.0, 16.0, windy), 12.0);
+    upstream = (stepWind + deflection * length(stepWind)) * (1.0 - 0.78 * slow + 0.5 * squeeze);
     stream = streamAt(stream, windy);
     vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
     float spiral = mist(seam + vec3(20, 10, 4) + 2.0 * wind);
@@ -173,6 +182,28 @@ vec4 volumeAt(sampler2D atlas, vec3 delta, bool farLevel) {
 }
 
 #ifdef BUILD_FIELD
+// Backtrace a parcel through the previous field. Only carry the small
+// billows. Large banks, terrain, openings and light have no history.
+vec2 advect(vec2 fresh, vec3 delta, vec3 relative, vec2 upstream, Surface ground) {
+    if (History.w <= 0.0) return fresh;
+    vec3 travel = vec3(upstream.x, 0.0, upstream.y) * History.w;
+    vec3 source = delta + History.xyz + travel;
+    vec3 extent = max(abs(delta), abs(source));
+    float interior = (1.0 - smoothstep(13.0, 19.0, max(extent.x, extent.z)))
+            * (1.0 - smoothstep(5.5, 7.5, extent.y));
+    if (interior <= 0.0) return fresh;
+    // A solid bank or deck must not feed a plume on the other side.
+    Surface donor = surfaceAt(RoofEye.xyz + relative + travel);
+    float openAir = min(dot(ground.weight, step(vec4(0), ground.altitude)),
+                        dot(donor.weight, step(vec4(0), donor.altitude)));
+    if (openAir <= 0.0) return fresh;
+    vec2 parcel = volumeAt(Previous, source, false).zw;
+    // Replenishment from the analytic field controls diffusion and keeps
+    // an isolated parcel from persisting through a sudden change in flow.
+    float carry = interior * openAir * pow(0.84, History.w);
+    return fresh + carry * clamp(parcel - fresh, vec2(-0.085), vec2(0.085));
+}
+
 void main() {
     ivec2 tile = ivec2(gl_FragCoord.xy) / 80;
     int index = tile.x + tile.y * 8;
@@ -188,7 +219,9 @@ void main() {
     vec2 shape = vec2(0.5);
     if (!farLevel) {
         Surface ground = surfaceAt(RoofEye.xyz + relative);
-        shape = lobes(world, relative, wind, layers.y, windy, 0.0, ground);
+        vec2 upstream;
+        shape = lobes(world, relative, wind, layers.y, windy, 0.0, ground, upstream);
+        shape = advect(shape, delta, relative, upstream, ground);
     }
     fog = vec4(layers, shape);
 }
@@ -699,7 +732,8 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             vec2 shape = air.zw;
             cached *= 1.0 - smoothstep(0.0, 0.6, warmth);
             if (cached < 1.0 && curls > 0.0) {
-                shape = mix(lobes(world, relative, wind, layers.y, windy, warmth, field), shape, cached);
+                vec2 unused;
+                shape = mix(lobes(world, relative, wind, layers.y, windy, warmth, field, unused), shape, cached);
             }
             vec3 plume = curls > 0.0 ? billows(world, wind, windy, shape, fine) : vec3(0);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);

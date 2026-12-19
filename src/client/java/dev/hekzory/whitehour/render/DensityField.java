@@ -26,6 +26,7 @@ final class DensityField implements AutoCloseable {
             RenderPassLayout.simple("White Hour density", GpuFormat.RGBA16_FLOAT);
     private final RenderPipeline pipeline;
     private GpuTextureView current;
+    private GpuTextureView previous;
     private FieldFrame frame;
 
     DensityField(Identifier shader) {
@@ -33,7 +34,8 @@ final class DensityField implements AutoCloseable {
                 .withUniform("Volume", UniformType.UNIFORM_BUFFER)
                 .withUniform("Noise", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Roof", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER);
+                .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("Previous", UniformType.COMBINED_IMAGE_SAMPLER);
         pipeline = RenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("whitehour", "pipeline/density"))
                 .withVertexShader(shader).withFragmentShader(shader)
@@ -58,7 +60,13 @@ final class DensityField implements AutoCloseable {
             data.putFloat((float) (eye.x - next.x())).putFloat((float) (eye.y - next.y()))
                     .putFloat((float) (eye.z - next.z())).putFloat(1);
         }
-        data.putLong(0).putLong(0);
+        int elapsed = next == null ? 0 : next.elapsed(frame);
+        if (elapsed == 0) {
+            data.putLong(0).putLong(0);
+        } else {
+            data.putFloat(next.x() - frame.x()).putFloat(next.y() - frame.y())
+                    .putFloat(next.z() - frame.z()).putFloat(elapsed);
+        }
     }
 
     GpuTextureView update(FieldFrame next, GpuDevice device, CommandEncoder encoder, GpuBufferSlice parameters,
@@ -68,28 +76,36 @@ final class DensityField implements AutoCloseable {
             return noise;
         }
         if (next.equals(frame)) return current;
-        if (current == null) current = create(device);
+        GpuTextureView output = previous != null ? previous : create(device);
         var linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-        try (var pass = encoder.createRenderPass(() -> "White Hour density", LAYOUT, current)) {
+        try (var pass = encoder.createRenderPass(() -> "White Hour density", LAYOUT, output)) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
             pass.setUniform("Projection", RenderSystem.getProjectionMatrixBuffer());
             pass.setUniform("Volume", parameters);
             pass.setUniform("Noise", noise, RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR));
             pass.setUniform("Roof", roof, linear);
             pass.setUniform("Currents", currents, linear);
+            pass.setUniform("Previous", current == null ? noise : current, linear);
             pass.draw(3, 1, 0, 0);
         }
+        previous = current;
+        current = output;
         frame = next;
         return current;
     }
 
+    private static void release(GpuTextureView view) {
+        if (view == null) return;
+        var texture = view.texture();
+        view.close();
+        texture.close();
+    }
+
     @Override public void close() {
-        if (current != null) {
-            var texture = current.texture();
-            current.close();
-            texture.close();
-        }
+        release(current);
+        release(previous);
         current = null;
+        previous = null;
         frame = null;
     }
 }

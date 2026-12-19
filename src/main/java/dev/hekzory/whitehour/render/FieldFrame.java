@@ -12,4 +12,15 @@ record FieldFrame(int x, int y, int z, long tick, MistPattern pattern, int seed,
     private static int snap(double value, int stride) {
         return (int) Math.floor(value / stride + 0.5) * stride;
     }
+
+    // The terrain arrays are immutable snapshots. A changed roof, world or
+    // wind invalidates the transport, as do clock jumps and camera cuts.
+    int elapsed(FieldFrame before) {
+        if (before == null || pattern != before.pattern || seed != before.seed
+                || heights != before.heights || currents != before.currents
+                || Math.abs(x - before.x) > 4 || Math.abs(z - before.z) > 4
+                || Math.abs(y - before.y) > 2) return 0;
+        long ticks = tick - before.tick;
+        return ticks > 0 && ticks <= 3 ? (int) ticks : 0;
+    }
 }

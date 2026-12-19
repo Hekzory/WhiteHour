@@ -37,4 +37,21 @@ class FieldFrameTest {
         assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.WINDY, 4, heights, currents));
         assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.NORMAL, 5, heights, currents));
     }
+
+    @Test void advectionOnlyAcceptsContinuousTimeAndNeighbouringGrids() {
+        var old = at(0, 72, 0, 100);
+        assertEquals(1, at(0, 72, 0, 101).elapsed(old));
+        assertEquals(3, at(-4, 74, 4, 103).elapsed(old));
+        assertEquals(0, old.elapsed(null));
+        assertEquals(0, old.elapsed(old));
+        assertEquals(0, at(0, 72, 0, 99).elapsed(old));
+        assertEquals(0, at(0, 72, 0, 104).elapsed(old));
+        assertEquals(0, at(8, 72, 0, 101).elapsed(old));
+        assertEquals(0, at(0, 76, 0, 101).elapsed(old));
+        assertEquals(0, at(0, 72, 12, 101).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 4, heights.clone(), currents).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 4, heights, currents.clone()).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 5, heights, currents).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.DEEP, 4, heights, currents).elapsed(old));
+    }
 }

@@ -36,7 +36,7 @@ layout(std140) uniform Volume {
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
     vec4 Home;      // cold faces, 12.8 s droplet cycle, door draft and fall to the floor
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
-    vec4 Lanterns[8];
+    vec4 Lanterns[8]; // position, opaque support direction (-1 below, +1 above, 0 neither)
     vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
     vec4 Field;     // eye relative to atlas centre, 0 when off or 1 + prior weight
     vec4 History;   // shift since previous atlas, elapsed ticks
@@ -332,6 +332,15 @@ vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
         // Long march intervals can still overlap the feathered rim at the
         // end of the depth map. Fade that tail before leaving the atlas.
         float visible = wardVisibility(k, delta, d) * (1.0 - smoothstep(1.15 * radius, limit, d));
+        // A point source half a block off a square support cuts a sharp pyramid
+        // into the mist. Feather only its lit side, widening away from contact.
+        // Never open a blocked ray or change the gauge and footstep tests.
+        float height = delta.y * Lanterns[k].w;
+        if (interval > 0.0 && height > 0.5) {
+            float width = clamp(0.68 * (height - 0.5), 0.001, 1.7);
+            vec2 penumbra = 1.0 - smoothstep(vec2(height), vec2(height + width), abs(delta.xz));
+            visible *= 1.0 - penumbra.x * penumbra.y;
+        }
         float spread = interval * abs(dot(delta, ray)) / max(d, 0.01);
         float width = min(0.55 * radius, 0.09 * radius + 0.56 * spread);
         float edge = d - radius;

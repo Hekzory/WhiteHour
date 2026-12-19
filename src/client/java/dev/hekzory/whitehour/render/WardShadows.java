@@ -21,7 +21,9 @@ final class WardShadows {
     private static int range;
     private static long lastTick;
     private static int cursor;
-    private static byte[] snapshot;
+    record Snapshot(byte[] depths, int[] supports) {}
+    private static final Snapshot EMPTY = new Snapshot(null, new int[0]);
+    private static Snapshot snapshot;
 
     private WardShadows() {}
 
@@ -33,10 +35,10 @@ final class WardShadows {
     }
 
     /** Called on the client thread. Never mutate a snapshot the renderer might still be reading. */
-    static byte[] capture(ClientLevel level, List<BlockPos> lights, int radius) {
+    static Snapshot capture(ClientLevel level, List<BlockPos> lights, int radius) {
         if (level == null || lights.isEmpty()) {
             clear();
-            return null;
+            return EMPTY;
         }
         if (lights.size() > MAX_LIGHTS) lights = lights.subList(0, MAX_LIGHTS);
         long tick = level.getGameTime();
@@ -64,7 +66,11 @@ final class WardShadows {
             cursor = (cursor + 1) % sources.size();
         }
         lastTick = tick;
-        if (changed) snapshot = pack();
+        if (changed) {
+            int[] supports = new int[cubes.length];
+            for (int i = 0; i < cubes.length; i++) supports[i] = cubes[i].samples.supportDirection();
+            snapshot = new Snapshot(pack(), supports);
+        }
         return snapshot;
     }
 
@@ -104,9 +110,10 @@ final class WardShadows {
         }
 
         boolean refresh(ClientLevel level) {
+            int priorSupport = samples.supportDirection();
             var distance = samples.refresh(level);
-            if (distance == null) return false;
-            boolean changed = false;
+            boolean changed = priorSupport != samples.supportDirection();
+            if (distance == null) return changed;
             for (int i = 0; i < RAYS.length; i++) {
                 Ray ray = RAYS[i];
                 byte depth;

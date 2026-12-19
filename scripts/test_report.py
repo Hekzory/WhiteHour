@@ -163,6 +163,26 @@ class ComparisonTests(unittest.TestCase):
             delta = [round(end[key] - start[key], 5) for key in ("x", "y", "z", "yaw", "pitch")]
             self.assertEqual(delta, expected[i // 20])
 
+    def test_snow_and_crest_sweeps_keep_the_observer_over_the_same_spot(self):
+        requests = []
+
+        def shot(name):
+            requests.append(json.loads((self.folder / "pose.json").read_text()))
+
+        motion.capture(self.folder, lambda *args, **kwargs: None, shot, lambda: None)
+        views = {p["name"]: p for p in requests}
+        snow = [views[f"snow_{i}"] for i in range(motion.frame_count("snow"))]
+        crest = [views[f"crest_{i}"] for i in range(motion.frame_count("crest"))]
+        self.assertEqual(len({(p["x"], p["z"], p["yaw"]) for p in snow + crest}), 1)
+        self.assertEqual(len({p["y"] for p in snow}), 1)
+        self.assertGreaterEqual(snow[0]["pitch"], 40)
+        self.assertLessEqual(snow[-1]["pitch"], -35)
+        self.assertTrue(all(a["pitch"] > b["pitch"] for a, b in pairwise(snow)))
+        self.assertEqual(len({p["pitch"] for p in crest}), 1)
+        self.assertTrue(all(a["y"] < b["y"] for a, b in pairwise(crest)))
+        self.assertFalse(any(p.get("last") for p in requests[:-1]))
+        self.assertTrue(requests[-1]["last"])
+
     def test_incomplete_or_resized_motion_is_rejected(self):
         with patch.dict(motion.ROUTES, {"route": ("water", "River")}, clear=True):
             for side in ("base", "head"):

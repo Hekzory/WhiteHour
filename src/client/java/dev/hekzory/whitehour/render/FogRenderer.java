@@ -150,7 +150,7 @@ public final class FogRenderer {
         if (noiseView == null) createNoise(device, encoder);
         var roofView = terrain.upload(air.terrain() == null ? null : air.terrain().heights(), device, encoder);
         var flowView = currents.upload(air.terrain() == null ? null : air.terrain().currents(), device, encoder);
-        var shadowView = shadows.upload(air.shadows(), device, encoder);
+        var shadowView = shadows.upload(air.shadows().depths(), device, encoder);
 
         // Neighbouring indoor rays may cross different doors and thin plumes.
         // At the crest even a one-pixel change in pitch can move the ray's
@@ -274,7 +274,8 @@ public final class FogRenderer {
         data.position(data.position() + 32 * (ColdPane.LIMIT - air.windows().size()));
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
-            data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);
+            data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z);
+            data.putFloat(air.shadows().supports()[i]);
         }
         data.position(data.position() + 16 * (MAX_LANTERNS - count));
         for (LocalLights light : air.lights()) {

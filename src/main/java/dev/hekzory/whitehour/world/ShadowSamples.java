@@ -13,6 +13,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** All cells reached by one lamp's shadow rays, up to and including each first hit. */
 public final class ShadowSamples {
     private final BlockPos source;
+    private int supportDirection;
     private final BlockPos min;
     private final int side;
     private static final byte OPEN = 1, STOP = 2, PARTIAL = 3;
@@ -29,6 +30,19 @@ public final class ShadowSamples {
         visited = new byte[side * side * side];
     }
 
+    /** Vertical direction of a full, opaque mount. Partial and transparent mounts keep their traced shape. */
+    public int supportDirection() {
+        return supportDirection;
+    }
+
+    private int supportDirection(LevelChunk chunk) {
+        if (chunk == null) return 0;
+        var state = chunk.getBlockState(source);
+        if (!(state.getBlock() instanceof WardLanternBlock)) return 0;
+        int dy = state.getValue(WardLanternBlock.HANGING) ? 1 : -1;
+        return WardSystem.barrier(chunk, source.offset(0, dy, 0)) == null ? dy : 0;
+    }
+
     /** Return a tracer for this refresh only, or null if every sampled barrier is unchanged. */
     public ToDoubleFunction<Vec3> refresh(Level level) {
         int x0 = min.getX() >> 4, z0 = min.getZ() >> 4;
@@ -40,6 +54,9 @@ public final class ShadowSamples {
                 chunks[z * width + x] = level.getChunkSource().getChunkNow(x0 + x, z0 + z);
             }
         }
+        // A lantern can switch mounts without changing either adjacent barrier.
+        int sx = (source.getX() >> 4) - x0, sz = (source.getZ() >> 4) - z0;
+        supportDirection = supportDirection(chunks[sz * width + sx]);
         // Never keep a chunk reference between ticks. Re-evaluate tags and dynamic shapes too.
         return refresh(pos -> {
             int x = (pos.getX() >> 4) - x0, z = (pos.getZ() >> 4) - z0;

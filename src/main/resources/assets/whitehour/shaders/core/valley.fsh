@@ -36,7 +36,7 @@ layout(std140) uniform Volume {
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
     vec4 Home;      // cold faces, 12.8 s droplet cycle, door draft and fall to the floor
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
-    vec4 Lanterns[8];
+    vec4 Lanterns[8]; // position, opaque support direction (-1 below, +1 above, 0 neither)
     vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
     vec4 Field;     // eye relative to atlas centre, 0 when off or 1 + prior weight
     vec4 History;   // shift since previous atlas, elapsed ticks
@@ -332,6 +332,15 @@ vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
         // Long march intervals can still overlap the feathered rim at the
         // end of the depth map. Fade that tail before leaving the atlas.
         float visible = wardVisibility(k, delta, d) * (1.0 - smoothstep(1.15 * radius, limit, d));
+        // A point source half a block off a square support cuts a sharp pyramid
+        // into the mist. Feather only its lit side, widening away from contact.
+        // Never open a blocked ray or change the gauge and footstep tests.
+        float height = delta.y * Lanterns[k].w;
+        if (interval > 0.0 && height > 0.5) {
+            float width = clamp(0.68 * (height - 0.5), 0.001, 1.7);
+            vec2 penumbra = 1.0 - smoothstep(vec2(height), vec2(height + width), abs(delta.xz));
+            visible *= 1.0 - penumbra.x * penumbra.y;
+        }
         float spread = interval * abs(dot(delta, ray)) / max(d, 0.01);
         float width = min(0.55 * radius, 0.09 * radius + 0.56 * spread);
         float edge = d - radius;
@@ -561,11 +570,11 @@ float bankDepth(float s, float horizon) {
     return 14.906 + 1.424 * t + (horizon - 23.45) * (t * t * t / 216.0);
 }
 
-// Integral of the diagonal grid's linear weight, measured from the
+// Integral of a grid's linear weight, measured from the
 // beginning of the overlap. Differences give the length assigned to a
 // cell even when a wall clips it in the middle of the transition.
 const float GRID_OVERLAP = 3.0;
-float diagonalLength(float t) {
+float rampLength(float t) {
     float x = clamp(t, 0.0, GRID_OVERLAP);
     return x * x * (0.5 / GRID_OVERLAP) + max(t - GRID_OVERLAP, 0.0);
 }
@@ -628,60 +637,73 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
     float stretch = sqrt(1.0 + mix(3.0, 8.0, windy) * ray.y * ray.y);
 
-    // Anchor only the dense outdoor air. Shorten this section gradually
-    // near the crest, on steep rays and when crossing into a sheltered room.
-    float anchor = smoothstep(0.8, 1.0, nearDensity) * (1.0 - smoothstep(0.30, 0.68, abs(ray.y)));
+    // Anchor the dense outdoor air. Shorten this section only near the
+    // crest or inside shelter. Changing its length with camera pitch
+    // cuts the last cells into concentric rings on snow and in the sky.
+    float anchor = smoothstep(0.8, 1.0, nearDensity);
     anchor *= 1.0 - smoothstep(0.0, 0.4, max(Trace.y, Inlet.w));
     float locked = 14.25 * anchor;
     float bankEnd = entry + bankDepth(locked, horizon);
     float index = floor(locked / stride);
     float nearEnd = min(bankEnd, entry + reach);
     float blendStart = bankEnd;
-    // X traverses cardinal planes, Y diagonal planes. A cursor at
-    // nearEnd is done even if the other grid still has cells to visit.
-    vec2 cursor = vec2(entry, nearEnd);
-    vec2 cuts = vec2(0.0);
-    vec2 cell = vec2(0.0);
+    // Cursors follow cardinal, diagonal and horizontal planes in that
+    // order. A cursor at nearEnd has finished its part of the ray.
+    float verticalStart = bankEnd;
+    vec3 cursor = vec3(entry, nearEnd, nearEnd);
+    vec3 cuts = vec3(0.0);
+    vec3 cell = vec3(0.0);
     if (locked > 0.0) {
-        // Slide the overlap completely off the ray at either end of
-        // the turn so the unused grid has zero weight when its axis flips.
+        // Slide each overlap completely off the ray before its grid
+        // changes axis. The speed floor only affects inactive grids.
         vec3 gridEye = Eye.xyz + rayOrigin;
         vec2 axis = abs(ray.xz);
         vec2 start = gridEye.xz * sign(ray.xz);
-        vec2 base = vec2(axis.x > axis.y ? start.x : start.y, 0.75 * (start.x + start.y));
-        vec2 speed = vec2(max(axis.x, axis.y), 0.75 * (axis.x + axis.y));
+        vec3 base = vec3(axis.x > axis.y ? start.x : start.y, 0.75 * (start.x + start.y),
+                         gridEye.y * sign(ray.y));
+        vec3 speed = max(vec3(max(axis.x, axis.y), 0.75 * (axis.x + axis.y), abs(ray.y)), vec3(0.35));
         float diagonal = smoothstep(0.16, 0.69, min(axis.x, axis.y) / speed.x);
-        blendStart = mix(bankEnd, entry - GRID_OVERLAP, diagonal);
+        float vertical = smoothstep(0.35, 0.84, abs(ray.y));
+        verticalStart = mix(bankEnd, entry - GRID_OVERLAP, vertical);
+        blendStart = mix(verticalStart, entry - GRID_OVERLAP, diagonal);
         cell = 1.0 / speed;
-        vec2 origins = vec2(entry, max(entry, blendStart));
+        vec3 origins = vec3(entry, max(entry, blendStart), max(entry, verticalStart));
         cuts = origins + (1.0 - fract(base + speed * origins)) * cell;
-        if (diagonal == 1.0) cursor.x = nearEnd;
-        if (blendStart < nearEnd) cursor.y = max(entry, cuts.y - cell.y);
+        if (diagonal == 1.0 || vertical == 1.0) cursor.x = nearEnd;
+        if (diagonal > 0.0 && vertical < 1.0 && blendStart < nearEnd) cursor.y = max(entry, cuts.y - cell.y);
+        if (verticalStart < nearEnd) cursor.z = max(entry, cuts.z - cell.z);
     }
 
-    // Merge the two grids front to back. Keep the sample centres fixed
-    // when the overlap moves through a cell. Only its optical length changes.
-    // Allow four more steps for the three-block overlap and its partial cells.
-    for (int i = 0; i < 32 && previous < entry + reach; ++i) {
+    // Merge front to back. For two equal-width ramps D and V, D starts
+    // first. The three weights (1-D, D-V, V) sum to one even when a wall
+    // clips the overlap. Pitch changes their integrals, not the sample grid.
+    for (int i = 0; i < 36 && previous < entry + reach; ++i) {
         float next;
         float width;
         float lengthInAir;
         float resumeAt;
         if (previous < bankEnd) {
-            bool straight = cursor.x <= cursor.y;
-            width = straight ? cell.x : cell.y;
-            next = min(nearEnd, straight ? cuts.x : cuts.y);
+            bool straight = previous == cursor.x;
+            bool vertical = !straight && cursor.y != previous;
+            float cut = straight ? cuts.x : vertical ? cuts.z : cuts.y;
+            width = straight ? cell.x : vertical ? cell.z : cell.y;
+            next = min(nearEnd, cut);
             float segment = next - previous;
-            float share = diagonalLength(next - blendStart) - diagonalLength(previous - blendStart);
-            lengthInAir = clamp(straight ? segment - share : share, 0.0, segment);
+            float share = rampLength(next - blendStart) - rampLength(previous - blendStart);
+            float up = !straight && verticalStart < next
+                    ? rampLength(next - verticalStart) - rampLength(previous - verticalStart) : 0.0;
+            lengthInAir = clamp(straight ? segment - share : vertical ? up : share - up, 0.0, segment);
             if (straight) {
                 cursor.x = next >= blendStart + GRID_OVERLAP ? nearEnd : next;
                 cuts.x += cell.x;
+            } else if (vertical) {
+                cursor.z = next;
+                cuts.z += cell.z;
             } else {
-                cursor.y = next;
+                cursor.y = next >= verticalStart + GRID_OVERLAP ? nearEnd : next;
                 cuts.y += cell.y;
             }
-            resumeAt = min(cursor.x, cursor.y);
+            resumeAt = min(min(cursor.x, cursor.y), cursor.z);
         } else {
             index += 1.0;
             float s = min(19.0, index * stride);
@@ -744,8 +766,21 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         float n = mix(0.5, smoothstep(0.18, 0.82, layers.y), detail);
         float below = (ceiling - world.y) / span;
         float crest = 1.0 - smoothstep(0.13, 1.02, below);
-        float level = smoothstep(0.0, 0.78, below + (n - 0.54) * 0.76);
-        level *= smoothstep(0.0, 0.09, below);
+        // The server ceiling is the highest point of the mist. Cut shallow
+        // hollows under it, with broad folds that survive after distant
+        // fine detail fades. Integer wave numbers repeat on the world tile.
+        float top = below;
+        if (below < 0.45) {
+            vec2 uv = (world.xz + 16.0 * bankOffset.xz) * (6.2831853 / 2048.0);
+            vec2 swells = sin(mat2(5.0, -6.0, 7.0, 3.0) * uv
+                    + sin(mat2(8.0, 5.0, 1.0, -9.0) * uv));
+            float relief = dot(swells, vec2(0.29, 0.21));
+            float hollow = smoothstep(-0.41, 0.41, relief + 0.24 * (0.5 - n));
+            float depth = mix(0.5, hollow, 1.0 - smoothstep(600.0, 1550.0, entry));
+            top -= min(4.5 / span, 0.19) * depth * (1.0 - smoothstep(0.16, 0.45, below));
+        }
+        float level = smoothstep(0.0, 0.78, top + (n - 0.54) * 0.76);
+        level *= smoothstep(0.0, 0.12, top);
         float band = smoothstep(0.44, 0.74, layers.x);
         float lowerBank = smoothstep(0.15, 0.88, below);
         float thickening = 1.0 + lowerBank * (0.44 * band + 0.28 * deep);
@@ -822,11 +857,13 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         shade = mix(shade, coreLight + curlLight * highlight, localCurl);
         shade *= 1.0 + 0.50 * localCurl * relief;
         shade += min(ground, 1.0) * (0.14 * sky + water * vec3(0.035, 0.055, 0.08));
-        // Soft shoulder above water. Apply one gain to preserve hue and
-        // leave shadows, ward light and the extinction curve untouched.
+        // A sunlit bank can clip to cyan on snow or against the sky just
+        // as easily as it can on water. Roll off the brightest channel
+        // and scale all three together, before adding any artificial light.
         float peak = max(shade.r, max(shade.g, shade.b));
-        float excess = max(0.0, peak - 0.80);
-        shade *= 1.0 - water * excess * excess / ((0.80 + excess) * (0.20 + excess));
+        float knee = 0.80 + 0.10 * crest;
+        float excess = max(0.0, peak - knee);
+        shade *= 1.0 - excess * excess / ((knee + excess) * (1.0 - knee + excess));
         shade += vec3(0.094, 0.079, 0.046) * warmth * (0.54 + 0.74 * n) / (0.36 + ward);
         scattering += transmission * opacity * shade;
         transmission *= 1.0 - opacity;

@@ -12,7 +12,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.BiomeTags;
 
 /** Keep the shadow faces and their positions together across the client/render thread boundary. */
-record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shadows,
+record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows.Snapshot shadows,
                   List<LocalLights> lights, float forest, float coast, float flash, boolean surveying, RoomMist room,
                   RoomMist priorRoom, List<ColdPane> windows) {
     private static volatile Atmosphere current;

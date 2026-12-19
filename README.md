@@ -223,8 +223,9 @@ a ward boundary, a closed house, the same room after the door grace period, a se
 player carrying a lantern, the Y 95/96 boundary, water, the change from warning to
 whiteout and the wind at one-second intervals. The ward shot pairs an empty hand
 with the same view holding a Mist Gauge. The second player stands still while
-a placed ward restores their name. Stacked shots show the sequence from top to bottom.
-Only the first view contributes timings. There are 28 captures per revision.
+a placed ward restores their name. The waterfront comparison pairs open water with
+a daytime view under a cliff during the warning, when low mist is strongest.
+Only the first view in each stack contributes timings. There are 29 captures per revision.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

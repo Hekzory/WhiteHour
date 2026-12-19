@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import benchmark
 import report
 import report_comment as comment
 from PIL import Image
@@ -82,6 +83,24 @@ class ComparisonTests(unittest.TestCase):
         Image.new("RGB", (128, 64)).save(self.folder / "head/menu.png")
         with self.assertRaisesRegex(ValueError, "different dimensions"):
             report.generate(self.folder)
+
+    def test_waterfront_counts_cliff_pixels_in_the_lower_view(self):
+        client = self.folder / "client"
+        client.mkdir()
+        Image.new("RGB", (192, 96)).save(client / "water.png")
+        for side in ("base", "head"):
+            shore = Image.new("RGB", (192, 96), "navy")
+            if side == "base":
+                for y in range(96):
+                    shore.putpixel((112, y), (180, 218, 255))
+            shore.save(client / "shore.png")
+            benchmark.save_scene(client, self.folder / side, "water")
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        self.assertEqual(changes["water"], [96, 192 * 96 * 2])
+        with Image.open(self.folder / "base/water.png") as strip:
+            self.assertEqual(strip.getpixel((112, 95)), (0, 0, 0))
+            self.assertEqual(strip.getpixel((112, 96)), (180, 218, 255))
 
     def test_jade_previews_focus_on_the_tooltip_but_count_the_whole_frame(self):
         for scene in ("jade_gauge", "jade_lantern"):

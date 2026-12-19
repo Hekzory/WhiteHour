@@ -18,7 +18,8 @@ SCENES = {
     "bridge": "Night bridge", "forest": "Woodland lanterns", "ward": "Ward boundary · Empty hand and Mist Gauge",
     "shelter": "Shelter · Closed door", "breach": "Shelter · Open door after grace",
     "companion": "Companion · Exposed and protected", "ceiling": "Mist ceiling · Y 95 and 96",
-    "water": "Waterfront", "transition": "Warning and whiteout", "wind": "Wind · Three moments",
+    "water": "Waterfront · Open water and cliff overhang", "transition": "Warning and whiteout",
+    "wind": "Wind · Three moments",
 }
 
 

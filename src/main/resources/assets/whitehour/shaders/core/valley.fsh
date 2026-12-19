@@ -518,15 +518,18 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         // Filter by how much air a sample represents. Use the nominal
         // spacing before clipping against geometry to keep a thin final
         // segment from adding high frequencies back at distant silhouettes.
-        // Keep terrain detail within the 24-block guaranteed coverage of
-        // RoofMap even on shallow rays whose step spacing changes at the
-        // crest. The bank and its broad folds continue to the horizon.
-        float footprint = max(interval, distanceAlongRay - 17.5);
-        float localCurl = lowerBank * (1.0 - smoothstep(2.7, 4.5, footprint));
+        // First lose the thin filaments, then the curls. Let a smoother
+        // ground layer and the shoreline outlive both, fading them before
+        // the edge of the guaranteed 24-block terrain neighbourhood.
+        float terrain = lowerBank * (1.0 - smoothstep(18.0, 23.0, distanceAlongRay))
+                * (1.0 - smoothstep(3.0, 5.5, interval));
+        float curls = (1.0 - smoothstep(14.0, 22.0, distanceAlongRay))
+                * (1.0 - smoothstep(2.0, 4.4, interval));
+        float localCurl = terrain * curls;
         float highlight = 0.0;
         float ground = 0.0;
         float water = 0.0;
-        if (localCurl > 0.0) {
+        if (terrain > 0.0) {
             Surface field = surfaceAt(RoofEye.xyz + relative);
             vec4 altitude = field.altitude;
             vec4 drag = min(vec4(1.0), 2.0 * field.pool) * (1.0 - smoothstep(0.25, 1.8, abs(altitude)));
@@ -550,15 +553,18 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
                 stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
                 slow = max(slow, 0.84 * lee) * (1.0 - squeeze);
             }
-            float fine = 1.0 - smoothstep(1.35, 3.8, interval);
+            float fine = (1.0 - smoothstep(9.0, 17.0, distanceAlongRay))
+                    * (1.0 - smoothstep(1.35, 3.8, interval));
             vec3 plume = billows(stream, wind, layers.y, 1.0 + 1.5 * windy, slow, squeeze, fine);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);
             highlight = plume.y;
-            water = dot(field.weight, field.water);
-            vec4 height = 0.98 + 0.48 * low + 0.30 * field.water + 0.76 * (plume.z - 0.5);
+            water = terrain * dot(field.weight, field.water);
+            float surfaceShape = mix(layers.x, plume.z, curls);
+            float surfaceLight = mix(0.35, plume.y, curls);
+            vec4 height = 0.98 + 0.48 * low + 0.30 * field.water + 0.76 * (surfaceShape - 0.5);
             vec4 layer = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(vec4(0.15), height, altitude));
-            ground = localCurl * dot(field.weight, layer * (2.0 * field.pool)
-                    * (0.46 + 1.45 * plume.y + 0.68 * field.water + 0.88 * low));
+            ground = terrain * dot(field.weight, layer * (2.0 * field.pool)
+                    * (0.46 + 1.45 * surfaceLight + 0.68 * field.water + 0.88 * low));
         }
         float airWeight = 1.0 - 0.56 * early;
         float lowWeight = 1.0 + 1.8 * sheets + (0.95 + 0.9 * water) * banks;

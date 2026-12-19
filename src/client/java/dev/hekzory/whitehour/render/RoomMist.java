@@ -5,6 +5,7 @@ import dev.hekzory.whitehour.world.WardSystem;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -14,6 +15,16 @@ import net.minecraft.world.phys.Vec3;
 public record RoomMist(BlockPos opening, float plume, float fill, float angle, float draft, float floorDrop) {
     static final RoomMist OUTSIDE = new RoomMist(null, 0, 1, 0, 0, 0);
     private static final RoomMist SEALED = new RoomMist(null, 0, 0, 0, 0, 0);
+
+    RoomMist sample(RoomMist previous, float tick) {
+        // Never move a plume across the room or carry outdoor fog into a
+        // newly sealed house. A fresh gust starts at age zero (draft = 1).
+        if (opening == null || previous == null) return this;
+        boolean same = opening.equals(previous.opening);
+        float start = same && previous.draft >= draft ? previous.draft : draft;
+        return new RoomMist(opening, Mth.lerp(tick, same ? previous.plume : 0, plume),
+                Mth.lerp(tick, previous.fill, fill), angle, Mth.lerp(tick, start, draft), floorDrop);
+    }
 
     static RoomMist tick(ClientLevel level, Vec3 eye, RoomMist previous) {
         BlockPos at = threshold(level, ClientFog.opening());

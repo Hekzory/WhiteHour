@@ -14,7 +14,7 @@ import net.minecraft.tags.BiomeTags;
 /** Keep the shadow faces and their positions together across the client/render thread boundary. */
 record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shadows,
                   List<LocalLights> lights, float forest, float coast, float flash, boolean surveying, RoomMist room,
-                  List<ColdPane> windows) {
+                  RoomMist priorRoom, List<ColdPane> windows) {
     private static volatile Atmosphere current;
     private static ClientLevel world;
     private static int refresh;
@@ -73,12 +73,14 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shad
         var shadows = WardShadows.capture(level, wards, radius);
         if (!mist) {
             LocalLights.clear();
-            current = new Atmosphere(null, wards, radius, shadows, List.of(), 0, 0, 0, true, RoomMist.OUTSIDE, List.of());
+            current = new Atmosphere(null, wards, radius, shadows, List.of(), 0, 0, 0, true,
+                    RoomMist.OUTSIDE, RoomMist.OUTSIDE, List.of());
             return;
         }
         var eye = client.gameRenderer.mainCamera().position();
         var terrain = RoofMap.capture(level, BlockPos.containing(eye), last == null ? null : last.terrain, ++refresh % 8 == 0);
-        var room = RoomMist.tick(level, eye, last == null ? null : last.room());
+        var priorRoom = last == null || last.terrain == null ? null : last.room;
+        var room = RoomMist.tick(level, eye, priorRoom);
         var lights = LocalLights.capture(level, eye);
         HearthParticles.tick(client);
         float forest = 0, coast = 0;
@@ -93,6 +95,6 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, byte[] shad
         }
         float flash = Math.clamp(((ClientLevelAccessor) level).whitehour$skyFlashTime() * 0.5f, 0, 1);
         current = new Atmosphere(terrain, wards, radius, shadows, lights, forest, coast, flash, survey, room,
-                LocalLights.windows(level, eye));
+                priorRoom, LocalLights.windows(level, eye));
     }
 }

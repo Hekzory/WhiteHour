@@ -48,6 +48,44 @@ class WeatherTest {
         assertEquals(0, visitor.update(config, 806, 0, 15, 5).confusion());
     }
 
+    @Test void extendingWhiteoutOrReloadingKeepsItsRiseIndependentOfTheDeadline() {
+        weather.enter(Phase.WHITEOUT, config);
+        for (int i = 0; i < 200; i++) weather.tick(config, true);
+        float halfway = weather.strength(config);
+        assertEquals(0.825f, halfway, 1e-6f);
+        weather.setSecondsLeft(800);
+        assertEquals(halfway, weather.strength(config));
+        config.whiteoutSeconds = 600;
+        assertEquals(halfway, weather.strength(config));
+
+        var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow();
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        for (int i = 0; i < 400; i++) copy.tick(config, false);
+        assertEquals(halfway, copy.strength(config));
+        assertEquals(16000, copy.remaining);
+        for (int i = 0; i < 200; i++) copy.tick(config, true);
+        assertEquals(1, copy.strength(config));
+        copy.setSecondsLeft(86400);
+        assertEquals(1, copy.strength(config));
+        copy.enter(Phase.WHITEOUT, config);
+        assertEquals(0.65f, copy.strength(config));
+        copy.setSecondsLeft(510);
+        assertEquals(1, copy.strength(config));
+    }
+
+    @Test void olderSavesCanResumeAWhiteoutLongerThanTheCurrentConfiguration() {
+        weather.enter(Phase.WHITEOUT, config);
+        var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
+        json.remove("rise_ticks");
+        json.addProperty("remaining", 800 * 20);
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
+        assertEquals(0.65f, copy.strength(config));
+        for (int i = 0; i < 400; i++) copy.tick(config, true);
+        assertEquals(1, copy.strength(config));
+        json.addProperty("remaining", 510 * 20);
+        assertEquals(1, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().strength(config));
+    }
+
     @Test void wavePatternsHaveStableWeights() {
         int[] counts = new int[MistPattern.values().length];
         for (int i = 0; i < 100; i++) counts[MistPattern.fromPercentile(i).ordinal()]++;

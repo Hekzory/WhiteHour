@@ -19,6 +19,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.illusion.Illusions;
+import dev.hekzory.whitehour.world.ValleyWind;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Optional;
@@ -39,7 +40,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 12 + MAX_LANTERNS + 2 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 13 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
@@ -53,6 +54,7 @@ public final class FogRenderer {
                 .withUniform("SceneDepth", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Noise", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Roof", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("WardDepth", UniformType.COMBINED_IMAGE_SAMPLER);
         var pipeline = RenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("whitehour", integrate ? "pipeline/grid" : "pipeline/valley"))
@@ -93,10 +95,20 @@ public final class FogRenderer {
     private static GpuTextureView noiseView;
     private static final FieldTexture terrain = new FieldTexture("White Hour terrain", GpuFormat.RGBA8_UNORM,
             RoofMap.SIDE, RoofMap.SIDE);
+    private static final FieldTexture currents = new FieldTexture("White Hour airflow", GpuFormat.RGBA8_UNORM,
+            RoofMap.SIDE, RoofMap.SIDE);
     private static final FieldTexture shadows = new FieldTexture("White Hour ward shadows", GpuFormat.RGBA8_UNORM,
             WardShadows.WIDTH, WardShadows.HEIGHT);
 
     private FogRenderer() {}
+
+    public record Diagnostics(boolean shaderPack, int wards, int lights) {}
+
+    public static Diagnostics diagnostics() {
+        var air = Atmosphere.current();
+        return new Diagnostics(ShaderPacks.active(), air == null ? 0 : air.wards().size(),
+                air == null ? 0 : air.lights().size());
+    }
 
     public static void init() {
         ClientTickEvents.END_CLIENT_TICK.register(Atmosphere::tick);
@@ -106,6 +118,7 @@ public final class FogRenderer {
             if (noise != null) noise.close();
             closeGrid();
             terrain.close();
+            currents.close();
             shadows.close();
             noiseView = null;
             noise = null;
@@ -132,6 +145,7 @@ public final class FogRenderer {
         CommandEncoder encoder = device.createCommandEncoder();
         if (noiseView == null) createNoise(device, encoder);
         var roofView = terrain.upload(air.terrain() == null ? null : air.terrain().heights(), device, encoder);
+        var flowView = currents.upload(air.terrain() == null ? null : air.terrain().currents(), device, encoder);
         var shadowView = shadows.upload(air.shadows(), device, encoder);
 
         // Neighbouring indoor rays may cross different doors and thin plumes.
@@ -148,13 +162,13 @@ public final class FogRenderer {
             parameters = mapped.slice();
         }
 
-        if (share) draw(encoder, parameters, grid, depth, roofView, shadowView, null);
-        draw(encoder, parameters, target.getColorTextureView(), depth, roofView, shadowView,
+        if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, null);
+        draw(encoder, parameters, target.getColorTextureView(), depth, roofView, flowView, shadowView,
                 share ? grid : noiseView);
     }
 
     private static void draw(CommandEncoder encoder, GpuBufferSlice parameters, GpuTextureView color,
-                             GpuTextureView depth, GpuTextureView roofView, GpuTextureView shadowView,
+                             GpuTextureView depth, GpuTextureView roofView, GpuTextureView flowView, GpuTextureView shadowView,
                              GpuTextureView samples) {
         boolean integrate = samples == null;
         var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
@@ -167,6 +181,7 @@ public final class FogRenderer {
             pass.setUniform("SceneDepth", depth, nearest);
             pass.setUniform("Noise", noiseView, RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR));
             pass.setUniform("Roof", roofView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.setUniform("Currents", flowView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.setUniform("WardDepth", shadowView, nearest);
             pass.draw(3, 1, 0, 0);
         }
@@ -208,7 +223,7 @@ public final class FogRenderer {
         }
         // Whole lattice periods on both axes prevent a jump when the clock wraps.
         var pattern = ClientFog.pattern();
-        double angleWind = Math.atan2(1, 2) + ClientFog.windSeed() * Math.TAU / 65536;
+        double angleWind = ValleyWind.angle(ClientFog.windSeed());
         double speed = switch (pattern) {
             case NORMAL -> Math.hypot(32, 16);
             case LOW -> 24;
@@ -226,7 +241,18 @@ public final class FogRenderer {
         data.putFloat(ClientFog.afterglow()).putFloat(room.plume() > 0 ? room.angle() : 0);
         data.putFloat(sharedDepth == null ? 0 : (float) grid.getWidth(0) / sharedDepth.getWidth(0));
         data.putFloat(sharedDepth == null ? 0 : (float) grid.getHeight(0) / sharedDepth.getHeight(0));
-        data.putLong(0); // std140 padding
+        // Whole wavelengths across the 2048-block wrap keep moving fronts continuous.
+        data.putFloat(Math.round(15 * Math.cos(angleWind)) / 2048f);
+        data.putFloat(Math.round(15 * Math.sin(angleWind)) / 2048f);
+        data.putFloat(air.windows().size()).putFloat((float) ((tick % 256) / 256));
+        data.putFloat(room.draft()).putFloat(0);
+        for (var pane : air.windows()) {
+            var face = pane.face().subtract(pos);
+            data.putFloat((float) face.x).putFloat((float) face.y).putFloat((float) face.z);
+            data.putFloat(pane.acrossX() ? 1 : 0);
+            data.putFloat(pane.width()).putFloat(pane.height()).putFloat(0).putFloat(0);
+        }
+        data.position(data.position() + 32 * (ColdPane.LIMIT - air.windows().size()));
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);
@@ -241,6 +267,9 @@ public final class FogRenderer {
             float flicker = light.intensity() < 0 || light.radius() >= 2.6f ? 1 :
                     1 + 0.043f * (float) Math.sin(phase) + 0.025f * (float) Math.sin(phase * 2.75);
             data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue()).putFloat(light.intensity() * flicker);
+            var axis = light.outward();
+            data.putFloat(axis == null ? 0 : axis.getStepX()).putFloat(axis == null ? 0 : axis.getStepZ());
+            data.putFloat(0).putFloat(0);
         }
     }
 

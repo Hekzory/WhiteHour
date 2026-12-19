@@ -15,7 +15,7 @@ and dedicated worlds. Back up your world before installing or upgrading.
   by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.
   Empty servers pause the cycle. Sleeping and daylight commands leave it alone.
 * Listen for three spaced strikes from a nearby village bell. The light turns cool,
-  low banks gather along the water and the wind falls quiet just before the wave.
+  the first bank travels inland from low ground and the wind falls quiet just before the wave.
   One long strike marks the start of clearing. A short, broken chime can be an illusion.
   After the wave passes, thin pools of mist and dew fade over two minutes.
 * The server picks a pattern and wind direction for each wave and saves both with the world.
@@ -27,6 +27,9 @@ and dedicated worlds. Back up your world before installing or upgrading.
   12 blocks into a passage. Open the door briefly and the room stays protected for five seconds.
   Watch for a wisp at the threshold. A breach in a wall or window immediately lets mist in.
   Sealing the room restores protection while the last visible wisps disperse.
+  Watch the edges of cold windows for condensation. Specks of dust catch the light
+  and a working furnace occasionally gives off steam. The Minimal particle setting
+  disables both dust and steam. Wading with your eyes above water still leaves you exposed.
 * Use a **Mist Gauge** to check a building site. Its red ring rises with the mist.
   A placed post has seven readings, from 0 under cover to 6 in the densest mist.
   Watch for condensation on the post and on the instruments in your hands.
@@ -59,8 +62,10 @@ and dedicated worlds. Back up your world before installing or upgrading.
   recover. On a first login during a dense wave you have 30 seconds before further buildup.
   A reconnect cannot renew the grace period. No damage, movement changes or teleportation.
 * During dense mist, exposed players lose their overhead name even at close range.
-  Jade shows a generic player label. The name returns when that player reaches
-  shelter, an active ward or high ground. Chat and the player list keep their names.
+  Jade shows a generic player label. The vanilla locator bar and Xaero's entity radar
+  also lose track of them. Friends in a shelter, inside an active ward or on high
+  ground stay visible. Chat, the player list, saved waypoints and independent party
+  trackers are unaffected.
 * With Xaero's Minimap or World Map installed, exposed players lose sight of the map,
   compass and waypoint overlays during the dense phase. Shelter, ward light or sufficient
   height restores access. Map files and individual preferences are left untouched.
@@ -71,11 +76,13 @@ A depth or opacity discontinuity triggers a fresh ray. The crest, indoor air, do
 wisps, light halos, the gauge line and footsteps retain full resolution. The extra
 RGBA16F texture uses about 4 MiB at 1080p or 16 MiB at 4K.
 
-A low layer gathers beside walls, in hollows and over water. Faster billows cross the
-road at eye level. Their colors shift with the biome, sunlight, rain and lightning.
+A low layer gathers beside walls, in hollows and over water beneath short bridges.
+Wind bends around walls, slows in their lee and accelerates between close banks.
+Faster billows cross the road at eye level. Their colors shift with the biome, sunlight, rain and lightning.
 The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lanterns,
 campfires and lit windows scatter light through the mist, as do Ward Lanterns in other
-players' hands.
+players' hands. Light passing through a stained window picks up the glass color and
+spreads outward along the wall normal.
 
 White Hour needs no shader pack. With [Iris](https://modrinth.com/mod/iris), hand poses
 and mist lighting adapt when you enable or disable a pack in game. White Hour leaves
@@ -120,7 +127,8 @@ with altitude, wind and ward light. All lighting presets sample the same density
 same points. Use `/whitehour reload` to change this distance for everyone in a running world.
 
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
-typical delay. Set `silhouettes` to `false` to disable still and moving figures and
+typical delay. Brief shelter stops queued footsteps and preserves the repeat limits of
+the current wave. Set `silhouettes` to `false` to disable still and moving figures and
 the invisible passerby. Muting mist sounds silences the ambience, ward edges and
 auditory illusions. Setting `sounds` to `false` or `volume` to zero also restores normal
 world audio and clears action history. Real bell signals use Minecraft's Blocks volume.
@@ -134,11 +142,22 @@ on their first random tick. Place them again if random ticks are disabled. Old
 `intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
 the defaults, put these keys in `server.json`.
 
-Set `obscurePlayerNames` to `false` on the server to restore normal nameplates and Jade labels.
+Set `obscurePlayerNames` to `false` on the server to restore player names,
+Jade labels and normal locator and radar tracking. The separate `obscureXaeroMaps`
+switch controls access to the exposed player's own map.
 The two height settings initialize new saves. Existing worlds retain their boundary across reloads
 and updates. Optional Mod Menu and YetAnotherConfigLib (YACL) expose the client settings in Mods → White Hour.
 Saving there applies the values immediately. Restart after manual edits. Block tags in `data/whitehour/tags/block`
 allow datapacks to adjust door, wall and base rules.
+
+## Diagnostics
+
+Use `/whclient integrations` to see the renderer, local mod detection, shader pack
+status and current light counts. Radar activity means Xaero actually called the
+filter this session. With radar disabled or no entities around, it may never run.
+Use `/whclient stats` to check illusion totals and skipped events by cause.
+The average interval counts exposed game time between played cues. Both commands
+work locally without operator permissions. Counters reset on disconnect.
 
 ## Operator checks
 
@@ -146,7 +165,9 @@ During a wave, `/whitehour pattern` accepts `normal`, `low`, `windy`, `still` or
 with an optional wind seed from 0 to 65535. Use `/whitehour status` to read both.
 
 Try these commands in a disposable world. A test cue requires exposed ground during a dense wave.
-Visual cues also need enough level ground ahead.
+Walking figures can follow slopes, slabs and stairs. The invisible passerby needs
+level ground for its trail. Use `/whitehour integrations` for the server settings.
+Extending a dense wave with `/whitehour time` preserves its current buildup.
 
 ```text
 /whitehour status
@@ -225,7 +246,16 @@ whiteout and the wind at one-second intervals. The ward shot pairs an empty hand
 with the same view holding a Mist Gauge. The second player stands still while
 a placed ward restores their name. The waterfront comparison pairs open water with
 a daytime view under a cliff during the warning, when low mist is strongest.
-Only the first view in each stack contributes timings. There are 29 captures per revision.
+Only the first view in each stack contributes timings.
+
+After those 29 captures, the harness samples 11 routes at six stops each, including
+a boat under a bridge, an approaching bank, door and window views and an uphill
+encounter. Each revision contributes 95 frames in total. The strips show both
+revisions and the pixel difference. Play or scrub each sequence in the HTML report.
+The brightness jump measures the change in mean luminance between stops. Motion
+mismatch counts pixels where the signed luminance difference between revisions
+changes by at least 24 out of 255. Camera motion can raise either value. These
+samples help locate visual changes and do not enter the performance measurements.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

@@ -34,8 +34,7 @@ final class HourCommands {
         }
         root.then(pattern);
         root.then(literal("time").then(argument("seconds", IntegerArgument.integer(1, 86400)).executes(ctx -> {
-            WhiteHour.weather.remaining = IntegerArgument.getInteger(ctx, "seconds") * 20;
-            WhiteHour.weather.setDirty();
+            WhiteHour.weather.setSecondsLeft(IntegerArgument.getInteger(ctx, "seconds"));
             return status(ctx.getSource());
         })));
         root.then(literal("reload").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
@@ -75,8 +74,10 @@ final class HourCommands {
             return status(ctx.getSource());
         }));
         root.then(literal("integrations").executes(ctx -> {
-            ctx.getSource().sendSuccess(() -> Component.literal("Xaero map hiding on supported clients: "
-                    + WhiteHour.config().obscureXaeroMaps), false);
+            var config = WhiteHour.config();
+            ctx.getSource().sendSuccess(() -> Component.translatableWithFallback("whitehour.diagnostics.server",
+                    "Server · obscurePlayerNames=%s · obscureXaeroMaps=%s · silhouettes=%s\nClient checks · /whclient integrations",
+                    config.obscurePlayerNames, config.obscureXaeroMaps, config.silhouettes), false);
             return 1;
         }));
         root.then(literal("exposure").then(argument("player", EntityArgument.player())

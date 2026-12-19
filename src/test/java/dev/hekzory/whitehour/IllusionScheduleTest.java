@@ -31,6 +31,28 @@ class IllusionScheduleTest {
         assertEquals("rustle", tick(345, 50, 0.3f));
     }
 
+    @Test void crossingAWardPreservesTheIntervalAndRepeatHistory() {
+        assertNull(tick(0, 0, 0.3f));
+        assertEquals("rustle", tick(100, 0, 0.3f));
+        schedule.shelter();
+        // The player has crossed a wide ward. The previous cue is still on cooldown.
+        assertNull(tick(200, 30, 0.3f));
+        assertNull(tick(300, 30, 0.3f));
+        assertEquals("silence", tick(1300, 30, 0.3f));
+        schedule.shelter();
+        assertNull(tick(1305, 30, 0.3f));
+        assertNull(tick(3095, 30, 0.3f));
+        assertEquals("rustle", tick(3100, 30, 0.3f));
+    }
+
+    @Test void enteringShelterCancelsTheReservedEchoAndResetsMovement() {
+        for (int t = 0; t <= 100; t += 5) assertNull(tick(t, t / 5.0, 0.3f));
+        schedule.shelter();
+        assertNull(tick(105, 20, 0.3f));
+        assertNull(tick(200, 20, 0.3f));
+        assertEquals("rustle", tick(205, 20, 0.3f));
+    }
+
     @Test void silenceAndCooldownUseTheServerInterval() {
         for (int seconds : new int[]{5, 45, 600}) {
             config.intervalSeconds = seconds;

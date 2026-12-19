@@ -120,14 +120,17 @@ def exercise(directory, classpath):
         check("whitehour inspect 10 70 10", "shelter=false")
         check("whitehour phase whiteout", "White Hour · whiteout")
         check("whitehour pattern windy 65535", "windy · seed 65535")
-        check("whitehour time 157", "whiteout · 157s")
+        # A longer wave keeps its deadline when the next wave's configured duration shrinks.
+        check("whitehour time 800", "whiteout · 800s")
+        settings.write_text('{"preparationSeconds": 0, "whiteoutSeconds": 600}\n', encoding="utf-8")
+        check("whitehour reload", "whiteout · 800s")
 
     # Changing the default mist line must not move existing settlements into fog.
     (directory / "config/whitehour/server.json").write_text(
-        '{"preparationSeconds": 0, "ceiling": 110}\n', encoding="utf-8"
+        '{"preparationSeconds": 0, "ceiling": 110, "whiteoutSeconds": 300}\n', encoding="utf-8"
     )
     with server(directory, classpath) as check:
-        check("whitehour status", "whiteout · 157s · Y 96 · windy · seed 65535")
+        check("whitehour status", "whiteout · 800s · Y 96 · windy · seed 65535")
         check("execute if loaded 4 70 4", "Test passed", retry=True)
         check("whitehour inspect 6 70 4", "ward=true", retry=True)
         check("setblock 4 69 4 stone", "Changed the block")
@@ -136,7 +139,7 @@ def exercise(directory, classpath):
         check("setblock 4 69 4 stone_bricks", "Changed the block")
         check("execute if block 4 70 4 whitehour:ward_lantern[stage=1]", "Test passed")
         check("whitehour inspect 6 70 4", "ward=false")
-        check("whitehour status", "whiteout · 157s")
+        check("whitehour status", "whiteout · 800s")
 
 
 def main():

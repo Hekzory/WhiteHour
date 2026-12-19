@@ -2,16 +2,20 @@ package dev.hekzory.whitehour.illusion;
 
 import dev.hekzory.whitehour.IllusionCue;
 import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.illusion.IllusionStats.Attempt;
+import dev.hekzory.whitehour.illusion.IllusionStats.Outcome;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
@@ -34,6 +38,10 @@ public final class Illusions {
     private static final List<Cue> pending = new ArrayList<>();
     private static final List<SoundInstance> playing = new ArrayList<>();
     private static final FootstepEcho echo = new FootstepEcho();
+    private static IllusionStats stats = new IllusionStats();
+    private static Attempt audio;
+    private static Attempt turn;
+    private static Attempt passage;
     private static boolean echoPending;
     private static Apparition figure;
     private static Apparition second;
@@ -44,6 +52,8 @@ public final class Illusions {
     private static int time;
 
     private Illusions() {}
+
+    public static IllusionStats.Snapshot stats() { return stats.snapshot(); }
 
     /** The same four footfalls drive both the surface sounds and the curls in the fog. */
     public record Passerby(Vec3 start, Vec3 stride, int firstTick) {
@@ -59,10 +69,16 @@ public final class Illusions {
         boolean finished() { return time - firstTick >= (COUNT - 1) * STEP_INTERVAL + FADE; }
     }
 
-    public static Passerby passerby() { return ClientFog.exposure() > 0 ? passerby : null; }
+    /** The fog pass asks for the stride only after its camera and depth checks. */
+    public static Passerby passerby() {
+        if (ClientFog.exposure() <= 0) return null;
+        if (passerby != null && time > passerby.firstTick()) passage.finish(Outcome.PLAYED);
+        return passerby;
+    }
 
     public static void init() {
         ActionRecorder.init();
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> stats = new IllusionStats());
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> clear());
         ClientTickEvents.END_CLIENT_TICK.register(Illusions::tick);
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
@@ -77,20 +93,43 @@ public final class Illusions {
     /** Cancel delayed footsteps as well as sounds already playing, without muting any other source. */
     public static void clear() {
         ActionRecorder.clear();
-        stopPlayback();
+        stopPlayback(Outcome.INTERRUPTED);
     }
 
-    private static void stopPlayback() {
-        echo.clear();
-        echoPending = false;
+    private static void cancelAudio(Outcome reason) {
+        if (audio != null) audio.reject(reason);
+        audio = null;
         pending.clear();
+        echoPending = false;
+    }
+
+    private static void cancelFigure(Outcome reason) {
+        if (figure != null) figure.attempt().reject(reason);
+        figure = second = null;
+    }
+
+    private static void cancelPasserby(Outcome reason) {
+        if (passage != null) passage.reject(reason);
+        passerby = null;
+        passage = null;
+    }
+
+    private static void cancelTurn(Outcome reason) {
+        if (turn != null) turn.finish(reason);
+        turn = null;
+        turnDeadline = 0;
+    }
+
+    private static void stopPlayback(Outcome reason) {
+        echo.clear();
+        cancelAudio(reason);
         if (!playing.isEmpty()) {
             playing.forEach(Minecraft.getInstance().getSoundManager()::stop);
             playing.clear();
         }
-        figure = second = null;
-        turnDeadline = 0;
-        passerby = null;
+        cancelFigure(reason);
+        cancelTurn(reason);
+        cancelPasserby(reason);
         previous = null;
         time = 0;
     }
@@ -103,21 +142,23 @@ public final class Illusions {
         LocalPlayer player = client.player;
         if (!client.isPaused()) ActionRecorder.tick(player);
         if (!exposed(player)) {
-            if (previous != null) stopPlayback();
+            if (previous != null) stopPlayback(Outcome.PROTECTED);
             return;
         }
         if (client.isPaused()) return;
         time++;
+        stats.tick();
         if (updateListener(player) && echo.advance(time, player.moveDist)) rememberStep(player);
         if (turnDeadline > 0) {
-            if (time > turnDeadline) turnDeadline = 0;
+            if (time > turnDeadline) cancelTurn(Outcome.INTERRUPTED);
             else if (Math.abs(Mth.wrapDegrees(player.getYRot() - facing)) >= 95) {
-                figure = Apparition.find(client.level, player, RANDOM, "latecomer", time);
+                figure = Apparition.find(client.level, player, RANDOM, "latecomer", time, turn);
+                turn = null;
                 turnDeadline = 0;
             }
         }
-        if (figure != null && time - figure.began() >= figure.lifetime()) figure = second = null;
-        if (passerby != null && passerby.finished()) passerby = null;
+        if (figure != null && time - figure.began() >= figure.lifetime()) cancelFigure(Outcome.INTERRUPTED);
+        if (passerby != null && passerby.finished()) cancelPasserby(Outcome.INTERRUPTED);
         playDue(client);
     }
 
@@ -129,10 +170,7 @@ public final class Illusions {
                 && !player.getAbilities().flying && !player.isFallFlying() && !player.isSwimming() && !player.isInLiquid()
                 && ClientFog.sounds() && ClientFog.volume() > 0) return true;
         echo.clear();
-        if (echoPending) {
-            pending.clear();
-            echoPending = false;
-        }
+        if (echoPending) cancelAudio(Outcome.INTERRUPTED);
         return false;
     }
 
@@ -157,23 +195,29 @@ public final class Illusions {
     public static void trigger(String id) {
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
-        if (!exposed(player) || client.level == null) return;
-        boolean onFoot = updateListener(player);
-        if (id.equals("footsteps") && !onFoot) return;
-        if (id.equals("silence")) {
-            stopPlayback();
+        Attempt event = stats.receive();
+        if (!exposed(player) || client.level == null) {
+            event.finish(Outcome.PROTECTED);
             return;
         }
-        turnDeadline = 0;
+        boolean onFoot = updateListener(player);
+        if (id.equals("silence")) {
+            event.finish(Outcome.SILENCE);
+            stopPlayback(Outcome.INTERRUPTED);
+            return;
+        }
+        cancelTurn(Outcome.INTERRUPTED);
         if (id.equals("latecomer")) {
             // Reserve a short window. Only a genuine look back can reveal this figure.
-            figure = second = null;
+            cancelFigure(Outcome.INTERRUPTED);
+            turn = event;
             facing = player.getYRot();
             turnDeadline = time + 100;
             return;
         }
         if (IllusionCue.isFigure(id)) {
-            figure = Apparition.find(client.level, player, RANDOM, id, time);
+            cancelFigure(Outcome.INTERRUPTED);
+            figure = Apparition.find(client.level, player, RANDOM, id, time, event);
             second = figure != null && id.equals("pair") ? figure.partner(client.level, player, RANDOM) : null;
             return;
         }
@@ -181,22 +225,36 @@ public final class Illusions {
         if (id.equals("passerby")) {
             Vec3 side = forward.cross(Vec3.Y_AXIS).scale(RANDOM.nextBoolean() ? 1 : -1);
             Vec3 stride = side.scale(STRIDE);
-            Vec3 start = Apparition.findTrail(client.level, player, RANDOM, forward, side,
-                    stride.scale(Passerby.COUNT - 1), true);
-            if (start == null) return;
+            var trail = Apparition.findTrail(client.level, player, RANDOM, forward, side,
+                    stride.scale(Passerby.COUNT - 1), true, event);
+            if (trail == null) {
+                event.reject(Outcome.TERRAIN);
+                return;
+            }
+            Vec3 start = trail.at(0);
+            cancelPasserby(Outcome.INTERRUPTED);
+            passage = event;
             passerby = new Passerby(start, stride, time + FIRST_STEP);
-            pending.clear();
-            echoPending = false;
+            cancelAudio(Outcome.INTERRUPTED);
             if (ClientFog.sounds() && ClientFog.volume() > 0) steps(start, side, Passerby.COUNT);
             return;
         }
-        if (!ClientFog.sounds() || ClientFog.volume() <= 0) return;
-        pending.clear();
+        if (!ClientFog.sounds() || ClientFog.volume() <= 0) {
+            event.finish(Outcome.MUTED);
+            return;
+        }
+        if (id.equals("footsteps") && !onFoot) {
+            event.finish(Outcome.INTERRUPTED);
+            return;
+        }
+        cancelAudio(Outcome.INTERRUPTED);
+        audio = event;
         echoPending = id.equals("footsteps");
         if (echoPending) echoSteps(previous.subtract(forward.scale(2)), forward.reverse());
-        else if (id.equals("memory")) ActionRecorder.replay(player, RANDOM);
-        else LocalSoundscape.play(id, client.level, player, RANDOM);
-        playDue(client);
+        else if (id.equals("memory")) ActionRecorder.replay(player, RANDOM, event);
+        else LocalSoundscape.play(id, client.level, player, RANDOM, event);
+        if (pending.isEmpty()) cancelAudio(Outcome.SURROUNDINGS);
+        else playDue(client);
     }
 
     private static void echoSteps(Vec3 origin, Vec3 direction) {
@@ -233,7 +291,7 @@ public final class Illusions {
         if (pending.isEmpty() && playing.isEmpty()) return;
         var manager = client.getSoundManager();
         if (!ClientFog.sounds() || ClientFog.volume() <= 0) {
-            pending.clear();
+            cancelAudio(Outcome.MUTED);
             playing.forEach(manager::stop);
             playing.clear();
             return;
@@ -242,13 +300,20 @@ public final class Illusions {
         pending.removeIf(cue -> {
             if (cue.due > time) return false;
             Vec3 pos = cue.point;
-            if (ClientFog.nearLight(pos) || pos.y >= ClientFog.ceiling()) return true;
+            if (ClientFog.nearLight(pos) || pos.y >= ClientFog.ceiling()) {
+                if (audio != null) audio.blocked();
+                return true;
+            }
             var sound = new SimpleSoundInstance(cue.sound, SoundSource.AMBIENT,
                     cue.gain * ClientFog.volume(), cue.pitch, SoundInstance.createUnseededRandom(), pos.x, pos.y, pos.z);
-            manager.play(sound);
-            playing.add(sound);
+            var result = manager.play(sound);
+            if (result != SoundEngine.PlayResult.NOT_STARTED) playing.add(sound);
+            // The passerby's sounds share its visual outcome. Muting the audio
+            // queue must still leave the curls a chance to appear.
+            Attempt event = audio == null ? passage : audio;
+            if (event != null && result == SoundEngine.PlayResult.STARTED) event.finish(Outcome.PLAYED);
             return true;
         });
-        if (pending.isEmpty()) echoPending = false;
+        if (pending.isEmpty() && audio != null) cancelAudio(Outcome.INTERRUPTED);
     }
 }

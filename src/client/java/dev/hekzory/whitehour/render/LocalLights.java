@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.AbstractCandleBlock;
+import net.minecraft.world.level.block.BeaconBeamBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -31,7 +32,8 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
 
 /** Client-thread sampling of placed and carried lights. Only the visible snapshot goes to the renderer. */
-record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float green, float blue, float intensity) {
+record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float green, float blue, float intensity,
+                   Direction outward) {
     static final int LIMIT = 12;
     private static final int RANGE = 24;
     private static final ResourceKey<Block> WARD = ResourceKey.create(Registries.BLOCK,
@@ -43,7 +45,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
     private static List<BlockPos> candidates = List.of();
 
     private LocalLights(Vec3 center, float radius, float red, float green, float blue, float intensity) {
-        this(center, center, radius, red, green, blue, intensity);
+        this(center, center, radius, red, green, blue, intensity, null);
     }
 
     Vec3 center(float partialTick) {
@@ -53,6 +55,10 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
     static void clear() {
         world = null;
         candidates = List.of();
+    }
+
+    static List<ColdPane> windows(ClientLevel level, Vec3 eye) {
+        return ColdPane.capture(level, eye, candidates);
     }
 
     static List<LocalLights> capture(ClientLevel level, Vec3 eye) {
@@ -73,7 +79,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
             BlockState state = chunk.getBlockState(pos);
             if (!source(state)) continue;
             LocalLights light = state.getLightEmission() > 0
-                    ? flame(pos, state) : window(level, eye, pos, visible);
+                    ? flame(pos, state) : window(level, eye, pos, state, visible);
             if (light != null && WardSystem.reaches(level, pos, eye)) visible.add(light);
         }
         return List.copyOf(visible);
@@ -103,7 +109,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                 float fade = Math.clamp((range - (float) distance) / 6, 0, 1);
                 // Negative intensity tells the shader to retain a small, bright core in deep mist.
                 visible.add(new LocalLights(flame, last, 1.5f + 0.7f * lift, 1, 0.75f, 0.37f,
-                        -(1.3f + lift) * fade));
+                        -(1.3f + lift) * fade, null));
                 if (visible.size() == LIMIT) return;
             }
         }
@@ -164,7 +170,8 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                         pos.set(x, y, z);
                         if (pos.distToCenterSqr(eye) > RANGE * RANGE) continue;
                         boolean glass = state.getLightEmission() == 0;
-                        if (glass && level.getBrightness(LightLayer.BLOCK, pos) < 9) continue;
+                        if (glass && level.getBrightness(LightLayer.BLOCK, pos) < 9
+                                && !(ClientFog.sheltered() && pos.distToCenterSqr(eye) <= 49)) continue;
                         var queue = glass ? panes : flames;
                         if (queue.size() == LIMIT * 2) {
                             if (distance.compare(pos, queue.element()) >= 0) continue;
@@ -177,11 +184,16 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         }
     }
 
+    static boolean glass(BlockState state) {
+        Block block = state.getBlock();
+        return block == Blocks.GLASS || block == Blocks.GLASS_PANE
+                || block instanceof StainedGlassBlock || block instanceof StainedGlassPaneBlock;
+    }
+
     private static boolean source(BlockState state) {
         if (state.isAir()) return false;
         Block block = state.getBlock();
-        if (state.getLightEmission() == 0) return block == Blocks.GLASS || block == Blocks.GLASS_PANE
-                || block instanceof StainedGlassBlock || block instanceof StainedGlassPaneBlock;
+        if (state.getLightEmission() == 0) return glass(state);
         return block instanceof TorchBlock || block instanceof LanternBlock || block instanceof AbstractCandleBlock
                 || block instanceof CampfireBlock || state.is(WARD);
     }
@@ -217,18 +229,46 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         return new LocalLights(center, radius, 1, 0.52f, 0.17f, 1);
     }
 
-    private static LocalLights window(ClientLevel level, Vec3 eye, BlockPos pos, List<LocalLights> visible) {
-        Vec3 center = Vec3.atCenterOf(pos);
-        double dx = eye.x - center.x, dz = eye.z - center.z;
-        Direction out = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST)
-                : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
-        // Only project block light flowing through the window towards the observer. Ignore skylight.
+    private static LocalLights window(ClientLevel level, Vec3 eye, BlockPos pos, BlockState state,
+                                      List<LocalLights> visible) {
         int light = level.getBrightness(LightLayer.BLOCK, pos);
-        if (light < 9 || level.getBrightness(LightLayer.BLOCK, pos.relative(out.getOpposite())) <= light
-                || level.getBrightness(LightLayer.BLOCK, pos.relative(out)) >= light) return null;
-        for (var other : visible) {
-            if (other.center.distanceToSqr(center) < 6.25) return null;
+        if (light < 9) return null;
+        // Look for a light gradient normal to the wall. A neighbouring glass
+        // block beside this one is part of the window, not the room behind it.
+        Direction out = null;
+        for (var dir : Direction.Plane.HORIZONTAL) {
+            BlockPos outer = pos.relative(dir);
+            BlockPos inner = pos.relative(dir.getOpposite());
+            if (!level.hasChunk(outer.getX() >> 4, outer.getZ() >> 4)
+                    || !level.hasChunk(inner.getX() >> 4, inner.getZ() >> 4)
+                    || !level.getBlockState(outer).isAir()
+                    || level.getBrightness(LightLayer.BLOCK, outer) >= light
+                    || level.getBrightness(LightLayer.BLOCK, inner) <= light) continue;
+            var back = level.getBlockState(inner);
+            if (back.getLightEmission() == 0 && source(back)) continue;
+            out = dir;
+            break;
         }
-        return new LocalLights(center, 2.6f, 1, 0.68f, 0.35f, (light - 6) * 0.09f);
+        if (out == null) return null;
+        boolean pane = state.is(Blocks.GLASS_PANE) || state.getBlock() instanceof StainedGlassPaneBlock;
+        Vec3 face = Vec3.atCenterOf(pos).relative(out, pane ? 0.0625 : 0.5);
+        if ((eye.x - face.x) * out.getStepX() + (eye.z - face.z) * out.getStepZ() <= 0) return null;
+        float red = 1, green = 0.79f, blue = 0.53f;
+        boolean dyed = state.getBlock() instanceof BeaconBeamBlock;
+        if (state.getBlock() instanceof BeaconBeamBlock glass) {
+            int color = glass.getColor();
+            red = transmission(color >> 16);
+            green = transmission(color >> 8);
+            blue = transmission(color);
+        }
+        for (var other : visible) {
+            if (other.outward == out && other.red == red && other.green == green && other.blue == blue
+                    && other.center.distanceToSqr(face) < 3.9) return null;
+        }
+        return new LocalLights(face, face, 2.6f, red, green, blue, (light - 6) * (dyed ? 0.115f : 0.044f), out);
+    }
+
+    private static float transmission(int channel) {
+        return 0.08f + 0.92f * ((channel & 255) / 255f);
     }
 }

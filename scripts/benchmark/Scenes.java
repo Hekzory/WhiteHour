@@ -55,7 +55,11 @@ public final class Scenes {
 
     public static void frame(Minecraft game) {
         try {
-            if (scene >= NAMES.length || game.gui.overlay() != null) return;
+            if (game.gui.overlay() != null) return;
+            if (scene >= NAMES.length) {
+                Motion.frame(game);
+                return;
+            }
             if (saving) {
                 if (saved) advance(game);
                 return;
@@ -174,7 +178,7 @@ public final class Scenes {
         samples.clear();
         if (++scene == NAMES.length) {
             FogTimer.close();
-            game.stop();
+            game.options.fov().set(70);
             return;
         }
         age = null;
@@ -214,7 +218,12 @@ public final class Scenes {
     }
 
     // Keep each real short-lived event visible, even on a slow GPU.
-    private static void stageEncounter(String name) throws ReflectiveOperationException {
+    static void releaseEncounter() {
+        age = null;
+        Illusions.clear();
+    }
+
+    static void stageEncounter(String name) throws ReflectiveOperationException {
         boolean passerby = name.equals("passerby");
         Field active;
         try {
@@ -225,8 +234,14 @@ public final class Scenes {
         }
         if (passerby) ((RandomSource) field("RANDOM").get(null)).setSeed(681);
         age = field("time");
-        heldAge = age.getInt(null) + (passerby ? 23 : 15);
-        Illusions.trigger(passerby ? "passerby" : "silhouette");
+        boolean stairs = name.startsWith("stairs_");
+        int encounterAge = stairs ? 10 + 10 * Integer.parseInt(name.substring(7)) : (passerby ? 23 : 15);
+        Illusions.trigger(passerby ? "passerby" : stairs ? "departing" : "silhouette");
+        heldAge = age.getInt(null) + encounterAge;
+        if (BASELINE && stairs && active.get(null) == null) {
+            age = null;
+            return;
+        }
         if (active.get(null) == null) throw new IllegalStateException("Missing encounter " + name);
     }
 
@@ -244,6 +259,11 @@ public final class Scenes {
         if (name.equals("wind_2")) level.gameTime += 40;
         if (name.startsWith("companion")) {
             companionReady = false;
+            // Walker is the only waypoint. Wait for vanilla to remove or restore it too.
+            if (!BASELINE) {
+                var connection = Minecraft.getInstance().getConnection();
+                if (connection == null || connection.getWaypointManager().hasWaypoints() != name.equals("companion_safe")) return;
+            }
             for (var entity : level.entityRenderStates) {
                 if (!(entity instanceof AvatarRenderState avatar) || Math.abs(avatar.z - 16.5) > 0.01) continue;
                 if (!BuiltInRegistries.ITEM.getKey(avatar.rightHandItemStack.getItem()).toString()

@@ -1,0 +1,122 @@
+"""Fixed camera paths. Frames are sampled after settling and excluded from timing."""
+import json
+
+# Each strip is included below a related scene in the PR comment. Keep the
+# 22 timed scenes stable across versions of the trusted comment publisher.
+ROUTES = {
+    "cliff": ("water", "Cliff walk"),
+    "turn": ("wind", "Shore turn"),
+    "warning": ("fog", "The first bank reaches the road"),
+    "dew": ("transition", "Dew across a chunk boundary"),
+    "approach": ("ward", "Approach a ward"),
+    "door": ("shelter", "Enter and shut the door"),
+    "rise": ("ceiling", "Stairs above the bank"),
+    "boat": ("bridge", "Boat under a bridge"),
+    "glass": ("forest", "Stained windows"),
+    "hearth": ("breach", "A sheltered hearth"),
+    "stairs": ("event", "Uphill encounter"),
+}
+STEPS = 6
+
+
+def capture(client, check, shot, set_phase):
+    def pose(route, i, x, y, z, yaw, pitch, *, warning=0):
+        # /tp centers integer X/Z arguments in a block. Retain the decimal
+        # point so the position we request is also the one the client waits for.
+        x, z = float(x), float(z)
+        boat = route == "boat"
+        if boat:
+            # The driver sends boat positions to the server. Reusing the last
+            # boat lets a late packet move it back after a teleport. Spawn a
+            # fresh seat at each stop and leave the others behind the camera.
+            if i:
+                check("ride Capture dismount", "stopped riding")
+            check(f'summon spruce_boat {x} {y} {z} {{Tags:["skiff{i}"]}}', "Summoned")
+        check(f"tp Capture {x} {y} {z} {yaw} {pitch}", "Teleported")
+        if boat:
+            check(f"ride Capture mount @e[tag=skiff{i},limit=1]", "started riding")
+        name = f"{route}_{i}"
+        request = dict(name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning,
+                       last=route == "stairs" and i == STEPS - 1)
+        tmp = client / "pose.tmp"
+        tmp.write_text(json.dumps(request))
+        tmp.replace(client / "pose.json")
+        shot(name)
+
+    # The companion scene uses two extra wards on the way to this house.
+    check("setblock 0 70 3 air", "Changed the block")
+    check("setblock -2 70 23 air", "Changed the block")
+    check("fill 84 70 12 84 70 30 lily_pad", "Successfully filled")
+    for i in range(STEPS):
+        pose("cliff", i, 84.5, 70.09375, 12.5 + 2 * i, 38, -5)
+    for i in range(STEPS):
+        pose("turn", i, 84.5, 70.09375, 22.5, 15 + i * 20, 6)
+
+    # Shore left a one-day warning active. Hold the wind and camera still
+    # to show only the advancing front against the trunks and roadside lamps.
+    for i, progress in enumerate((0.08, 0.25, 0.42, 0.58, 0.75, 0.92)):
+        seconds = round(86400 * (1 - progress))
+        check(f"whitehour time {seconds}", f"{seconds}s")
+        pose("warning", i, 0.5, 70, 0.5, 0, 5, warning=progress)
+
+    # Look back across the water. Cover the old and new texture origins.
+    check("whitehour phase retreat", "retreat")
+    check("whitehour time 1", "1s")
+    check("whitehour status", "White Hour · clear", retry=True)
+    for i, z in enumerate((15.5, 15.95, 16.05, 16.5, 23.95, 24.05)):
+        pose("dew", i, 84.5, 70.09375, z, 180, 8)
+
+    # Restore the original roadside light removed for the companion shot.
+    # Preparation takes place during clear weather, before this new wave.
+    check("setblock 4 73 17 whitehour:ward_lantern", "Changed the block")
+    check("execute if block 4 73 17 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+    check("whitehour inspect 1 70 0", "ward=false")
+    check("whitehour inspect 1 70 12", "ward=true")
+    set_phase()
+    check("time set 16000", "16000")
+    for i in range(STEPS):
+        pose("approach", i, 1.5, 70, -0.5 + i * 2.5, -12, 3)
+
+    # The house faces south. Look back through the door as the camera backs into safety.
+    for i, z in enumerate((-2.5, -4.25, -5.75, -7, -8, -9)):
+        if i == 4:
+            check("setblock 2 70 -5 spruce_door[half=lower,facing=south,open=false]", "Changed the block")
+            check("execute as Capture at @s run whitehour debug", "sheltered=true", retry=True)
+        pose("door", i, 2.5, 70, z, 13, 6)
+
+    for i, col in enumerate(("cyan", "orange", "purple")):
+        x = i * 2 - 3
+        check(f"fill {x} 71 -5 {x} 72 -5 {col}_stained_glass", "Successfully filled")
+        check(f"setblock {x} 73 -7 lantern[hanging=true]", "Changed the block")
+    check("setblock 0 70 -6 furnace[facing=north]", "Changed the block")
+    check("item replace block 0 70 -6 container.0 with cobblestone 32", "Replaced")
+    check("item replace block 0 70 -6 container.1 with coal 4", "Replaced")
+    check("execute if block 0 70 -6 furnace[lit=true]", "Test passed", retry=True)
+    for i in range(STEPS):
+        pose("glass", i, -3.5 + i, 70, 2.5, 180, 1)
+
+    for i in range(STEPS):
+        pose("hearth", i, -1.5 + 0.6 * i, 70, -9.5, -12 + 6 * i, 6)
+
+    check("time set 12100", "12100")
+    # Climb backwards so the next tread doesn't hide the valley.
+    for i in range(STEPS):
+        check(f"setblock -13 {92+i} {-9-i} stone_brick_stairs[facing=north]", "Changed the block")
+    for i in range(STEPS):
+        pose("rise", i, -12.5, 93 + i, -8.65 - i, -18, 19)
+
+    check("fill 55 74 28 68 75 30 spruce_planks", "Successfully filled")
+    for x in (58, 65):
+        check(f"fill {x} 68 28 {x} 73 30 stripped_spruce_log", "Successfully filled")
+        check(f"setblock {x} 76 29 lantern", "Changed the block")
+    for i in range(STEPS):
+        pose("boat", i, 61.5, 70, 23.5 + i * 2, 0, 3)
+    check("ride Capture dismount", "stopped riding")
+
+    # The centre of the departure path is 15 blocks ahead. The old model
+    # requires a flat floor and should leave this flight of stairs empty.
+    for i in range(3):
+        check(f"fill 24 70 {14+i} 30 {70+i} {14+i} spruce_stairs[facing=south]", "Successfully filled")
+    check("fill 24 70 17 30 72 22 spruce_planks", "Successfully filled")
+    for i in range(STEPS):
+        pose("stairs", i, 27.5, 70, 0.5, 0, -4)

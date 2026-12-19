@@ -9,6 +9,6 @@ public final class MapPlugin implements IMixinConfigPlugin {
     @Override
     public List<String> getMixins() {
         return FabricLoader.getInstance().isModLoaded("xaerominimap")
-                ? List.of("MinimapMixin", "WaypointMixin") : List.of();
+                ? List.of("MinimapMixin", "WaypointMixin", "RadarListMixin") : List.of();
     }
 }

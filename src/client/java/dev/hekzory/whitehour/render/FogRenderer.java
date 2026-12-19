@@ -41,12 +41,13 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 13 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 16 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
     private static final RenderPipeline GRID = pipeline(true);
     private static final RenderPipeline COMPOSITE = pipeline(false);
+    private static final DensityField density = new DensityField(SHADER);
     private static GpuTextureView grid;
 
     private static RenderPipeline pipeline(boolean integrate) {
@@ -56,7 +57,8 @@ public final class FogRenderer {
                 .withUniform("Noise", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Roof", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER)
-                .withUniform("WardDepth", UniformType.COMBINED_IMAGE_SAMPLER);
+                .withUniform("WardDepth", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("Density", UniformType.COMBINED_IMAGE_SAMPLER);
         var pipeline = RenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("whitehour", integrate ? "pipeline/grid" : "pipeline/valley"))
                 .withVertexShader(SHADER)
@@ -118,6 +120,7 @@ public final class FogRenderer {
             if (noiseView != null) noiseView.close();
             if (noise != null) noise.close();
             closeGrid();
+            density.close();
             terrain.close();
             currents.close();
             shadows.close();
@@ -158,21 +161,28 @@ public final class FogRenderer {
         boolean share = strength > 0 && room.fill() == 1 && room.plume() == 0
                 && ceiling - camera.pos.y >= 0.5 * (ceiling - ClientFog.denseBelow());
         if (share) ensureGrid(device, depth);
+        var map = air.terrain();
+        FieldFrame field = strength > 0 && camera.pos.y < ceiling + 28 && map != null
+                ? FieldFrame.at(camera.pos, FieldFrame.sampleTick(level.gameTime, level.worldPartialTicks),
+                        ClientFog.pattern(), ClientFog.windSeed(),
+                        map.heights(), map.currents()) : null;
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         GpuBufferSlice parameters;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(UNIFORM_BYTES, alignment, GpuBuffer.USAGE_UNIFORM)) {
-            writeParameters(mapped.data(), level, strength, wave, room, air, share ? depth : null);
+            var buffer = mapped.data();
+            writeParameters(buffer, level, strength, wave, room, air, share ? depth : null, field);
             parameters = mapped.slice();
         }
 
-        if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, null);
-        draw(encoder, parameters, target.getColorTextureView(), depth, roofView, flowView, shadowView,
+        var volume = density.update(field, level.worldPartialTicks, device, encoder, parameters, noiseView, roofView, flowView);
+        if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, volume, null);
+        draw(encoder, parameters, target.getColorTextureView(), depth, roofView, flowView, shadowView, volume,
                 share ? grid : noiseView);
     }
 
     private static void draw(CommandEncoder encoder, GpuBufferSlice parameters, GpuTextureView color,
                              GpuTextureView depth, GpuTextureView roofView, GpuTextureView flowView, GpuTextureView shadowView,
-                             GpuTextureView samples) {
+                             GpuTextureView volume, GpuTextureView samples) {
         boolean integrate = samples == null;
         var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         try (var pass = encoder.createRenderPass(() -> integrate ? "White Hour integration" : "White Hour valley fog",
@@ -186,12 +196,14 @@ public final class FogRenderer {
             pass.setUniform("Roof", roofView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.setUniform("Currents", flowView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.setUniform("WardDepth", shadowView, nearest);
+            pass.setUniform("Density", volume, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.draw(3, 1, 0, 0);
         }
     }
 
     private static void writeParameters(ByteBuffer data, LevelRenderState level, float strength,
-                                        WaveMotion wave, RoomMist room, Atmosphere air, GpuTextureView sharedDepth) {
+                                        WaveMotion wave, RoomMist room, Atmosphere air, GpuTextureView sharedDepth,
+                                        FieldFrame field) {
         CameraRenderState camera = level.cameraRenderState;
         var pos = camera.pos;
         RoofMap map = air.terrain();
@@ -234,7 +246,9 @@ public final class FogRenderer {
             case STILL -> 4;
             case DEEP -> 29;
         };
-        data.putFloat(drift(tick, speed * Math.cos(angleWind))).putFloat(drift(tick, speed * Math.sin(angleWind)));
+        double dx = Math.round(speed * Math.cos(angleWind));
+        double dz = Math.round(speed * Math.sin(angleWind));
+        data.putFloat(drift(tick, dx)).putFloat(drift(tick, dz));
         data.putFloat(pattern.ordinal()).putFloat(air.lights().size());
         data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(air.surveying() ? 1 : 0);
         Vec3 mouth = room.opening() == null ? Vec3.ZERO : Vec3.atCenterOf(room.opening()).subtract(pos);
@@ -276,10 +290,15 @@ public final class FogRenderer {
             data.putFloat((float) axis.x).putFloat((float) axis.z);
             data.putFloat(light.lastPulse() + (light.pulse() - light.lastPulse()) * level.worldPartialTicks).putFloat(0);
         }
+        data.position(data.position() + 48 * (LocalLights.LIMIT - air.lights().size()));
+        density.parameters(data, field, pos, level.worldPartialTicks);
+        double whole = field == null ? 0 : field.tick() & 2097151;
+        data.putFloat(drift(whole, dx)).putFloat(drift(whole, dz));
+        data.putFloat((float) dx / 16384).putFloat((float) dz / 16384);
     }
 
     private static float drift(double tick, double cycles) {
-        return (float) ((tick * Math.round(cycles) / 2097152.0 % 1.0) * 128);
+        return (float) ((tick * cycles / 2097152.0 % 1.0) * 128);
     }
 
     private static final class FieldTexture {

@@ -314,12 +314,14 @@ a placed ward restores their name. The waterfront comparison pairs open water wi
 a daytime view under a cliff during the warning, when low mist is strongest.
 Only the first view in each stack contributes timings.
 
-After those 31 captures, the harness samples 11 routes at six stops each, including
+After those 31 captures, the harness samples 13 routes at six stops each, including
 a boat under a bridge, an approaching bank, door and window views and an uphill
-encounter. A continuous road shot adds 61 frames with the wind frozen. The
+encounter. At noon it tilts from a snowy clearing to the sky and climbs from
+Y 96 to Y 128 to show the top of the bank against the horizon.
+A continuous road shot adds 61 frames with the wind frozen. The
 camera moves four blocks forward, four sideways and turns 30 degrees. Play it
 at 20 fps in the report or compare seven checkpoints in the PR. Each revision
-contributes 158 frames in total. The strips show both
+contributes 170 frames in total. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions

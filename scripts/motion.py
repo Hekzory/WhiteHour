@@ -11,6 +11,8 @@ ROUTES = {
     "approach": ("ward", "Approach a ward"),
     "door": ("shelter", "Enter and shut the door"),
     "rise": ("ceiling", "Stairs above the bank"),
+    "crest": ("ceiling", "Daylight above the mist"),
+    "snow": ("forest", "Snow to sky in a clearing"),
     "boat": ("bridge", "Boat under a bridge"),
     "glass": ("forest", "Stained windows"),
     "road": ("forest", "Frozen wind · Forward, sideways and turn"),
@@ -143,6 +145,21 @@ def capture(client, check, shot, set_phase):
     for i in range(STEPS):
         pose("boat", i, 61.5, 70, 23.5 + i * 2, 0, 3)
     check("ride Capture dismount", "stopped riding")
+
+    # Keep the camera fixed while looking through the angles where the
+    # near-field grid used to draw concentric arcs on snow and in the sky.
+    check("time set 6000", "6000")
+    check("fill -36 70 -14 -4 70 34 snow replace air", "Successfully filled")
+    for x, z in ((-7, 6), (-8, 18), (-20, 32)):
+        check(f"fill {x-3} 70 {z-3} {x+3} 70 {z+3} air replace snow", "Successfully filled")
+    for i, pitch in enumerate((48, 34, 15, 0, -26, -42)):
+        pose("snow", i, -13.5, 70, 0.5, 0, pitch)
+
+    # Keep the horizon in view from just above the ceiling to high overhead.
+    for i, y in enumerate((96, 98, 102, 108, 116, 128)):
+        check(f"setblock -14 {y-1} 0 stone", "Changed the block")
+        pose("crest", i, -13.5, y, 0.5, 0, 8)
+    check("time set 12100", "12100")
 
     # The centre of the departure path is 15 blocks ahead. The old model
     # requires a flat floor and should leave this flight of stairs empty.

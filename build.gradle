@@ -18,6 +18,7 @@ repositories {
         filter {
             includeModule 'maven.modrinth', 'nvQzSEkH'
             includeModule 'maven.modrinth', 'YL57xq9U'
+            includeModule 'maven.modrinth', 'AANobbMI'
         }
     }
     maven {
@@ -39,6 +40,8 @@ dependencies {
     clientCompileOnly('maven.modrinth:nvQzSEkH:b5M4b86v') { transitive = false }
     // Iris 1.12.5 exposes the active shader pack and shadow pass through its public API.
     clientCompileOnly('maven.modrinth:YL57xq9U:nBF8yX1c') { transitive = false }
+    // Sodium 0.9.4 for Minecraft 26.4. The draw list adapter is optional.
+    clientCompileOnly('maven.modrinth:AANobbMI:Q5eO2uNw') { transitive = false }
     clientCompileOnly('com.terraformersmc:modmenu:22.0.0-rc.1') { transitive = false }
     clientCompileOnly('dev.isxander:yet-another-config-lib:3.9.12+26.4-fabric') { transitive = false }
     testImplementation platform("org.junit:junit-bom:5.14.2")

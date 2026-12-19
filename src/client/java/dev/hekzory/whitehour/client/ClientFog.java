@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 public final class ClientFog {
     static final class Preferences {
         int quality = 1;
+        boolean fogOcclusion = true;
         boolean sounds = true;
         boolean roomAcoustics = true;
         float volume = 0.6f;
@@ -22,6 +23,7 @@ public final class ClientFog {
         Preferences copy() {
             var copy = new Preferences();
             copy.quality = Math.clamp(quality, 0, 2);
+            copy.fogOcclusion = fogOcclusion;
             copy.sounds = sounds;
             copy.roomAcoustics = roomAcoustics;
             if (Float.isFinite(volume)) copy.volume = Math.clamp(volume, 0, 1);
@@ -107,6 +109,7 @@ public final class ClientFog {
     public static int lanternRadius() { return last == null ? 12 : last.lanternRadius(); }
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
     public static int quality() { return prefs.quality; }
+    public static boolean fogOcclusion() { return prefs.fogOcclusion; }
     public static boolean sounds() { return prefs.sounds; }
     public static boolean roomAcoustics() { return prefs.roomAcoustics; }
     public static float volume() { return prefs.volume; }

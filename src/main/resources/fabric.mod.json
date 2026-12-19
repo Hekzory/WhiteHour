@@ -26,10 +26,12 @@
     {"config": "whitehour.acoustics.mixins.json", "environment": "client"},
     {"config": "whitehour.memories.mixins.json", "environment": "client"},
     {"config": "whitehour.illusion.mixins.json", "environment": "client"},
+    {"config": "whitehour.sodium.mixins.json", "environment": "client"},
     {"config": "whitehour.render.mixins.json", "environment": "client"}
   ],
   "suggests": {
     "iris": "*",
+    "sodium": "*",
     "jade": "*",
     "lambdynlights": "*",
     "modmenu": "*",

@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.client;
 
 import com.mojang.logging.LogUtils;
+import dev.hekzory.whitehour.render.TerrainSections;
 import dev.isxander.yacl3.api.ConfigCategory;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionDescription;
@@ -47,12 +48,16 @@ final class ClientSettingsScreen {
                 })
                 .build();
 
+        var category = ConfigCategory.createBuilder().name(Component.translatable(PREFIX + "category"))
+                .option(quality);
+        if (!TerrainSections.SODIUM) {
+            category.option(option("fogOcclusion", defaults.fogOcclusion, () -> draft.fogOcclusion,
+                    value -> draft.fogOcclusion = value)
+                    .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter()).build());
+        }
         return YetAnotherConfigLib.createBuilder()
                 .title(Component.translatable(PREFIX + "title"))
-                .category(ConfigCategory.createBuilder()
-                        .name(Component.translatable(PREFIX + "category"))
-                        .option(quality).option(sounds).option(volume).option(acoustics)
-                        .build())
+                .category(category.option(sounds).option(volume).option(acoustics).build())
                 .save(() -> {
                     try {
                         ClientFog.save(draft);

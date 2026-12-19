@@ -134,6 +134,7 @@ public final class FogRenderer {
 
     /** Freeze the same atmosphere for terrain submission and the later composite. */
     public static void begin(GameRenderer renderer) {
+        TerrainSections.reset();
         frame = null;
         Atmosphere air = Atmosphere.current();
         if (air == null) return;
@@ -152,6 +153,9 @@ public final class FogRenderer {
         var horizon = MistHorizon.at(ClientFog.visibilityBlocks(), ClientFog.ceiling(), ClientFog.denseBelow(),
                 strength * room.fill(), camera.pos.y);
         frame = new Frame(air, wave, room, strength, horizon);
+        if (!camera.isFrustumCaptured && room.fill() == 1 && room.plume() == 0) {
+            TerrainSections.begin(horizon, camera.pos, air);
+        }
     }
 
     public static void render(GameRenderer renderer) {

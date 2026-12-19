@@ -397,6 +397,14 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
     return vec4(rgb, opacity);
 }
 
+// The distant march resumes on the same curve as the near field ends.
+// The first fractional interval can shrink continuously to zero at the crest.
+float bankDepth(float s, float horizon) {
+    if (s <= 13.0) return 0.45 * min(s, 1.0) + s * (0.8 + 0.024 * s);
+    float t = s - 13.0;
+    return 14.906 + 1.424 * t + (horizon - 23.45) * (t * t * t / 216.0);
+}
+
 // RGB is premultiplied in-scattering, A is opacity. Keep the same intervals,
 // jitter and termination for shared rays and for native-resolution repairs.
 vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec2 pixel,
@@ -454,19 +462,61 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float closeWeight = smoothstep(0.0, 0.8, nearDensity);
     float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
     float stretch = sqrt(1.0 + mix(3.0, 8.0, windy) * ray.y * ray.y);
-    for (int i = 0; i < 19 && previous < entry + reach; ++i) {
-        float s = min(19.0, float(i + 1) * stride);
-        float u = s / 19.0;
-        float regular = columnLength * u * (0.32 + 0.68 * u);
-        // Continue the quadratic at s=13 with its tangent, then grow
-        // cubically to reach the configured horizon at s=19.
-        float outer = s - 13.0;
-        float closeStep = s <= 13.0 ? 0.45 + s * (0.8 + 0.024 * s)
-                : 14.906 + 1.424 * outer + (horizon - 23.45) * (outer * outer * outer / 216.0);
-        float nominal = entry + mix(regular, closeStep, closeWeight);
-        float interval = (nominal - previous) * stretch;
+
+    // Anchor only the dense outdoor air. Shorten this section gradually
+    // near the crest, on steep rays and when crossing into a sheltered room.
+    float anchor = smoothstep(0.8, 1.0, nearDensity) * (1.0 - smoothstep(0.30, 0.68, abs(ray.y)));
+    anchor *= 1.0 - smoothstep(0.0, 0.4, max(Trace.y, Inlet.w));
+    float locked = 14.25 * anchor;
+    float bankEnd = entry + bankDepth(locked, horizon);
+    float index = floor(locked / stride);
+    float pivot = entry;
+    vec2 cuts = vec2(0.0);
+    vec2 cell = vec2(0.0);
+    if (locked > 0.0) {
+        // Use the nearest cardinal planes and then the diagonals. Move
+        // their junction smoothly along the ray while turning. At 45°
+        // the cardinal span has already shrunk to zero. Each span uses
+        // a whole number of planes per 2048-block tile.
+        vec3 gridEye = Eye.xyz + rayOrigin;
+        vec2 axis = abs(ray.xz);
+        vec2 start = gridEye.xz * sign(ray.xz);
+        vec2 base = vec2(axis.x > axis.y ? start.x : start.y, 0.75 * (start.x + start.y));
+        vec2 speed = vec2(max(axis.x, axis.y), 0.75 * (axis.x + axis.y));
+        float diagonal = smoothstep(0.16, 0.73, min(axis.x, axis.y) / speed.x);
+        pivot = mix(bankEnd, entry, diagonal);
+        cell = 1.0 / speed;
+        vec2 origins = vec2(entry, pivot);
+        cuts = origins + (1.0 - fract(base + speed * origins)) * cell;
+    }
+
+    // One front-to-back pass. Clip at the junctions and scene depth
+    // without shrinking the filter footprint of a partial grid cell.
+    for (int i = 0; i < 28 && previous < entry + reach; ++i) {
+        float nominal;
+        float width;
+        if (previous < bankEnd) {
+            if (previous < pivot) {
+                nominal = min(pivot, cuts.x);
+                width = cell.x;
+                cuts.x += cell.x;
+            } else {
+                nominal = min(bankEnd, cuts.y);
+                width = cell.y;
+                cuts.y += cell.y;
+            }
+        } else {
+            index += 1.0;
+            float s = min(19.0, index * stride);
+            float u = s / 19.0;
+            float regular = columnLength * u * (0.32 + 0.68 * u);
+            nominal = entry + mix(regular, bankDepth(s, horizon), closeWeight);
+            width = nominal - previous;
+        }
+        float interval = width * stretch;
         float next = min(entry + reach, nominal);
-        float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));
+        float bias = i == 0 ? 0.03 * nearDensity * (1.0 - anchor) : 0.0;
+        float distanceAlongRay = mix(previous, next, offset + bias);
         vec3 relative = rayOrigin + ray * distanceAlongRay;
 #ifndef INTEGRATE_GRID
         if (Inlet.w > 0.0) {
@@ -562,8 +612,11 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
                 stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
                 slow = max(slow, lee) * (1.0 - squeeze);
             }
+            // Anchored cells retain more filament detail without dragging
+            // the pattern along with the camera.
+            float footprint = previous < bankEnd ? 0.85 * interval : interval;
             float fine = (1.0 - smoothstep(9.0, 17.0, distanceAlongRay))
-                    * (1.0 - smoothstep(0.65, 2.0, interval));
+                    * (1.0 - smoothstep(0.65, 2.0, footprint));
             vec3 plume = curls > 0.0 ? billows(stream, wind, layers.y, windy, slow, squeeze, fine) : vec3(0);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);
             highlight = plume.y;

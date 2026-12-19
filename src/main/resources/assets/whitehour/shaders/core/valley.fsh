@@ -50,25 +50,25 @@ float mist(vec3 p) {
 
 // The server fixes the wind and profile for this wave. All spatial octaves
 // tile over 2048 blocks and all wind multipliers are whole lattice periods.
-vec2 drift(vec3 point, vec3 wind) {
+vec2 drift(vec3 point, vec3 bankOffset, vec3 wind) {
     vec3 p = point * vec3(0.0625, 0.125, 0.0625);
-    float bank = mist(p + wind);
+    float bank = mist(p + bankOffset);
     vec3 folds = 3.0 * p.zyx + 2.0 * wind.zyx + vec3(6, 11, 37);
     folds.y += (bank - 0.5) * 1.8;
     return vec2(bank, mix(bank, mist(folds), 0.36));
 }
 
-// Flatten the leading edges and pull filaments off their backs. A slower
-// broad band below the crest keeps openings moving independently of detail.
-vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow, float squeeze, float fine) {
-    vec3 stream = point * vec3(0.1875, 0.78, 0.25) + 3.0 * wind;
+// Round, rising lobes in calm air. Only a windy wave stretches the wisps
+// into long sheets. Keep horizontal frequencies on the 2048-block tile.
+vec3 billows(vec3 point, vec3 wind, float bank, float windy, float slow, float squeeze, float fine) {
+    vec3 stream = point * mix(vec3(0.25, 0.48, 0.25), vec3(0.1875, 0.70, 0.25), windy);
     // Shear must be spatially constant. Varying it by shelter amplifies
     // block-scale changes by absolute world height and produces stripes.
-    stream.xz += stream.y * vec2(0.36, -0.21) * shear;
+    stream.xz += stream.y * vec2(0.36, -0.21) * mix(0.30, 1.65, windy);
     vec3 seam = vec3(stream.x + stream.z, stream.y, stream.z - stream.x);
-    float spiral = mist(seam + vec3(20, 10, 4) + wind);
-    vec3 curl = stream + vec3(0.85, 1.5, -0.72) * (spiral - 0.5);
-    curl.y += 1.8 * (bank - 0.5);
+    float spiral = mist(seam + vec3(20, 10, 4) + 2.0 * wind);
+    vec3 curl = stream + 3.0 * wind + vec3(0.78, 0.95, -0.72) * (spiral - 0.5);
+    curl.y += 1.2 * (bank - 0.5);
     float lobe = mist(curl);
     // Blend repeats instead of scaling the clock by height. Fractional wind
     // multipliers would jump when the lattice clock wraps.
@@ -76,7 +76,7 @@ vec3 billows(vec3 point, vec3 wind, float bank, float shear, float slow, float s
     if (squeeze > 0.0) lobe = mix(lobe, mist(curl + 2.0 * wind), 0.75 * squeeze);
     // Once a filament is narrower than a sample interval, use the lattice
     // mean. The larger curl keeps the same phase on both sides of the blend.
-    vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + wind;
+    vec3 fringe = seam * 2.0 + vec3(7, 17, 27) + 5.0 * wind;
     float lace = mix(0.5, mist(fringe + vec3(-0.75, 2.6, 1.78) * (lobe - 0.5)), fine);
     float field = 0.65 * lobe + 0.23 * lace + 0.12 * spiral;
     return vec3(smoothstep(0.32, 0.73, field),
@@ -402,6 +402,9 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float low = Wind.z == 1.0 ? 1.0 : 0.0;
     float windy = Wind.z == 2.0 ? 1.0 : 0.0;
     float deep = Wind.z == 4.0 ? 1.0 : 0.0;
+    // Pin the broad shape to this wave's direction. Smaller folds keep
+    // moving through it. Strong wind carries the whole bank across the road.
+    vec3 bankOffset = windy > 0.0 ? wind : vec3(Sampling.z, 0.0, Sampling.w) * 4096.0;
     vec3 shadow = vec3(0.08, 0.035, -0.035) * (0.4 + 0.6 * day);
     float ceiling = Profile.x;
     float span = max(1.0, ceiling - Profile.y);
@@ -438,23 +441,24 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     bool indoors = Trace.y > 0.0;
 #endif
     firstOutdoor = indoors ? exitDistance : entry;
-    // Distribute samples by height alone. A wall clips only the last
-    // interval, including halfway up the bank. The crest needs 14 broad
-    // intervals, the dense layer gets 21 with most in the first 17 blocks.
+    // Keep near surfaces from moving any earlier samples. Higher up, fit
+    // the broad intervals to the visible column once it exceeds 24 blocks.
+    // Never round a depth to an interval count as the camera moves.
     float stride = mix(1.5, 1.0, nearDensity);
+    float column = max(24.0, reach);
+    float closeWeight = smoothstep(0.0, 0.8, nearDensity);
     float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
-    // Lobes are roughly three times thinner vertically than horizontally.
-    float stretch = sqrt(1.0 + 8.0 * ray.y * ray.y);
+    float stretch = sqrt(1.0 + mix(3.0, 8.0, windy) * ray.y * ray.y);
     for (int i = 0; i < 21 && previous < entry + reach; ++i) {
         float s = min(21.0, float(i + 1) * stride);
         float u = s / 21.0;
-        float regular = horizon * u * (0.26 + 0.74 * u);
+        float regular = column * u * (0.32 + 0.68 * u);
         // Continue the quadratic at s=15 with its tangent, then grow
         // cubically to reach the configured horizon at s=21.
         float outer = s - 15.0;
         float closeStep = s <= 15.0 ? s * (0.65 + 0.027 * s)
                 : 15.825 + 1.46 * outer + (horizon - 24.585) * (outer * outer * outer / 216.0);
-        float nominal = entry + (s == 21.0 ? horizon : mix(regular, closeStep, nearDensity));
+        float nominal = entry + mix(regular, closeStep, closeWeight);
         float interval = (nominal - previous) * stretch;
         float next = min(entry + reach, nominal);
         float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));
@@ -500,7 +504,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             // Bend the strands along the boundary, leaving its radius fixed.
             world.xz += vec2(-radial.y, radial.x) * (2.1 * warmth);
         }
-        vec2 layers = drift(world, wind);
+        vec2 layers = drift(world, bankOffset, wind);
         float n = mix(0.5, smoothstep(0.18, 0.82, layers.y), detail);
         float below = (ceiling - world.y) / span;
         float crest = 1.0 - smoothstep(0.13, 1.02, below);
@@ -533,7 +537,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             Surface field = surfaceAt(RoofEye.xyz + relative);
             vec4 altitude = field.altitude;
             vec4 drag = min(vec4(1.0), 2.0 * field.pool) * (1.0 - smoothstep(0.25, 1.8, abs(altitude)));
-            float slow = max(0.82 * warmth, 0.62 * dot(field.weight, drag));
+            float slow = max(0.90 * warmth, 0.80 * dot(field.weight, drag));
             vec3 stream = world;
             float squeeze = 0.0;
             // The local texture stores how much terrain obstructs the four
@@ -551,11 +555,11 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
                 float bend = (flow.b - flow.a) * (0.65 + flow.g) + flow.g * (layers.y - 0.5) * 2.0;
                 stream.xz += influence * (side * bend + axis * (flow.g - 0.6 * flow.r));
                 stream.xz += lee * (layers.y - 0.5) * 2.5 * side;
-                slow = max(slow, 0.84 * lee) * (1.0 - squeeze);
+                slow = max(slow, lee) * (1.0 - squeeze);
             }
             float fine = (1.0 - smoothstep(9.0, 17.0, distanceAlongRay))
                     * (1.0 - smoothstep(1.35, 3.8, interval));
-            vec3 plume = billows(stream, wind, layers.y, 1.0 + 1.5 * windy, slow, squeeze, fine);
+            vec3 plume = billows(stream, wind, layers.y, windy, slow, squeeze, fine);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);
             highlight = plume.y;
             water = terrain * dot(field.weight, field.water);
@@ -580,7 +584,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         // Fine strands follow that light without repeating the detail octaves.
         float relief = 0.0;
         if (Trace.x > 0.5 && (crest > 0.0 || localCurl > 0.0)) {
-            float towardSun = mist((world + sun * 5.0) * vec3(0.0625, 0.125, 0.0625) + wind);
+            float towardSun = mist((world + sun * 5.0) * vec3(0.0625, 0.125, 0.0625) + bankOffset);
             relief = detail * clamp(layers.x - towardSun, -0.42, 0.42);
         }
         float rim = crest * (0.56 + 0.44 * n + 1.3 * relief);

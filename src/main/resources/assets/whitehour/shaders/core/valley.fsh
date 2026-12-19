@@ -515,7 +515,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         }
         float interval = width * stretch;
         float next = min(entry + reach, nominal);
-        float bias = i == 0 ? 0.03 * nearDensity * (1.0 - anchor) : 0.0;
+        float bias = previous >= bankEnd && index == 1.0 ? 0.03 * nearDensity : 0.0;
         float distanceAlongRay = mix(previous, next, offset + bias);
         vec3 relative = rayOrigin + ray * distanceAlongRay;
 #ifndef INTEGRATE_GRID

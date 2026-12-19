@@ -96,11 +96,12 @@ def install(directory, jars):
         shutil.copyfile(jar, directory / "mods" / Path(jar).name)
 
 
-# The first shot of each sequence is timed. Later shots use the same camera
-# and extend the comparison vertically without counting pauses between poses.
+# The first shot of each sequence is timed. Additional views extend the
+# comparison vertically without counting pauses between poses.
 SEQUENCES = {
     "ward": ("ward_gauge",),
     "ceiling": ("ceiling_high",),
+    "water": ("shore",),
     "transition": ("transition_peak",),
     "wind": ("wind_1", "wind_2"),
     "companion": ("companion_safe",),
@@ -210,6 +211,20 @@ def landscape(check, patterns, shot):
     set_phase(check, patterns, "windy")
     check("tp Capture 72.5 71 8.5 0 4", "Teleported")
     shot("wind_2")
+
+
+def shore(check, patterns, shot):
+    # Build last so the cliff cannot affect the bridge or open-water shots.
+    # A six-block overhang leaves open air below a 14-block height jump.
+    # At grazing angles a false surface between shelf and water shows up as
+    # bright vertical streaks, especially during the warning phase.
+    check("fill 76 68 10 76 80 31 stone", "Successfully filled")
+    check("fill 76 81 10 82 82 31 stone", "Successfully filled")
+    check("fill 76 83 10 82 83 31 grass_block", "Successfully filled")
+    check("time set 6000", "6000")
+    set_phase(check, patterns, warning=True)
+    check("tp Capture 84.5 70.1 11.5 0 -8", "Teleported")
+    shot("shore")
 
 
 def companion(directory, runtime, jars, port, check, patterns, shot):
@@ -342,6 +357,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
 
                 landscape(check, patterns, shot)
                 companion(directory, runtime, jars, port, check, patterns, shot)
+                shore(check, patterns, shot)
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:

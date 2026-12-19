@@ -33,9 +33,9 @@ public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "passerby", "echo",
             "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side",
             "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
-            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion", "companion_safe"};
+            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion", "companion_safe", "shore"};
     private static final Set<String> STILLS = Set.of(
-            "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe");
+            "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe", "shore");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
@@ -127,8 +127,9 @@ public final class Scenes {
         // The controller advances only after the previous screenshot has landed.
         // Confirm both the camera and the received server state before timing.
         BlockPos at = player.blockPosition();
-        if (name.equals("transition")) {
-            return at.equals(new BlockPos(72, 71, 3)) && ClientFog.exposure() == 0
+        if (name.equals("transition") || name.equals("shore")) {
+            BlockPos pose = name.equals("shore") ? new BlockPos(84, 70, 11) : new BlockPos(72, 71, 3);
+            return at.equals(pose) && ClientFog.exposure() == 0
                     && Math.abs(ClientFog.strength() - 0.4875f) < 0.01f;
         }
         if (ClientFog.strength() < 0.99) return false;
@@ -203,6 +204,7 @@ public final class Scenes {
                 game.options.setCameraType(CameraType.FIRST_PERSON);
                 game.options.fov().set(70);
             }
+            case "shore" -> game.options.fov().set(90);
             case "lantern_front" -> {
                 game.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
                 game.options.fov().set(32);

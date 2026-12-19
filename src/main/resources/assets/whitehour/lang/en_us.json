@@ -1,4 +1,5 @@
 {
+  "itemGroup.whitehour.instruments": "White Hour",
   "whitehour.subtitle.clock_tick": "Clock ticks",
   "whitehour.subtitle.clock_click": "Clock mechanism clicks",
   "whitehour.subtitle.warning_bell": "Warning bell tolls",

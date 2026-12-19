@@ -10,9 +10,9 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 /** Visual response only. Gameplay protection always follows the latest server snapshot. */
-record RoomMist(BlockPos opening, float plume, float fill, float angle) {
-    static final RoomMist OUTSIDE = new RoomMist(null, 0, 1, 0);
-    private static final RoomMist SEALED = new RoomMist(null, 0, 0, 0);
+record RoomMist(BlockPos opening, float plume, float fill, float angle, float draft) {
+    static final RoomMist OUTSIDE = new RoomMist(null, 0, 1, 0, 0);
+    private static final RoomMist SEALED = new RoomMist(null, 0, 0, 0, 0);
 
     static RoomMist tick(ClientLevel level, Vec3 eye, RoomMist previous) {
         BlockPos at = ClientFog.opening();
@@ -35,7 +35,12 @@ record RoomMist(BlockPos opening, float plume, float fill, float angle) {
         boolean visible = at != null && Float.isFinite(angle) && WardSystem.reaches(level, at, eye);
         plume = visible && ClientFog.opening() != null
                 ? Math.min(1, plume + 1f / 27) : Math.max(0, plume - 1f / 55);
-        return new RoomMist(fill == 0 && plume == 0 ? null : at, plume, fill, angle);
+        // One small floor-level swirl when a previously closed room admits
+        // air. Walking in from outdoors or turning to face the door can't retrigger it.
+        float draft = same ? Math.max(0, previous.draft - 1f / 36) : 0;
+        if (!same && visible && sheltered && previous != null && previous.fill == 0
+                && previous.opening == null && ClientFog.opening() != null) draft = 1;
+        return new RoomMist(fill == 0 && plume == 0 ? null : at, plume, fill, angle, draft);
     }
 
     // Fix the jet to the wall, so walking past a window won't rotate it.

@@ -57,6 +57,10 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         candidates = List.of();
     }
 
+    static List<ColdPane> windows(ClientLevel level, Vec3 eye) {
+        return ColdPane.capture(level, eye, candidates);
+    }
+
     static List<LocalLights> capture(ClientLevel level, Vec3 eye) {
         long tick = level.getGameTime();
         if (world != level || tick < scanned || tick - scanned >= 6 || origin.distanceToSqr(eye) > 9) {
@@ -166,7 +170,8 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                         pos.set(x, y, z);
                         if (pos.distToCenterSqr(eye) > RANGE * RANGE) continue;
                         boolean glass = state.getLightEmission() == 0;
-                        if (glass && level.getBrightness(LightLayer.BLOCK, pos) < 9) continue;
+                        if (glass && level.getBrightness(LightLayer.BLOCK, pos) < 9
+                                && !(ClientFog.sheltered() && pos.distToCenterSqr(eye) <= 49)) continue;
                         var queue = glass ? panes : flames;
                         if (queue.size() == LIMIT * 2) {
                             if (distance.compare(pos, queue.element()) >= 0) continue;
@@ -179,11 +184,16 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         }
     }
 
+    static boolean glass(BlockState state) {
+        Block block = state.getBlock();
+        return block == Blocks.GLASS || block == Blocks.GLASS_PANE
+                || block instanceof StainedGlassBlock || block instanceof StainedGlassPaneBlock;
+    }
+
     private static boolean source(BlockState state) {
         if (state.isAir()) return false;
         Block block = state.getBlock();
-        if (state.getLightEmission() == 0) return block == Blocks.GLASS || block == Blocks.GLASS_PANE
-                || block instanceof StainedGlassBlock || block instanceof StainedGlassPaneBlock;
+        if (state.getLightEmission() == 0) return glass(state);
         return block instanceof TorchBlock || block instanceof LanternBlock || block instanceof AbstractCandleBlock
                 || block instanceof CampfireBlock || state.is(WARD);
     }

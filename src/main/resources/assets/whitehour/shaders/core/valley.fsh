@@ -24,6 +24,8 @@ layout(std140) uniform Volume {
     vec4 Inlet;     // nearby opening relative to the camera, plume strength
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
+    vec4 Home;      // nearby cold faces, slow 12.8 s droplet cycle, door draft
+    vec4 Windows[12];
     vec4 Lanterns[8];
     vec4 Emitters[36]; // position/radius, color/intensity and window normal XZ
 };
@@ -271,11 +273,16 @@ float incoming(vec3 p, vec3 wind, float fill) {
     // Both noise samples are in [0,1]. Reject points outside even the widest
     // possible sheet before reading either texture.
     float widest = 0.5 + 0.22 * max(along, 0.0) + 0.30 + 0.425;
-    if (along < -0.75 || along > reach || abs(side) > widest
-            || abs(d.y + fall + 0.18) > 0.35 + 0.5 + 0.25) return 0.0;
+    if (along < -0.75 || along > reach || abs(side) > widest + 0.24
+            || abs(d.y + fall + 0.18) > 0.35 + 0.5 + 0.25 + 0.08) return 0.0;
     float flow = mist(d * vec3(0.75, 1.25, 0.75) + wind * 3.0);
     float fringe = mist(d * 2.0 + wind * 5.0 + flow);
     side += 0.85 * (flow - 0.5);
+    if (Home.z > 0.0) {
+        float curl = 4.0 * Home.z * (1.0 - Home.z) * (1.0 - smoothstep(0.1, 0.48, d.y));
+        side += 0.24 * curl * sin(3.2 * along + 6.28 * Home.z);
+        fall += 0.08 * curl;
+    }
     float width = 0.5 + 0.22 * max(along, 0.0) + 0.30 * fringe;
     float edge = 1.0 - smoothstep(0.18, 1.0, abs(side) / width);
     float height = d.y + fall + 0.18 - 0.5 * (flow - 0.5);
@@ -548,6 +555,38 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
 }
 
 #ifndef INTEGRATE_GRID
+// World-anchored condensation on the room side only. Depth clips the film
+// against the sill, furniture and entities. The middle stays nearly clear.
+vec4 condensation(vec3 ray, float limit) {
+    for (int i = 0; i < int(Home.x); i++) {
+        vec4 pane = Windows[i];
+        vec3 face = pane.w > 0.5 ? pane.xyz : pane.zyx;
+        vec3 view = pane.w > 0.5 ? ray : ray.zyx;
+        if (abs(view.z) < 0.12) continue;
+        float t = face.z / view.z;
+        if (t <= 0.1 || t > limit + 0.008 || t >= 7.0) continue;
+        vec2 uv = view.xy * t - face.xy;
+        float edge = max(abs(uv.x), abs(uv.y));
+        if (edge >= 0.5) continue;
+        vec3 origin = floor(Eye.xyz + pane.xyz + 0.01);
+        float seed = mist(origin * 1.5);
+        float haze = mist(vec3(uv * 5.0, seed * 31.0));
+        float misting = smoothstep(0.30, 0.5, edge + 0.08 * (haze - 0.5));
+        float alpha = (0.008 + 0.060 * misting) * (0.42 + haze);
+        // A single, slow bead with a faint wake near one jamb.
+        float age = fract(Home.y + 7.0 * seed);
+        float x = sign(seed - 0.5) * (0.27 + 0.15 * fract(11.0 * seed));
+        vec2 d = uv - vec2(x, 0.48 - age * 0.96);
+        float tail = smoothstep(0.0, 0.02, d.y) * (1.0 - smoothstep(0.02, 0.18, d.y));
+        float bead = 1.0 - smoothstep(0.005, 0.021, length(d * vec2(1.0, 0.58)));
+        alpha += (bead * 0.16 + 0.035 * tail * (1.0 - smoothstep(0.0, 0.016, abs(d.x))))
+                * smoothstep(0.0, 0.09, age) * (1.0 - smoothstep(0.85, 1.0, age));
+        alpha *= Profile.z * (1.0 - smoothstep(4.5, 7.0, t)) * (1.0 - smoothstep(0.48, 0.50, edge));
+        return vec4(vec3(0.68, 0.81, 0.89) * alpha, alpha);
+    }
+    return vec4(0);
+}
+
 // Anchors are exact even-numbered scene pixels. Interpolate only if the
 // surface is continuous and all contributing rays agree on the medium.
 // A thin branch, a player silhouette or a sharp shadow gets its own march.
@@ -601,6 +640,10 @@ void main() {
     vec4 contour = Tint.w > 0.5 ? gaugeContour(endpoint) : vec4(0);
     vec4 residue = dew(ray, distanceToScene, sun, day);
     fog = residue + (1.0 - residue.a) * contour;
+    if (Home.x > 0.0) {
+        vec4 film = condensation(ray, distanceToScene);
+        fog = film + (1.0 - film.a) * fog;
+    }
     if (Profile.z == 0.0) return;
 #endif
 

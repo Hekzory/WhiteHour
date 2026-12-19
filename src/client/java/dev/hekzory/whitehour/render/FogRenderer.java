@@ -40,7 +40,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 12 + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 13 + ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
@@ -244,6 +244,14 @@ public final class FogRenderer {
         // Whole wavelengths across the 2048-block wrap keep moving fronts continuous.
         data.putFloat(Math.round(15 * Math.cos(angleWind)) / 2048f);
         data.putFloat(Math.round(15 * Math.sin(angleWind)) / 2048f);
+        data.putFloat(air.windows().size()).putFloat((float) ((tick % 256) / 256));
+        data.putFloat(room.draft()).putFloat(0);
+        for (var pane : air.windows()) {
+            var face = pane.face().subtract(pos);
+            data.putFloat((float) face.x).putFloat((float) face.y).putFloat((float) face.z);
+            data.putFloat(pane.acrossX() ? 1 : 0);
+        }
+        data.position(data.position() + 16 * (ColdPane.LIMIT - air.windows().size()));
         for (int i = 0; i < count; i++) {
             var offset = Vec3.atCenterOf(lights.get(i)).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(0f);

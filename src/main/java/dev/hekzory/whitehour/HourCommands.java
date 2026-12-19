@@ -74,8 +74,10 @@ final class HourCommands {
             return status(ctx.getSource());
         }));
         root.then(literal("integrations").executes(ctx -> {
-            ctx.getSource().sendSuccess(() -> Component.literal("Xaero map hiding on supported clients: "
-                    + WhiteHour.config().obscureXaeroMaps), false);
+            var config = WhiteHour.config();
+            ctx.getSource().sendSuccess(() -> Component.translatableWithFallback("whitehour.diagnostics.server",
+                    "Server · obscurePlayerNames=%s · obscureXaeroMaps=%s · silhouettes=%s\nClient checks · /whclient integrations",
+                    config.obscurePlayerNames, config.obscureXaeroMaps, config.silhouettes), false);
             return 1;
         }));
         root.then(literal("exposure").then(argument("player", EntityArgument.player())

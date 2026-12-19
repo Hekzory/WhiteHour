@@ -29,5 +29,6 @@ public final class WhiteHourClient implements ClientModInitializer {
         FogRenderer.init();
         XaeroMaps.init();
         Illusions.init();
+        ClientDiagnostics.init();
     }
 }

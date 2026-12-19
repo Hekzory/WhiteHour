@@ -38,6 +38,14 @@ public final class WardLanternItem extends BlockItem {
             float t = Math.clamp(Math.min(age, TICKS - age) / 7f, 0, 1);
             return t * t * (3 - 2 * t);
         }
+
+        /** Two one-second swells on the same clock as the arm, even for a late observer. */
+        public float pulse(long now, float partialTick) {
+            float age = (now - start) + partialTick;
+            float fromPeak = Math.min(Math.abs(age - 16), Math.abs(age - 39));
+            float t = Math.max(0, 1 - fromPeak / 10);
+            return t * t * (3 - 2 * t);
+        }
     }
 
     @Override

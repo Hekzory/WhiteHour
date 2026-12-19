@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.render;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.world.WardLanternItem;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
@@ -12,6 +13,8 @@ import net.minecraft.client.resources.model.ResolvableModel;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -74,7 +77,17 @@ record InstrumentPart(Identifier model, Motion motion) implements ItemModel.Unba
                     float t = (level.getGameTime() % 1200 + partial) + seed % 1200;
                     float flicker = (float) (0.6 * Math.sin(t * 0.69) + 0.4 * Math.sin(t * 1.37));
                     float flare = owner == Minecraft.getInstance().player ? FieldInstruments.flare() : 0;
-                    float height = 1 + 0.10f * flicker + 0.18f * flare;
+                    if (owner instanceof Player player && (display.firstPerson()
+                            || display == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                            || display == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)) {
+                        var signal = WardLanternItem.signal(player);
+                        var arm = display.leftHand() ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+                        if (signal != null && signal.hand().asArm(player.getMainArm()) == arm) {
+                            flare = Math.max(flare, 1.4f * signal.pulse(level.getGameTime(), partial));
+                        }
+                    }
+                    // A tall flame must stay below the lid, even if a ward flares at the same time.
+                    float height = Math.min(1.27f, 1 + 0.10f * flicker + 0.18f * flare);
                     // Stretch all four panes about the wick. The brass frame stays still.
                     local.translate(0, 0.23f, 0).scale(1, height, 1).translate(0, -0.23f, 0);
                     int warmth = Math.clamp((int) (233 + flicker * 14 + 26 * flare), 0, 255);

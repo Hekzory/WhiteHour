@@ -5,6 +5,7 @@ import com.terraformersmc.modmenu.ModMenu;
 import com.terraformersmc.modmenu.gui.ModsScreen;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.illusion.Illusions;
+import dev.hekzory.whitehour.render.LanternPose;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
@@ -33,9 +34,10 @@ public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "passerby", "echo",
             "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side",
             "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
-            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion", "companion_safe", "shore"};
+            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
+            "companion_signal", "companion_safe", "shore"};
     private static final Set<String> STILLS = Set.of(
-            "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe", "shore");
+            "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_signal", "companion_safe", "shore");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
@@ -245,6 +247,10 @@ public final class Scenes {
         if (active.get(null) == null) throw new IllegalStateException("Missing encounter " + name);
     }
 
+    public static boolean signalling() {
+        return scene < NAMES.length && NAMES[scene].equals("companion_signal");
+    }
+
     public static void prepareRender(LevelRenderState level) {
         if (age != null) {
             try {
@@ -271,7 +277,9 @@ public final class Scenes {
                 // Keep the real renderer's name tag and the server's tracking state.
                 // Only freeze the idle animation, as in the two portraits.
                 avatar.ageInTicks = 20;
-                boolean hidden = HIDDEN_NAMES && name.equals("companion");
+                var pose = LanternPose.get(avatar);
+                if (signalling() ? pose == null || pose.lift() < 1 : pose != null) return;
+                boolean hidden = HIDDEN_NAMES && !name.equals("companion_safe");
                 companionReady = hidden ? avatar.nameTag == null && avatar.scoreText == null
                         : avatar.nameTag != null && avatar.nameTag.getString().contains("Walker");
             }

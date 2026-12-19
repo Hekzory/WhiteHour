@@ -17,7 +17,7 @@ SCENES = {
     "passerby": "Illusion · Unseen passerby", "echo": "Illusion · Footstep echo",
     "bridge": "Night bridge", "forest": "Woodland lanterns", "ward": "Ward boundary · Empty hand and Mist Gauge",
     "shelter": "Shelter · Closed door", "breach": "Shelter · Open door after grace",
-    "companion": "Companion · Exposed and protected", "ceiling": "Mist ceiling · Y 95 and 96",
+    "companion": "Companion · Exposed, signalling and protected", "ceiling": "Mist ceiling · Y 95 and 96",
     "water": "Waterfront · Open water and cliff overhang", "transition": "Warning and whiteout",
     "wind": "Wind · Three moments",
 }
@@ -257,7 +257,7 @@ NOTES = (
     "The echo preview adds a timeline of the input and queued steps below the game frame. "
     "Frame times and pixel counts exclude this chart. "
     "Read stacked views from top to bottom. Only the first view is timed. The observer equips the Mist Gauge, "
-    "the companion gains ward protection, "
+    "the companion raises a lantern, then gains ward protection, "
     "the lookout rises one block, the warning becomes a whiteout and the wind advances in three steps."
 )
 FALLBACK = "* Mod Menu's mod list replaces missing White Hour settings. Timing deltas are omitted for this scene."

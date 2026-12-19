@@ -27,7 +27,7 @@ layout(std140) uniform Volume {
     vec4 Home;      // nearby cold faces, slow 12.8 s droplet cycle, door draft
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
     vec4 Lanterns[8];
-    vec4 Emitters[36]; // position/radius, color/intensity and window normal XZ
+    vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
 };
 
 layout(location = 0) in vec4 farPoint;
@@ -189,7 +189,19 @@ vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
         // Negative intensity marks a carried light. Keep a pinpoint of flame
         // inside its halo, so the signal survives a few metres past the body.
         bool carried = color.a < 0.0;
-        if (carried) falloff = 0.62 * falloff + 1.15 * exp(-62.0 * d2);
+        if (carried) {
+            float core = exp(-62.0 * d2);
+            float halo = falloff;
+            falloff = 0.62 * halo + 1.15 * core;
+            vec3 signal = Emitters[i * 3 + 2].xyz;
+            if (signal.z > 0.0) {
+                // The raised lamp throws a little more light ahead of its holder.
+                // Keep both pulses inside its usual, depth-clipped halo.
+                vec2 radial = (t * ray.xz - lamp.xz) / lamp.w;
+                float forward = smoothstep(-0.2, 0.22, dot(radial - 0.18 * ray.xz, signal.xy));
+                falloff += signal.z * ((0.25 + 0.78 * forward) * halo + 0.7 * core * core * core);
+            }
+        }
         float attenuation = (carried ? 0.46 : 0.67) * extinction;
         float energy = abs(color.a) * falloff * depthFade * exp(-attenuation * (t - entry));
         energy *= 0.57 + 0.74 * smoke;

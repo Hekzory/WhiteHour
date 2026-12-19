@@ -105,7 +105,7 @@ SEQUENCES = {
     "water": ("shore",),
     "transition": ("transition_peak",),
     "wind": ("wind_1", "wind_2"),
-    "companion": ("companion_safe",),
+    "companion": ("companion_signal", "companion_safe"),
 }
 
 
@@ -259,6 +259,7 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             check("whitehour inspect 0 70 9", "ward=true")
             check("whitehour inspect 1 70 16", "ward=false")
             shot("companion")
+            shot("companion_signal")
             check("whitehour stop", "White Hour · clear")
             check("setblock -2 69 23 stone_bricks", "Changed the block")
             check("setblock -2 70 23 whitehour:ward_lantern", "Changed the block")

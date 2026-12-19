@@ -268,8 +268,8 @@ public final class FogRenderer {
                     1 + 0.043f * (float) Math.sin(phase) + 0.025f * (float) Math.sin(phase * 2.75);
             data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue()).putFloat(light.intensity() * flicker);
             var axis = light.outward();
-            data.putFloat(axis == null ? 0 : axis.getStepX()).putFloat(axis == null ? 0 : axis.getStepZ());
-            data.putFloat(0).putFloat(0);
+            data.putFloat((float) axis.x).putFloat((float) axis.z);
+            data.putFloat(light.lastPulse() + (light.pulse() - light.lastPulse()) * level.worldPartialTicks).putFloat(0);
         }
     }
 

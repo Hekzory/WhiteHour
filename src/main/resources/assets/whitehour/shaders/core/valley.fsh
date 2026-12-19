@@ -41,7 +41,9 @@ vec3 rayOrigin;
 
 float mist(vec3 p) {
     vec3 cell = floor(p);
-    vec3 f = fract(p);
+    // Derive the weight from the same cell. A separate fract can round
+    // to the other side of a lattice boundary on a fused multiply-add.
+    vec3 f = p - cell;
     f = f * f * (3.0 - 2.0 * f);
     vec2 uv = (cell.xz + f.xz + cell.y * vec2(19.0, 41.0) + 0.5) / 128.0;
     vec2 pair = textureLod(Noise, uv, 0.0).rg;

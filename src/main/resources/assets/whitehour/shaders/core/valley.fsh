@@ -409,9 +409,6 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     // gradually so mountains near the upper boundary still emerge naturally.
     float horizon = mix(144.0, max(78.0, RoofEye.w * 1.5), nearDensity);
     float reach = min(exitDistance - entry, horizon);
-    // All clients integrate the same density at the same sample positions.
-    int steps = min(14, int(ceil(reach * 0.60)) + 3);
-    float invSteps = 1.0 / float(steps);
     float jitter = fract(52.982 * fract(dot(pixel, vec2(0.06711, 0.00584))));
     // Very shallow rays can enter the layer hundreds of blocks away. Fade
     // subpixel detail before distant crests turn into a flickering horizon.
@@ -441,23 +438,23 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     bool indoors = Trace.y > 0.0;
 #endif
     firstOutdoor = indoors ? exitDistance : entry;
-    // Nine fixed intervals reach 12.6 blocks. Grow the remaining seven
-    // cubically, matching the inner spacing at the join and reaching the
-    // configured horizon even at maximum visibility. A wall clips only
-    // the final interval, so it cannot change the filter on earlier ones.
-    int count = nearDensity > 0.0 ? 16 : steps;
+    // Distribute samples by height alone. A wall clips only the last
+    // interval, including halfway up the bank. The crest needs 14 broad
+    // intervals, the dense layer gets 21 with most in the first 17 blocks.
+    float stride = mix(1.5, 1.0, nearDensity);
     float offset = 0.5 + (jitter - 0.5) * mix(0.2, 0.04, nearDensity);
     // Lobes are roughly three times thinner vertically than horizontally.
     float stretch = sqrt(1.0 + 8.0 * ray.y * ray.y);
-    for (int i = 0; i < count && previous < entry + reach; ++i) {
-        float s = float(i + 1);
-        float u = min(1.0, s * invSteps);
-        float regular = reach * u * (0.32 + 0.68 * u);
-        float inner = s + 1.0;
-        float outer = s - 9.0;
-        float closeStep = s <= 9.0 ? inner * (0.52 + 0.074 * inner)
-                : 12.6 + 2.0 * outer + (horizon - 26.6) * (outer * outer * outer / 343.0);
-        float nominal = entry + mix(regular, closeStep, nearDensity);
+    for (int i = 0; i < 21 && previous < entry + reach; ++i) {
+        float s = min(21.0, float(i + 1) * stride);
+        float u = s / 21.0;
+        float regular = horizon * u * (0.26 + 0.74 * u);
+        // Continue the quadratic at s=15 with its tangent, then grow
+        // cubically to reach the configured horizon at s=21.
+        float outer = s - 15.0;
+        float closeStep = s <= 15.0 ? s * (0.65 + 0.027 * s)
+                : 15.825 + 1.46 * outer + (horizon - 24.585) * (outer * outer * outer / 216.0);
+        float nominal = entry + (s == 21.0 ? horizon : mix(regular, closeStep, nearDensity));
         float interval = (nominal - previous) * stretch;
         float next = min(entry + reach, nominal);
         float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));

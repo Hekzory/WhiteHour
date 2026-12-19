@@ -17,6 +17,7 @@ import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.hekzory.whitehour.Phase;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.world.ValleyWind;
@@ -126,11 +127,11 @@ public final class FogRenderer {
     }
 
     public static void render(GameRenderer renderer) {
-        float strength = ClientFog.strength();
         Atmosphere air = Atmosphere.current();
-        if (air == null || (strength <= 0 && ClientFog.afterglow() <= 0 && !air.surveying())) return;
+        if (air == null) return;
+        WaveMotion wave = ClientFog.motion();
+        if (wave.strength() <= 0 && ClientFog.afterglow() <= 0 && !air.surveying()) return;
         if (ShaderPacks.shadows()) return;
-        if (air.terrain() == null) strength = 0;
 
         LevelRenderState level = renderer.gameRenderState().levelRenderState;
         CameraRenderState camera = level.cameraRenderState;
@@ -152,13 +153,15 @@ public final class FogRenderer {
         // At the crest even a one-pixel change in pitch can move the ray's
         // entry point many blocks. Preserve the native horizon and its dither.
         int ceiling = ClientFog.ceiling();
-        boolean share = strength > 0 && air.room().fill() == 1 && air.room().plume() == 0
+        float strength = air.terrain() == null ? 0 : wave.strength(level.worldPartialTicks);
+        var room = air.room().sample(air.priorRoom(), level.worldPartialTicks);
+        boolean share = strength > 0 && room.fill() == 1 && room.plume() == 0
                 && ceiling - camera.pos.y >= 0.5 * (ceiling - ClientFog.denseBelow());
         if (share) ensureGrid(device, depth);
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         GpuBufferSlice parameters;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(UNIFORM_BYTES, alignment, GpuBuffer.USAGE_UNIFORM)) {
-            writeParameters(mapped.data(), level, strength, air, share ? depth : null);
+            writeParameters(mapped.data(), level, strength, wave, room, air, share ? depth : null);
             parameters = mapped.slice();
         }
 
@@ -188,7 +191,7 @@ public final class FogRenderer {
     }
 
     private static void writeParameters(ByteBuffer data, LevelRenderState level, float strength,
-                                        Atmosphere air, GpuTextureView sharedDepth) {
+                                        WaveMotion wave, RoomMist room, Atmosphere air, GpuTextureView sharedDepth) {
         CameraRenderState camera = level.cameraRenderState;
         var pos = camera.pos;
         RoofMap map = air.terrain();
@@ -204,7 +207,7 @@ public final class FogRenderer {
         float angle = level.skyRenderState.sunAngle;
         data.putFloat((float) -Math.sin(angle)).putFloat((float) Math.cos(angle));
         data.putFloat(level.skyRenderState.rainBrightness).putFloat(ClientFog.disorientation());
-        data.putFloat(ClientFog.quality()).putFloat(1 - air.room().fill());
+        data.putFloat(ClientFog.quality()).putFloat(1 - room.fill());
         data.putFloat(count).putFloat(air.radius());
         data.putFloat(map == null ? 0 : (float) (pos.x - map.x()));
         data.putFloat(map == null ? 0 : (float) (pos.y - map.y()));
@@ -234,18 +237,20 @@ public final class FogRenderer {
         data.putFloat(drift(tick, speed * Math.cos(angleWind))).putFloat(drift(tick, speed * Math.sin(angleWind)));
         data.putFloat(pattern.ordinal()).putFloat(air.lights().size());
         data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(air.surveying() ? 1 : 0);
-        var room = air.room();
         Vec3 mouth = room.opening() == null ? Vec3.ZERO : Vec3.atCenterOf(room.opening()).subtract(pos);
         data.putFloat((float) mouth.x).putFloat((float) mouth.y).putFloat((float) mouth.z).putFloat(room.plume());
-        data.putFloat(ClientFog.warningProgress()).putFloat(ClientFog.retreatProgress());
-        data.putFloat(ClientFog.afterglow()).putFloat(room.plume() > 0 ? room.angle() : 0);
+        float progress = wave.progress(level.worldPartialTicks);
+        data.putFloat(wave.phase() == Phase.WARNING ? progress : -1);
+        data.putFloat(wave.phase() == Phase.RETREAT ? progress : -1);
+        data.putFloat(map != null && wave.phase() == Phase.CLEAR ? progress : 0);
+        data.putFloat(room.plume() > 0 ? room.angle() : 0);
         data.putFloat(sharedDepth == null ? 0 : (float) grid.getWidth(0) / sharedDepth.getWidth(0));
         data.putFloat(sharedDepth == null ? 0 : (float) grid.getHeight(0) / sharedDepth.getHeight(0));
         // Whole wavelengths across the 2048-block wrap keep moving fronts continuous.
         data.putFloat(Math.round(15 * Math.cos(angleWind)) / 2048f);
         data.putFloat(Math.round(15 * Math.sin(angleWind)) / 2048f);
         data.putFloat(air.windows().size()).putFloat((float) ((tick % 256) / 256));
-        data.putFloat(room.draft()).putFloat(0);
+        data.putFloat(room.draft()).putFloat(room.floorDrop());
         for (var pane : air.windows()) {
             var face = pane.face().subtract(pos);
             data.putFloat((float) face.x).putFloat((float) face.y).putFloat((float) face.z);

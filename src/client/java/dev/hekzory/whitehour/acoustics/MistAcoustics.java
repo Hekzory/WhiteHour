@@ -44,7 +44,7 @@ public final class MistAcoustics {
             float t = (float) Math.clamp((ClientFog.ceiling() - player.getY())
                     / (ClientFog.ceiling() - ClientFog.denseBelow()), 0, 1);
             Vec3 position = client.getSoundManager().getListenerTransform().position();
-            BlockPos opening = RoomSources.opening(client.level, position);
+            BlockPos opening = RoomSources.opening(client.level);
             RoomSources room = null;
             if (ClientFog.roomAcoustics() && !player.isUnderWater() && (ClientFog.sheltered() || opening != null)) {
                 Listener previous = listener;

@@ -4,6 +4,7 @@ import dev.hekzory.whitehour.ConfigFile;
 import dev.hekzory.whitehour.FogSnapshot;
 import dev.hekzory.whitehour.MistPattern;
 import dev.hekzory.whitehour.Phase;
+import dev.hekzory.whitehour.render.WaveMotion;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.io.IOException;
 import java.util.List;
@@ -30,7 +31,7 @@ public final class ClientFog {
 
     private static volatile Preferences prefs = ConfigFile.read("client.json", new Preferences()).copy();
     private static volatile FogSnapshot last;
-    private static volatile float shown;
+    private static volatile WaveMotion shown = WaveMotion.CLEAR;
 
     private ClientFog() {}
 
@@ -44,20 +45,21 @@ public final class ClientFog {
     }
 
     static void receive(FogSnapshot value) {
-        if (last == null || !last.dimension().equals(value.dimension())) shown = value.strength();
+        if (last == null || !last.dimension().equals(value.dimension())) {
+            shown = WaveMotion.start(value.phase(), value.strength(), value.progress());
+        }
         last = value;
     }
 
     static void clear() {
         last = null;
-        shown = 0;
+        shown = WaveMotion.CLEAR;
     }
 
     static void tick(Minecraft client) {
         if (client.isPaused()) return;
         FogSnapshot fog = current();
-        if (fog == null || fog.strength() == 0) shown = 0;
-        else shown += (fog.strength() - shown) * 0.3f;
+        shown = fog == null ? WaveMotion.CLEAR : shown.tick(fog.phase(), fog.strength(), fog.progress());
     }
 
     public static FogSnapshot current() {
@@ -86,7 +88,8 @@ public final class ClientFog {
     public static float retreatProgress() { return progress(Phase.RETREAT, -1); }
     public static float afterglow() { return progress(Phase.CLEAR, 0); }
     public static boolean obscureMaps() { return current() != null && last.obscureMaps() && exposure() > 0; }
-    public static float strength() { return current() == null ? 0 : shown; }
+    public static WaveMotion motion() { return current() == null ? WaveMotion.CLEAR : shown; }
+    public static float strength() { return motion().strength(); }
     public static float exposure() {
         FogSnapshot fog = current();
         var player = Minecraft.getInstance().player;

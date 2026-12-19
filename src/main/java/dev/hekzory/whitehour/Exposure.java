@@ -79,8 +79,13 @@ final class Exposure {
             ServerPlayNetworking.send(player, value);
             SENT.put(id, value);
         }
-        if (changedLevel || danger == 0 || !player.isAlive()) SCHEDULES.remove(id);
-        if (elapsed > 0 && danger > 0 && player.isAlive()) {
+        if (changedLevel || weather.phase != Phase.WHITEOUT || !player.isAlive()) SCHEDULES.remove(id);
+        if (danger == 0) {
+            var schedule = SCHEDULES.get(id);
+            if (schedule != null) schedule.shelter();
+            return;
+        }
+        if (elapsed > 0 && player.isAlive()) {
             var schedule = SCHEDULES.computeIfAbsent(id, key -> new IllusionSchedule());
             String cue = schedule.tick(config, weather.pattern, RANDOM, activeTicks(), elapsed, player.position(),
                     player.onGround() && !player.isPassenger(), value.disorientation());

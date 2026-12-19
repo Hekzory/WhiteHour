@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.world;
 import dev.hekzory.whitehour.WhiteHour;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -15,6 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidIds;
 
 final class Shelter {
     private static final TagKey<Block> SEALED = tag("sealed");
@@ -57,6 +59,11 @@ final class Shelter {
         // Sample above floor slabs, even for characters with unusual heights.
         double y = Math.min(WhiteHour.ceiling() - 0.01, player.getY() + Math.min(0.8, player.getBbHeight() / 2));
         BlockPos at = BlockPos.containing(player.getX(), y, player.getZ());
+        var chunk = level.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4);
+        if (chunk != null) {
+            at = airProbe(at, player.getEyeY(), WhiteHour.ceiling(), player.isUnderWater(),
+                    pos -> chunk.getFluidState(pos).is(FluidIds.WATER));
+        }
         long now = WhiteHour.activeTicks();
         if (inspect || !at.equals(entry.lastPosition) || now - entry.checkedAt >= 5) {
             AirSearch.Route route = sample(level, at);
@@ -67,6 +74,15 @@ final class Shelter {
             entry.checkedAt = now;
         }
         return entry.sheltered;
+    }
+
+    // Water blocks the search, but wading through it with dry eyes does not seal a room.
+    // A swimmer's eyes may share a block with the top of a partially filled water cell.
+    static BlockPos airProbe(BlockPos body, double eyeY, int ceiling, boolean submerged, Predicate<BlockPos> water) {
+        if (submerged) return body;
+        int top = Math.min(ceiling - 1, (int) Math.floor(eyeY) + 1);
+        while (body.getY() < top && water.test(body)) body = body.above();
+        return body;
     }
 
     static BlockPos opening(ServerPlayer player) {

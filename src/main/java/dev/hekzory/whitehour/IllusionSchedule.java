@@ -18,15 +18,20 @@ final class IllusionSchedule {
     private int walking;
     private int soundsSinceFigure;
 
+    // Cancel a pending echo on entry. The wave's history and deadlines still apply on exit.
+    void shelter() {
+        previous = null;
+        echoUntil = 0;
+        walking = 0;
+    }
+
     String tick(ServerConfig config, MistPattern pattern, RandomGenerator random, long now, int elapsed,
                 Vec3 position, boolean onFoot, float confusion) {
         if (previous == null || position.distanceToSqr(previous) > 16 * 16) {
             previous = position;
-            walking = soundsSinceFigure = 0;
-            last = null;
-            ready.clear();
+            walking = 0;
             echoUntil = 0;
-            nextEvent = now + 100;
+            nextEvent = Math.max(nextEvent, now + 100);
             return null;
         }
         double step = 0.05 * elapsed;

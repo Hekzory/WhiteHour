@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.render;
 
 import com.mojang.serialization.MapCodec;
+import dev.hekzory.whitehour.GaugePulse;
 import dev.hekzory.whitehour.InstrumentReadings;
 import dev.hekzory.whitehour.MistPattern;
 import dev.hekzory.whitehour.Phase;
@@ -10,6 +11,7 @@ import dev.hekzory.whitehour.world.WardLanternItem;
 import dev.hekzory.whitehour.world.WardSystem;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
@@ -22,6 +24,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemStack;
 
@@ -35,6 +38,8 @@ public final class FieldInstruments {
     private float yaw;
     private float gauge;
     private float lastGauge;
+    private InteractionHand checked;
+    private int pulseTicks;
     private boolean warded;
     private float flare;
     private long previousRemaining;
@@ -51,6 +56,10 @@ public final class FieldInstruments {
     public static void init() {
         Registry.register(BuiltInClientRegistries.ITEM_MODEL_TYPE, id("instrument_part"), InstrumentPart.CODEC);
         Registry.register(BuiltInClientRegistries.RANGE_SELECT_ITEM_MODEL_PROPERTY_TYPE, id("clock_face"), ClockFace.CODEC);
+        ClientPlayNetworking.registerGlobalReceiver(GaugePulse.TYPE, (data, context) -> {
+            state.checked = data.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+            state.pulseTicks = 18;
+        });
         UseItemCallback.EVENT.register((player, level, hand) -> {
             if (level.isClientSide() && !player.isSpectator() && InstrumentGrip.clock(player.getItemInHand(hand))) {
                 state.inspected = hand;
@@ -86,6 +95,12 @@ public final class FieldInstruments {
         return state.flare;
     }
 
+    static float confirmation(HumanoidArm arm, float partialTick) {
+        var player = Minecraft.getInstance().player;
+        if (state.pulseTicks <= 0 || player == null || state.checked.asArm(player.getMainArm()) != arm) return 0;
+        return (float) Math.sin(Math.PI * Math.max(0, state.pulseTicks - partialTick) / 18);
+    }
+
     static float dial() {
         var fog = ClientFog.current();
         if (fog == null || fog.phaseTicks() == 0) return -1;
@@ -103,6 +118,7 @@ public final class FieldInstruments {
         pendulum.advance(carries ? 0.11f * stride - Math.clamp(turn * 0.008f, -0.15f, 0.15f) : 0);
 
         boolean measuring = WardSystem.surveying(player);
+        if (pulseTicks > 0) pulseTicks = measuring ? pulseTicks - 1 : 0;
         boolean inside = (carries || measuring) && ClientFog.nearLight(player.getBoundingBox().getCenter());
         flare = carries && inside != warded ? 1 : flare * 0.8f;
         warded = inside;

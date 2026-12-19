@@ -51,7 +51,7 @@ final class Instruments {
         var gaugeKey = ResourceKey.create(Registries.BLOCK, gauge);
         Block post = Registry.register(BuiltInRegistries.BLOCK, gaugeKey, new GaugePostBlock(
                 BlockBehaviour.Properties.of().setId(gaugeKey).noOcclusion().strength(1.5F).sound(BlockSoundSets.WOOD)));
-        WardSystem.registerBlockItem(gauge, post);
+        WardSystem.registerBlockItem(gauge, post, GaugePostItem::new);
 
         var clockKey = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("whitehour", "mist_clock"));
         Item clock = Registry.register(BuiltInRegistries.ITEM, clockKey, new MistClock(new Item.Properties().setId(clockKey)));

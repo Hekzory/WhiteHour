@@ -27,7 +27,7 @@ record InstrumentPart(Identifier model, Motion motion) implements ItemModel.Unba
     ).apply(instance, InstrumentPart::new));
 
     enum Motion implements StringRepresentable {
-        FACE, HAND, GAUGE, FLAME, DEW;
+        FACE, HAND, GAUGE, CONFIRMATION, FLAME, DEW;
 
         @Override public String getSerializedName() { return name().toLowerCase(Locale.ROOT); }
     }
@@ -61,12 +61,20 @@ record InstrumentPart(Identifier model, Motion motion) implements ItemModel.Unba
                         local.translate(-0.5f, -0.5f, 0);
                     }
                 }
-                case GAUGE -> {
+                case GAUGE, CONFIRMATION -> {
                     // Only the holder has the local reading. Never display their reading on another player's gauge.
                     boolean held = display.firstPerson() || display == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                             || display == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
                     if (!held || owner != Minecraft.getInstance().player) return;
                     local.translate(0, 5.7f * FieldInstruments.reading(partial) / 16, 0);
+                    if (motion == Motion.CONFIRMATION) {
+                        var arm = display.leftHand() ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+                        float glow = FieldInstruments.confirmation(arm, partial);
+                        if (glow <= 0) return;
+                        // Reveal a narrow luminous band on the moving ring.
+                        float center = 3.15f / 16;
+                        local.translate(0, center, 0).scale(1, glow, 1).translate(0, -center, 0);
+                    }
                 }
                 case DEW -> {
                     if (!display.firstPerson() || ClientFog.exposure() < 0.65f) return;

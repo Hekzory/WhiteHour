@@ -1,0 +1,15 @@
+{
+  "parent": "whitehour:item/gauge_post",
+  "textures": { "glint": "minecraft:block/sea_lantern" },
+  "elements": [
+    { "from": [5.45, 2.92, 5.45], "to": [10.55, 3.38, 10.55],
+      "light_emission": 15, "shade_direction_override": "up",
+      "faces": {
+        "north": {"uv": [3, 5, 13, 6], "texture": "#glint"},
+        "south": {"uv": [3, 5, 13, 6], "texture": "#glint"},
+        "east": {"uv": [3, 5, 13, 6], "texture": "#glint"},
+        "west": {"uv": [3, 5, 13, 6], "texture": "#glint"}
+      }
+    }
+  ]
+}

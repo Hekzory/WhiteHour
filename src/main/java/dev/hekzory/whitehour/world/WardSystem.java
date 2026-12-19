@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
@@ -65,7 +66,7 @@ public final class WardSystem {
                         .sound(BlockSoundSets.LANTERN).pushReaction(PushReaction.IMMOVEABLE)));
         LANTERN_TYPE = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id,
                 new BlockEntityType<>(WardLantern::new, Set.of(lamp)));
-        registerBlockItem(id, lamp);
+        registerBlockItem(id, lamp, WardLanternItem::new);
         Instruments.init(lamp);
         ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register(WardSystem::loaded);
         ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD.register(WardSystem::unloaded);
@@ -77,11 +78,10 @@ public final class WardSystem {
         });
     }
 
-    static void registerBlockItem(Identifier id, Block block) {
+    static void registerBlockItem(Identifier id, Block block, BiFunction<Block, Item.Properties, BlockItem> factory) {
         var key = ResourceKey.create(Registries.ITEM, id);
         var properties = new Item.Properties().setId(key).useBlockDescriptionPrefix();
-        BlockItem item = block instanceof WardLanternBlock
-                ? new WardLanternItem(block, properties) : new BlockItem(block, properties);
+        BlockItem item = factory.apply(block, properties);
         item.registerBlocks(Item.BY_BLOCK, item);
         Registry.register(BuiltInRegistries.ITEM, key, item);
         var tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace("functional_blocks"));

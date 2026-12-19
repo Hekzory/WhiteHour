@@ -408,6 +408,8 @@ def main():
     parser.add_argument("--gpu-timing", action="store_true", help="Record Vulkan fog timings in metrics.json")
     parser.add_argument("--width", type=int, default=960)
     args = parser.parse_args()
+    if args.frames < 1:
+        parser.error("--frames must be a positive integer")
     if os.environ.get("MINECRAFT_EULA") != "true":
         parser.error("Set MINECRAFT_EULA=true only if you accept https://aka.ms/MinecraftEULA")
     head, runtime = environment()

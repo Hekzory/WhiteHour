@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,17 @@ from PIL import Image
 SHA = "a" * 40
 URL = "https://github.com/user-attachments/assets/7b321c58-2e13-4998-b7ed-083c15a93ae8"
 ARTIFACT = "https://github.com/test/mod/actions/runs/99/artifacts/42"
+
+
+class BenchmarkCliTests(unittest.TestCase):
+    @patch.dict(os.environ, MINECRAFT_EULA="")
+    def test_nonpositive_frames_are_rejected_before_setup(self):
+        for count in ("0", "-1"):
+            with self.subTest(count=count), patch("sys.argv", ["benchmark.py", "base.jar", "--frames", count]):
+                with patch("sys.stderr", new_callable=StringIO) as stderr, self.assertRaises(SystemExit) as error:
+                    benchmark.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("--frames must be a positive integer", stderr.getvalue())
 
 
 class ComparisonTests(unittest.TestCase):

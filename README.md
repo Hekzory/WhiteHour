@@ -90,9 +90,10 @@ Their tooltips follow your key bindings.
 The renderer integrates animated density up to the visible surface. Rays follow the
 camera's optical origin during view bobbing. In dense outdoor mist, nearby samples
 follow fixed planes in the world. The ray crosses a changing mix of straight and
-diagonal planes as you turn. Approaching a wall shortens the last interval without
-shifting earlier samples. Above the bank, on steep slopes and inside shelters,
-the renderer gradually returns to wider intervals. As the spacing increases, fine
+diagonal planes as you turn. Looking up or down shifts the weight onto horizontal
+planes at fixed heights. Approaching a wall shortens the last interval without
+shifting earlier samples. Above the bank and inside shelters, the renderer
+gradually returns to wider intervals. As the spacing increases, fine
 strands fade first, followed by curls and finally the low layer over terrain and water.
 In the lower half of the bank, neighbouring outdoor pixels can share a fog sample from the same frame.
 A depth or opacity discontinuity triggers a fresh ray. The crest, indoor air, doorway
@@ -112,8 +113,10 @@ The broad banks stay in place while smaller folds drift through them. During win
 waves the banks also move and the billows stretch into sheets. Wind bends around
 walls, slows in their lee and accelerates between close banks. Wisps follow the
 orientation of an opening and sink towards the floor. Mist colors shift with the
-biome, sunlight, rain and lightning. Bright mist above water rolls off gently
-so the shapes of the billows remain visible in daylight.
+biome, sunlight, rain and lightning. Bright mist rolls off gently over snow, land
+and water so the shapes of the billows remain visible in daylight. Broad folds
+lower the visible top of the bank by up to 4.5 blocks under the default ceiling.
+The server still uses the configured height for exposure and protection.
 The vanilla Hide Lightning Flashes setting applies. Nearby torches, candles, lanterns,
 campfires and lit windows scatter light through the mist, as do Ward Lanterns in other
 players' hands. Light passing through a stained window picks up the glass color and

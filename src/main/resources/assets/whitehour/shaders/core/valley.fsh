@@ -757,8 +757,21 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         float n = mix(0.5, smoothstep(0.18, 0.82, layers.y), detail);
         float below = (ceiling - world.y) / span;
         float crest = 1.0 - smoothstep(0.13, 1.02, below);
-        float level = smoothstep(0.0, 0.78, below + (n - 0.54) * 0.76);
-        level *= smoothstep(0.0, 0.09, below);
+        // The server ceiling is the highest point of the mist. Cut shallow
+        // hollows under it, with broad folds that survive after distant
+        // fine detail fades. Integer wave numbers repeat on the world tile.
+        float top = below;
+        if (below < 0.45) {
+            vec2 uv = (world.xz + 16.0 * bankOffset.xz) * (6.2831853 / 2048.0);
+            vec2 swells = sin(mat2(5.0, -6.0, 7.0, 3.0) * uv
+                    + sin(mat2(8.0, 5.0, 1.0, -9.0) * uv));
+            float relief = dot(swells, vec2(0.29, 0.21));
+            float hollow = smoothstep(-0.41, 0.41, relief + 0.24 * (0.5 - n));
+            float depth = mix(0.5, hollow, 1.0 - smoothstep(600.0, 1550.0, entry));
+            top -= min(4.5 / span, 0.19) * depth * (1.0 - smoothstep(0.16, 0.45, below));
+        }
+        float level = smoothstep(0.0, 0.78, top + (n - 0.54) * 0.76);
+        level *= smoothstep(0.0, 0.12, top);
         float band = smoothstep(0.44, 0.74, layers.x);
         float lowerBank = smoothstep(0.15, 0.88, below);
         float thickening = 1.0 + lowerBank * (0.44 * band + 0.28 * deep);

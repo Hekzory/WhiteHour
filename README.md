@@ -17,6 +17,10 @@ and dedicated worlds. Back up your world before installing or upgrading.
 * Listen for three spaced strikes from a nearby village bell. The light turns cool,
   the first bank travels inland from low ground and the wind falls quiet just before the wave.
   One long strike marks the start of clearing. A short, broken chime can be an illusion.
+  In the last 15 seconds of a normal warning, you may hear a horse snort, a wolf
+  whine or a cat call. Cows and parrots can also react. Chickens briefly quiet down.
+  Only one nearby animal sounds the warning for a group of listeners. Idle animals
+  can glance upwind using their normal look controls. Riders keep control of their mounts.
   After the wave passes, thin pools of mist and dew fade over two minutes.
 * The server picks a pattern and wind direction for each wave and saves both with the world.
   Normal waves (45%) alternate with low mist along the ground (20%), fast gusts and gaps
@@ -47,7 +51,8 @@ and dedicated worlds. Back up your world before installing or upgrading.
   wards on the ground, even in clear weather. The line follows the protected area
   for a standing player. Put the gauge away to hide it.
 * Other players can see a carried **Ward Lantern** through the mist. Sneak and use
-  it in the air to raise it for three seconds as a signal. The glow needs line of sight
+  it in the air to raise it for three seconds. Two warm pulses shine ahead of you.
+  Raised lanterns have priority when many lights compete for space. The glow needs line of sight
   and fades within 30 blocks or the server's visibility limit, whichever is closer.
   With [LambDynamicLights](https://modrinth.com/mod/lambdynamiclights), carrying a lantern
   in either hand also lights the path at level 9. Only a placed, ready lantern holds back the mist.
@@ -97,19 +102,40 @@ keep their normal sound. AmbientSounds birds fall silent before the wave, and di
 Presence Footsteps fade with the mist. When Sound Physics Remastered is installed,
 White Hour uses its filter. All three integrations are optional.
 
+Inside a shelter, sounds with a clear path across the room stay distinct. Glass
+softens outdoor sounds and solid walls muffle them further. Wind comes from an open
+doorway and fades as it closes. Turn off **Room acoustics** in the client settings
+to keep the original distance effects, ambience and illusions without this filtering
+or the directional draft.
+
 After you stop walking, you might hear your last three or four footsteps behind you,
 including the change from wood to gravel. A gate you opened and the chest you checked
-may sound again elsewhere in the mist, with the same pauses. The client keeps up to
-eight short sequences of sound events, timings and relative positions in memory
-for up to five minutes. It records no audio and never saves or sends this history.
+may sound again elsewhere in the mist, with the same pauses. Sometimes the sequence
+belongs to a friend you saw within 12 blocks. A gate swinging open, footsteps,
+arrows, tools, hoofbeats and oars can all leave a memory. The client matches ordinary
+game sound events to visible actions and skips ambiguous or hidden players.
+It keeps up to eight personal and eight observed sequences for at most five minutes
+in RAM. Each lasts at most eight seconds. Only the sounds, timing and relative positions
+remain in a completed sequence. No microphone audio, voice chat or chat messages
+are collected. This history is never saved or sent. Two memories of friends
+must be at least two minutes apart.
+
 Sometimes an invisible passerby crosses a clear stretch of ground
 ahead, stirring a curl of mist at each step. The sounds, figures and curls are private
 to the player who experiences them. They create no entities or blocks and require
 neither microphone access nor Origins.
 
-Listen for a creak at an actual gate, a rustle in leaves or a splash by the river.
+The server considers nearby terrain when an encounter is due. Listen for a creak
+at a gate, a rustle in leaves, a splash by the river or loose stones on a rocky floor.
 A figure can wait by a sign, watch from a tree, walk alongside you or disappear
 down the road. Sometimes there are two. Another may appear when you look back.
+
+A pale green light occasionally drifts across the road, skims the water or gathers at
+a dark window. It fades in and out once over 3.7 seconds. It gives no protection
+and never flashes the lantern signal. Each player gets a single 20% chance at their
+first scheduled visual encounter of the wave, starting at 60% disorientation.
+It replaces that encounter. Unsuitable terrain can still keep it from appearing.
+Reconnecting or restarting the world preserves the result, including a miss.
 
 ## Configuration
 
@@ -119,7 +145,7 @@ settings. Missing keys take their defaults.
 | File | Options |
 | --- | --- |
 | `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `obscureXaeroMaps` and `obscurePlayerNames` |
-| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), mist `sounds` and `volume` (0–1) |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), mist `sounds`, `volume` (0–1) and `roomAcoustics` (on by default) |
 
 `visibilityBlocks` (12–96, default 50) is the distance at which a uniform, fully dense
 bank of mist hides about 98% of the scene before disorientation. The actual view varies
@@ -128,7 +154,7 @@ same points. Use `/whitehour reload` to change this distance for everyone in a r
 
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
 typical delay. Brief shelter stops queued footsteps and preserves the repeat limits of
-the current wave. Set `silhouettes` to `false` to disable still and moving figures and
+the current wave. Set `silhouettes` to `false` to disable figures, the wandering light and
 the invisible passerby. Muting mist sounds silences the ambience, ward edges and
 auditory illusions. Setting `sounds` to `false` or `volume` to zero also restores normal
 world audio and clears action history. Real bell signals use Minecraft's Blocks volume.
@@ -183,6 +209,8 @@ Extending a dense wave with `/whitehour time` preserves its current buildup.
 /whitehour event @s passerby
 /whitehour event @s footsteps
 /whitehour event @s memory
+/whitehour event @s rockfall
+/whitehour event @s wisp
 /whitehour integrations
 /whitehour stop
 /whitehour reload
@@ -192,6 +220,8 @@ To test the echo, walk over two surfaces and request `footsteps` as you stop.
 With fewer than three recent steps, the same command plays a generic sequence.
 For `memory`, open and close a gate, wait at least ten seconds, then request the
 event on open ground. It stays silent if there is no suitable sequence or location.
+Try `rockfall` near exposed stone and `wisp` on a clear road. Operator requests
+bypass the random draw and do not spend the wave's chance.
 Try `watcher` near trees, `waiting` by a sign or door, or `pair`, `companion` and
 `departing` on a road. For `latecomer`, turn around after requesting the event.
 Use `bell` to hear a false chime. Use `/whitehour phase retreat` and then
@@ -221,7 +251,8 @@ then at the PR head. A separate capture mod pins wind time, light flicker, camer
 poses. It is absent from both release JARs. Each of the 22 scenes gets a warm-up,
 100 consecutive frame intervals and a screenshot. The first four show the main menu,
 White Hour settings, a view over the fog and a roadside apparition. Older versions
-without settings show the Mod Menu list in that scene.
+without settings show the Mod Menu list in that scene. A second frame below
+the apparition shows the wandering light, or the empty road in older builds.
 
 Both runs install the same Jade build on client and server. After the encounter the
 camera looks at a Mist Gauge and a ready Ward Lantern in turn. Capture waits for Jade
@@ -243,14 +274,14 @@ Ten outdoor and shelter comparisons cover a night bridge, lanterns on a forest r
 a ward boundary, a closed house, the same room after the door grace period, a second
 player carrying a lantern, the Y 95/96 boundary, water, the change from warning to
 whiteout and the wind at one-second intervals. The ward shot pairs an empty hand
-with the same view holding a Mist Gauge. The second player stands still while
+with the same view holding a Mist Gauge. The second player raises a lantern, then
 a placed ward restores their name. The waterfront comparison pairs open water with
 a daytime view under a cliff during the warning, when low mist is strongest.
 Only the first view in each stack contributes timings.
 
-After those 29 captures, the harness samples 11 routes at six stops each, including
+After those 31 captures, the harness samples 11 routes at six stops each, including
 a boat under a bridge, an approaching bank, door and window views and an uphill
-encounter. Each revision contributes 95 frames in total. The strips show both
+encounter. Each revision contributes 97 frames in total. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions

@@ -52,6 +52,7 @@ public final class WhiteHour implements ModInitializer {
         boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);
         if (changed) announce(server);
+        if (!players.isEmpty() && weather.warnAnimals(config)) AnimalWarning.warn(players, weather.windSeed);
         if (activeTicks() % 5 == 0) {
             for (var player : players) Exposure.update(player, 5);
         }

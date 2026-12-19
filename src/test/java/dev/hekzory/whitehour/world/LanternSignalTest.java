@@ -31,4 +31,25 @@ class LanternSignalTest {
             assertTrue(signal.lift(start + 53 + tick, 0) > signal.lift(start + 53 + tick, 0.5f));
         }
     }
+
+    @Test
+    void twoSmoothPulsesShareTheGesturesClockWithoutLooping() {
+        long start = 1L << 30;
+        var signal = new WardLanternItem.Signal(start, true);
+        for (int peak : new int[]{16, 39}) {
+            assertEquals(1, signal.pulse(start + peak, 0));
+            assertEquals(0.5f, signal.pulse(start + peak - 5, 0));
+            for (int offset = 0; offset < 10; offset++) {
+                float current = signal.pulse(start + peak + offset, 0);
+                float later = signal.pulse(start + peak + offset, 0.5f);
+                assertTrue(current > later && later > signal.pulse(start + peak + offset + 1, 0));
+                assertEquals(later, signal.pulse(start + peak - offset - 1, 0.5f));
+            }
+        }
+        for (int tick = -60; tick <= 120; tick++) {
+            if (tick <= 6 || (tick >= 26 && tick <= 29) || tick >= 49) {
+                assertEquals(0, signal.pulse(start + tick, 0));
+            }
+        }
+    }
 }

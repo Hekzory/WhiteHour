@@ -10,7 +10,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 /** Visual response only. Gameplay protection always follows the latest server snapshot. */
-record RoomMist(BlockPos opening, float plume, float fill, float angle, float draft) {
+public record RoomMist(BlockPos opening, float plume, float fill, float angle, float draft) {
     static final RoomMist OUTSIDE = new RoomMist(null, 0, 1, 0, 0);
     private static final RoomMist SEALED = new RoomMist(null, 0, 0, 0, 0);
 
@@ -41,6 +41,10 @@ record RoomMist(BlockPos opening, float plume, float fill, float angle, float dr
         if (!same && visible && sheltered && previous != null && previous.fill == 0
                 && previous.opening == null && ClientFog.opening() != null) draft = 1;
         return new RoomMist(fill == 0 && plume == 0 ? null : at, plume, fill, angle, draft);
+    }
+
+    public static boolean isOpening(ClientLevel level, Vec3 eye, BlockPos at) {
+        return Float.isFinite(inward(level, eye, at));
     }
 
     // Fix the jet to the wall, so walking past a window won't rotate it.

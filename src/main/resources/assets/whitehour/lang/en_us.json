@@ -64,5 +64,7 @@
   "whitehour.settings.sounds.description": "Play mist, clock, lantern and illusion sounds. Distant sounds fade in the mist. Turning this off clears action memories. Village bell signals stay audible.",
   "whitehour.settings.volume": "Sound volume",
   "whitehour.settings.volume.description": "Adjust the volume of mist sounds. Minecraft's ambient sound volume also applies.",
+  "whitehour.settings.roomAcoustics": "Room acoustics",
+  "whitehour.settings.roomAcoustics.description": "During the mist, sounds in your room stay clear, walls muffle the outdoors and wind blows through openings. Turn this off to keep only the usual mist effects.",
   "whitehour.settings.error": "Could not save your settings."
 }

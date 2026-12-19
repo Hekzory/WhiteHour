@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -27,7 +28,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
-/** Private to one listener. No observations of other players or of the sound engine are required. */
+/** Private to one listener. The server controls timing and the local scene controls placement. */
 public final class Illusions {
     private record Cue(int due, Vec3 point, SoundEvent sound, float gain, float pitch) {}
 
@@ -48,6 +49,7 @@ public final class Illusions {
     private static int turnDeadline;
     private static float facing;
     private static Passerby passerby;
+    private static WanderingLight wisp;
     private static Vec3 previous;
     private static int time;
 
@@ -74,6 +76,21 @@ public final class Illusions {
         if (ClientFog.exposure() <= 0) return null;
         if (passerby != null && time > passerby.firstTick()) passage.finish(Outcome.PLAYED);
         return passerby;
+    }
+
+    public record Glow(Vec3 point, Vec3 previous, float gain, double surface) {}
+
+    /** Losing sight or the last free light slot ends the event instead of flashing it back on. */
+    public static Glow light(ClientLevel level, Vec3 eye, boolean available) {
+        if (wisp == null) return null;
+        Glow light = available && ClientFog.exposure() > 0 ? wisp.sample(level, eye, time) : null;
+        if (light == null) cancelLight(Outcome.INTERRUPTED);
+        return light;
+    }
+
+    private static void cancelLight(Outcome reason) {
+        if (wisp != null) wisp.attempt().reject(reason);
+        wisp = null;
     }
 
     public static void init() {
@@ -127,6 +144,7 @@ public final class Illusions {
             playing.forEach(Minecraft.getInstance().getSoundManager()::stop);
             playing.clear();
         }
+        cancelLight(reason);
         cancelFigure(reason);
         cancelTurn(reason);
         cancelPasserby(reason);
@@ -158,6 +176,7 @@ public final class Illusions {
             }
         }
         if (figure != null && time - figure.began() >= figure.lifetime()) cancelFigure(Outcome.INTERRUPTED);
+        if (wisp != null && wisp.finished(time)) cancelLight(Outcome.INTERRUPTED);
         if (passerby != null && passerby.finished()) cancelPasserby(Outcome.INTERRUPTED);
         playDue(client);
     }
@@ -207,6 +226,13 @@ public final class Illusions {
             return;
         }
         cancelTurn(Outcome.INTERRUPTED);
+        cancelLight(Outcome.INTERRUPTED);
+        if (id.equals("wisp")) {
+            cancelFigure(Outcome.INTERRUPTED);
+            cancelPasserby(Outcome.INTERRUPTED);
+            wisp = WanderingLight.find(client.level, player, RANDOM, time, event);
+            return;
+        }
         if (id.equals("latecomer")) {
             // Reserve a short window. Only a genuine look back can reveal this figure.
             cancelFigure(Outcome.INTERRUPTED);

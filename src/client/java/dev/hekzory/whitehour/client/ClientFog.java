@@ -15,12 +15,14 @@ public final class ClientFog {
     static final class Preferences {
         int quality = 1;
         boolean sounds = true;
+        boolean roomAcoustics = true;
         float volume = 0.6f;
 
         Preferences copy() {
             var copy = new Preferences();
             copy.quality = Math.clamp(quality, 0, 2);
             copy.sounds = sounds;
+            copy.roomAcoustics = roomAcoustics;
             if (Float.isFinite(volume)) copy.volume = Math.clamp(volume, 0, 1);
             return copy;
         }
@@ -103,5 +105,6 @@ public final class ClientFog {
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
     public static int quality() { return prefs.quality; }
     public static boolean sounds() { return prefs.sounds; }
+    public static boolean roomAcoustics() { return prefs.roomAcoustics; }
     public static float volume() { return prefs.volume; }
 }

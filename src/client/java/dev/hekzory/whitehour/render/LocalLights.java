@@ -2,6 +2,7 @@ package dev.hekzory.whitehour.render;
 
 import dev.hekzory.whitehour.WhiteHour;
 import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.world.WardLanternItem;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.ArrayList;
@@ -33,7 +34,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Client-thread sampling of placed and carried lights. Only the visible snapshot goes to the renderer. */
 record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float green, float blue, float intensity,
-                   Direction outward) {
+                   Vec3 outward, float lastPulse, float pulse) {
     static final int LIMIT = 12;
     private static final int RANGE = 24;
     private static final ResourceKey<Block> WARD = ResourceKey.create(Registries.BLOCK,
@@ -45,7 +46,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
     private static List<BlockPos> candidates = List.of();
 
     private LocalLights(Vec3 center, float radius, float red, float green, float blue, float intensity) {
-        this(center, center, radius, red, green, blue, intensity, null);
+        this(center, center, radius, red, green, blue, intensity, Vec3.ZERO, 0, 0);
     }
 
     Vec3 center(float partialTick) {
@@ -82,6 +83,16 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                     ? flame(pos, state) : window(level, eye, pos, state, visible);
             if (light != null && WardSystem.reaches(level, pos, eye)) visible.add(light);
         }
+        // The private glimmer never displaces a real light or emits the two-pulse signal.
+        var glow = Illusions.light(level, eye, visible.size() < LIMIT);
+        if (glow != null && glow.gain() > 0) {
+            visible.add(new LocalLights(glow.point(), glow.previous(), 0.96f, 0.34f, 1, 0.82f,
+                    -2.35f * glow.gain(), Vec3.ZERO, 0, 0));
+            if (Double.isFinite(glow.surface()) && visible.size() < LIMIT) {
+                Vec3 reflection = new Vec3(glow.point().x, glow.surface(), glow.point().z);
+                visible.add(new LocalLights(reflection, -0.75f, 0.33f, 0.9f, 0.85f, glow.gain()));
+            }
+        }
         return List.copyOf(visible);
     }
 
@@ -89,6 +100,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         var client = Minecraft.getInstance();
         int range = Math.min(30, ClientFog.visibilityBlocks());
         long now = level.getGameTime();
+        int signals = 0;
         for (var player : level.players()) {
             if (player == client.getCameraEntity() && client.options.getCameraType().isFirstPerson()) continue;
             if (!player.isAlive() || player.isSpectator() || player.isInvisible() || player.isInvisibleTo(client.player)
@@ -99,6 +111,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                 var arm = hand.asArm(player.getMainArm());
                 boolean raising = signal != null && signal.hand() == hand;
                 float lift = raising ? signal.lift(now, 0) : 0;
+                if (visible.size() == LIMIT && lift == 0) continue;
                 Vec3 flame = new LanternPose(arm, lift).flame(player, 1);
                 double distance = flame.distanceTo(eye);
                 if (distance >= range || !WardSystem.reaches(level, flame, eye)
@@ -108,9 +121,17 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                 if (last.distanceToSqr(flame) > 4 || !WardSystem.reaches(level, last, eye)) last = flame;
                 float fade = Math.clamp((range - (float) distance) / 6, 0, 1);
                 // Negative intensity tells the shader to retain a small, bright core in deep mist.
-                visible.add(new LocalLights(flame, last, 1.5f + 0.7f * lift, 1, 0.75f, 0.37f,
-                        -(1.3f + lift) * fade, null));
-                if (visible.size() == LIMIT) return;
+                Vec3 aim = raising ? Vec3.directionFromRotation(0, player.getPreciseBodyRotation(1)) : Vec3.ZERO;
+                var light = new LocalLights(flame, last, 1.5f + 0.7f * lift, 1, 0.75f, 0.37f,
+                        -(1.3f + lift) * fade, aim, raising ? signal.pulse(now - 1, 0) : 0,
+                        raising ? signal.pulse(now, 0) : 0);
+                // Reserve the front of the list for visible signals, including
+                // between pulses. Dual-wielded lamps can fill it before we see one.
+                if (lift > 0) {
+                    if (visible.size() == LIMIT) visible.removeLast();
+                    visible.add(signals++, light);
+                    if (signals == LIMIT) return;
+                } else visible.add(light);
             }
         }
     }
@@ -262,10 +283,11 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
             blue = transmission(color);
         }
         for (var other : visible) {
-            if (other.outward == out && other.red == red && other.green == green && other.blue == blue
+            if (other.outward.equals(out.getUnitVec3()) && other.red == red && other.green == green && other.blue == blue
                     && other.center.distanceToSqr(face) < 3.9) return null;
         }
-        return new LocalLights(face, face, 2.6f, red, green, blue, (light - 6) * (dyed ? 0.115f : 0.044f), out);
+        return new LocalLights(face, face, 2.6f, red, green, blue, (light - 6) * (dyed ? 0.115f : 0.044f),
+                out.getUnitVec3(), 0, 0);
     }
 
     private static float transmission(int channel) {

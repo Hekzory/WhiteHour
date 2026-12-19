@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.illusion.IllusionSite;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.HashMap;
 import java.util.List;
@@ -88,15 +89,18 @@ final class Exposure {
         if (elapsed > 0 && player.isAlive()) {
             var schedule = SCHEDULES.computeIfAbsent(id, key -> new IllusionSchedule());
             String cue = schedule.tick(config, weather.pattern, RANDOM, activeTicks(), elapsed, player.position(),
-                    player.onGround() && !player.isPassenger(), value.disorientation());
+                    player.onGround() && !player.isPassenger(), value.disorientation(),
+                    landmarks -> IllusionSite.survey(player, landmarks, ceiling()));
             if (cue != null && ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) {
+                // Keep the original slot and its cooldown. A failed placement never retries.
+                if (IllusionCue.visual(cue) && weather.drawLight(id, RANDOM)) cue = "wisp";
                 ServerPlayNetworking.send(player, new IllusionCue(cue));
             }
         }
     }
 
     static boolean request(ServerPlayer player, String cue) {
-        if (!config.silhouettes && IllusionCue.VISUAL.contains(cue)) return false;
+        if (!config.silhouettes && IllusionCue.visual(cue)) return false;
         if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return false;
         var schedule = SCHEDULES.get(player.getUUID());
         if (schedule != null) schedule.defer(config, weather.pattern, RANDOM, activeTicks(), cue);

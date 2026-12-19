@@ -6,11 +6,13 @@ import com.mojang.renderpearl.api.device.GpuDevice;
 import dev.hekzory.capture.FogTimer;
 import dev.hekzory.capture.Scenes;
 import dev.hekzory.whitehour.render.FogRenderer;
+import dev.hekzory.whitehour.world.WardLanternItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -87,6 +89,17 @@ abstract class FixedSprites {
             target = "Lnet/minecraft/client/renderer/texture/SpriteContents$AnimationState;subFrame:I"))
     private int noInterpolation(SpriteContents.AnimationState sprite) {
         return 0;
+    }
+}
+
+// Hold Walker's real arm, item and mist lighting at the first pulse on both revisions.
+@Mixin(WardLanternItem.class)
+abstract class FixedSignal {
+    @Inject(method = "signal", at = @At("HEAD"), cancellable = true)
+    private static void stage(Player player, CallbackInfoReturnable<WardLanternItem.Signal> result) {
+        if (Scenes.signalling() && player.getGameProfile().name().equals("Walker")) {
+            result.setReturnValue(new WardLanternItem.Signal(player.level().getGameTime() - 16, false));
+        }
     }
 }
 

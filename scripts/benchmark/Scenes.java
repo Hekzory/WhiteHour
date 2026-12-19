@@ -5,6 +5,7 @@ import com.terraformersmc.modmenu.ModMenu;
 import com.terraformersmc.modmenu.gui.ModsScreen;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.illusion.Illusions;
+import dev.hekzory.whitehour.render.LanternPose;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
@@ -30,12 +31,13 @@ import net.minecraft.util.RandomSource;
 
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
-    private static final String[] NAMES = {"menu", "ui", "fog", "event", "passerby", "echo",
+    private static final String[] NAMES = {"menu", "ui", "fog", "event", "wisp", "passerby", "echo",
             "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side",
             "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
-            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion", "companion_safe", "shore"};
+            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
+            "companion_signal", "companion_safe", "shore"};
     private static final Set<String> STILLS = Set.of(
-            "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_safe", "shore");
+            "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_signal", "companion_safe", "shore");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
@@ -74,7 +76,7 @@ public final class Scenes {
             if (since == 0) {
                 settled = 0;
                 since = now;
-                if (name.equals("event") || name.equals("passerby")) stageEncounter(name);
+                if (name.equals("event") || name.equals("wisp") || name.equals("passerby")) stageEncounter(name);
             }
             game.gui.toastManager().clear();
             // Let phase announcements and item name overlays fade before timing.
@@ -164,7 +166,7 @@ public final class Scenes {
         if (name.equals("fog")) return player.position().distanceToSqr(0.5, 103, 0.5) < 0.01;
         if (ClientFog.exposure() <= 0 || player.position().distanceToSqr(0.5, 70, 0.5) >= 0.01) return false;
         return switch (name) {
-            case "event", "forest" -> player.getXRot() == 5;
+            case "event", "wisp", "forest" -> player.getXRot() == 5;
             case "passerby" -> player.getXRot() == 13;
             case "echo" -> player.getXRot() == 19;
             default -> throw new IllegalStateException(name);
@@ -195,6 +197,7 @@ public final class Scenes {
                 ConnectScreen.startConnecting(new TitleScreen(), game, ServerAddress.parseString(host),
                         new ServerData("Capture", host, ServerData.Type.OTHER), false, null);
             }
+            case "wisp" -> Illusions.clear();
             case "passerby" -> {
                 Illusions.clear();
                 game.options.fov().set(42);
@@ -225,24 +228,29 @@ public final class Scenes {
 
     static void stageEncounter(String name) throws ReflectiveOperationException {
         boolean passerby = name.equals("passerby");
+        boolean wisp = name.equals("wisp");
         Field active;
         try {
-            active = field(passerby ? "passerby" : "figure");
+            active = field(passerby || wisp ? name : "figure");
         } catch (NoSuchFieldException missing) {
-            if (passerby && BASELINE) return; // Alpha.3 shows just the road.
+            if ((passerby || wisp) && BASELINE) return; // Older versions show just the road.
             throw missing;
         }
-        if (passerby) ((RandomSource) field("RANDOM").get(null)).setSeed(681);
+        if (passerby || wisp) ((RandomSource) field("RANDOM").get(null)).setSeed(681);
         age = field("time");
         boolean stairs = name.startsWith("stairs_");
-        int encounterAge = stairs ? 10 + 10 * Integer.parseInt(name.substring(7)) : (passerby ? 23 : 15);
-        Illusions.trigger(passerby ? "passerby" : stairs ? "departing" : "silhouette");
+        int encounterAge = stairs ? 10 + 10 * Integer.parseInt(name.substring(7)) : (passerby ? 23 : wisp ? 35 : 15);
+        Illusions.trigger(passerby || wisp ? name : stairs ? "departing" : "silhouette");
         heldAge = age.getInt(null) + encounterAge;
         if (BASELINE && stairs && active.get(null) == null) {
             age = null;
             return;
         }
         if (active.get(null) == null) throw new IllegalStateException("Missing encounter " + name);
+    }
+
+    public static boolean signalling() {
+        return scene < NAMES.length && NAMES[scene].equals("companion_signal");
     }
 
     public static void prepareRender(LevelRenderState level) {
@@ -271,7 +279,9 @@ public final class Scenes {
                 // Keep the real renderer's name tag and the server's tracking state.
                 // Only freeze the idle animation, as in the two portraits.
                 avatar.ageInTicks = 20;
-                boolean hidden = HIDDEN_NAMES && name.equals("companion");
+                var pose = LanternPose.get(avatar);
+                if (signalling() ? pose == null || pose.lift() < 1 : pose != null) return;
+                boolean hidden = HIDDEN_NAMES && !name.equals("companion_safe");
                 companionReady = hidden ? avatar.nameTag == null && avatar.scoreText == null
                         : avatar.nameTag != null && avatar.nameTag.getString().contains("Walker");
             }

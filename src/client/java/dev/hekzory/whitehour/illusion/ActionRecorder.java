@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
@@ -19,13 +20,15 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
-/** Only local input and movement feed the history. Playback cannot be recorded. */
+/** Independent histories for personal actions and nearby players. Playback cannot be recorded. */
 public final class ActionRecorder {
     private record Container(Vec3 point, SoundEvent open, SoundEvent close, int deadline) {}
 
     private static final ActionMemory memory = new ActionMemory();
+    private static final NearbyActions nearby = new NearbyActions();
     private static Container container;
     private static boolean opened;
     private static int clock;
@@ -46,6 +49,14 @@ public final class ActionRecorder {
     private static boolean enabled(LocalPlayer player) {
         return player != null && player == Minecraft.getInstance().player && player.isAlive()
                 && !player.isSpectator() && ClientFog.sounds() && ClientFog.volume() > 0;
+    }
+
+    public static void observed(ClientboundSoundPacket packet) {
+        Minecraft client = Minecraft.getInstance();
+        if (clock > 0 && enabled(client.player) && ClientFog.current() != null
+                && client.options.getFinalSoundSourceVolume(packet.getSource()) > 0) {
+            nearby.receive(client.player, clock, packet);
+        }
     }
 
     public static void shot(LocalPlayer player) {
@@ -82,6 +93,7 @@ public final class ActionRecorder {
 
     static void clear() {
         memory.clear();
+        nearby.clear();
         clock = 0;
         container = null;
         opened = false;
@@ -94,6 +106,7 @@ public final class ActionRecorder {
             return;
         }
         memory.advance(++clock);
+        nearby.tick(player, clock);
         // Right-clicking a locked or obstructed chest also returns SUCCESS.
         // Wait for the server to actually open the menu before retaining the action.
         if (container != null) {
@@ -122,7 +135,7 @@ public final class ActionRecorder {
     }
 
     static void replay(LocalPlayer player, RandomSource random, IllusionStats.Attempt event) {
-        var beats = memory.take(clock);
+        var beats = nearby.choose(clock, memory, random.nextInt(4) == 0);
         if (beats.isEmpty()) {
             event.finish(IllusionStats.Outcome.NO_MEMORY);
             return;
@@ -138,7 +151,7 @@ public final class ActionRecorder {
             Vec3 origin = player.position().add(direction.scale(6));
             for (int i = 0; i < beats.size(); i++) {
                 var beat = beats.get(i);
-                points[i] = place(player.level(), origin.add(beat.offset().scale(scale)), beat.step(), event);
+                points[i] = place(player.level(), origin.add(beat.offset().scale(scale)), beat, event);
                 if (points[i] == null) break;
             }
             // Avoid losing half a phrase to an adjacent ward or cliff.
@@ -152,16 +165,19 @@ public final class ActionRecorder {
         event.reject(IllusionStats.Outcome.TERRAIN);
     }
 
-    private static Vec3 place(Level level, Vec3 point, boolean step, IllusionStats.Attempt event) {
+    private static Vec3 place(Level level, Vec3 point, ActionMemory.Beat beat, IllusionStats.Attempt event) {
         BlockPos at = BlockPos.containing(point);
         if (!level.hasChunk(at.getX() >> 4, at.getZ() >> 4)) return null;
+        boolean paddle = beat.sound() == SoundEvents.BOAT_PADDLE_WATER;
         for (int dy : new int[]{0, 1, -1, 2, -2}) {
             BlockPos feet = at.offset(0, dy, 0);
             BlockPos below = feet.below();
             var ground = level.getBlockState(below);
-            if (!ground.isFaceSturdy(level, below, Direction.UP) && !ground.is(Blocks.DIRT_PATH)) continue;
+            if (paddle) {
+                if (ground.getFluidState().getType().getFogType() != FogType.WATER) continue;
+            } else if (!ground.isFaceSturdy(level, below, Direction.UP) && !ground.is(Blocks.DIRT_PATH)) continue;
             if (!level.getBlockState(feet).getCollisionShape(level, feet).isEmpty() || !level.getFluidState(feet).isEmpty()) continue;
-            Vec3 source = new Vec3(point.x, feet.getY() + (step ? 0.05 : 0.85), point.z);
+            Vec3 source = new Vec3(point.x, feet.getY() + (beat.step() || paddle ? 0.05 : 0.85), point.z);
             if (source.y < ClientFog.ceiling() && !ClientFog.nearLight(source)) return source;
             event.blocked();
         }

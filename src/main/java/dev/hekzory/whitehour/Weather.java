@@ -24,6 +24,7 @@ final class Weather extends SavedData {
             Codec.LONG.fieldOf("clear_ticks").forGetter(w -> w.clearTicks),
             Codec.LONG.optionalFieldOf("cleared_at", -1L).forGetter(w -> w.clearedAt),
             Codec.intRange(0, RISE_TICKS).optionalFieldOf("rise_ticks", -1).forGetter(w -> w.riseTicks),
+            Codec.BOOL.optionalFieldOf("animals_warned", false).forGetter(w -> w.animalsWarned),
             Codec.INT.fieldOf("ceiling").forGetter(w -> w.ceiling),
             Codec.INT.fieldOf("dense_below").forGetter(w -> w.denseBelow),
             StringRepresentable.fromEnum(MistPattern::values).optionalFieldOf("pattern", MistPattern.NORMAL)
@@ -46,15 +47,16 @@ final class Weather extends SavedData {
     long clearTicks;
     private long clearedAt;
     private int riseTicks;
+    private boolean animalsWarned;
     // The map belongs to this wave only. Clearing it also expires offline players' effects.
     final Map<UUID, Traveller> players;
 
     Weather(ServerConfig config) {
-        this("clear", Phase.CLEAR.ticks(config), 0, 0, -1, 0, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
+        this("clear", Phase.CLEAR.ticks(config), 0, 0, -1, 0, false, config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
     }
 
     private Weather(String phase, int remaining, long activeTicks, long clearTicks, long clearedAt, int riseTicks,
-                    int ceiling, int denseBelow, MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
+                    boolean animalsWarned, int ceiling, int denseBelow, MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
         this.phase = Phase.valueOf(phase.toUpperCase(java.util.Locale.ROOT));
         this.remaining = remaining;
         this.activeTicks = activeTicks;
@@ -63,6 +65,7 @@ final class Weather extends SavedData {
         // Older saves only have the deadline. Recover their ramp once, even if the configured duration shrank.
         this.riseTicks = this.phase != Phase.WHITEOUT ? 0 : riseTicks >= 0 ? riseTicks
                 : Math.clamp(Phase.WHITEOUT.ticks(WhiteHour.config()) - remaining, 0, RISE_TICKS);
+        this.animalsWarned = animalsWarned;
         this.ceiling = ceiling;
         this.denseBelow = denseBelow;
         this.pattern = pattern;
@@ -93,11 +96,19 @@ final class Weather extends SavedData {
             pattern = MistPattern.fromPercentile(RANDOM.nextInt(100));
             windSeed = RANDOM.nextInt(MistPattern.MAX_WIND_SEED + 1);
         }
+        animalsWarned = false;
         phase = next;
         remaining = phase.ticks(config);
         riseTicks = 0;
         if (phase == Phase.CLEAR || phase == Phase.WARNING) players.clear();
         setDirty();
+    }
+
+    boolean warnAnimals(ServerConfig config) {
+        if (phase != Phase.WARNING || animalsWarned || remaining > Math.min(15 * 20, phase.ticks(config) / 4)) return false;
+        animalsWarned = true;
+        setDirty();
+        return true;
     }
 
     void setSecondsLeft(int seconds) {
@@ -134,23 +145,35 @@ final class Weather extends SavedData {
         return InstrumentReadings.density(y, ceiling, denseBelow);
     }
 
+    // A missed draw also spends the chance. Keep it with the wave across
+    // reconnects, changes of dimension, time extensions and server restarts.
+    boolean drawLight(UUID id, RandomGenerator random) {
+        Traveller visitor = players.get(id);
+        if (phase != Phase.WHITEOUT || visitor == null || visitor.lightDrawn) return false;
+        players.put(id, new Traveller(visitor.confusion, visitor.graceUntil, true));
+        setDirty();
+        return random.nextInt(5) == 0;
+    }
+
     // An absolute deadline keeps reconnects from extending the grace period.
-    record Traveller(double confusion, long graceUntil) {
+    record Traveller(double confusion, long graceUntil, boolean lightDrawn) {
+        Traveller(double confusion, long graceUntil) { this(confusion, graceUntil, false); }
         static final Traveller NEW = new Traveller(0, -1);
         static final Codec<Traveller> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.doubleRange(0, 1).fieldOf("confusion").forGetter(Traveller::confusion),
-                Codec.LONG.fieldOf("grace_until").forGetter(Traveller::graceUntil)
+                Codec.LONG.fieldOf("grace_until").forGetter(Traveller::graceUntil),
+                Codec.BOOL.optionalFieldOf("light_drawn", false).forGetter(Traveller::lightDrawn)
         ).apply(i, Traveller::new));
 
         Traveller join(long now, ServerConfig config) {
-            return graceUntil < 0 ? new Traveller(confusion, now + 20L * config.loginGraceSeconds) : this;
+            return graceUntil < 0 ? new Traveller(confusion, now + 20L * config.loginGraceSeconds, lightDrawn) : this;
         }
 
         Traveller update(ServerConfig config, long now, float density, int recoverySeconds, int elapsed) {
             double change = density > 0
                     ? density * Math.clamp(now - graceUntil, 0L, (long) elapsed) / (20.0 * config.disorientationSeconds)
                     : -elapsed / (20.0 * recoverySeconds);
-            return new Traveller(Math.clamp(confusion + change, 0, 1), graceUntil);
+            return new Traveller(Math.clamp(confusion + change, 0, 1), graceUntil, lightDrawn);
         }
     }
 }

@@ -100,12 +100,13 @@ def install(directory, jars):
 # The first shot of each sequence is timed. Additional views extend the
 # comparison vertically without counting pauses between poses.
 SEQUENCES = {
+    "event": ("wisp",),
     "ward": ("ward_gauge",),
     "ceiling": ("ceiling_high",),
     "water": ("shore",),
     "transition": ("transition_peak",),
     "wind": ("wind_1", "wind_2"),
-    "companion": ("companion_safe",),
+    "companion": ("companion_signal", "companion_safe"),
 }
 
 
@@ -259,6 +260,7 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             check("whitehour inspect 0 70 9", "ward=true")
             check("whitehour inspect 1 70 16", "ward=false")
             shot("companion")
+            shot("companion_signal")
             check("whitehour stop", "White Hour · clear")
             check("setblock -2 69 23 stone_bricks", "Changed the block")
             check("setblock -2 70 23 whitehour:ward_lantern", "Changed the block")
@@ -318,7 +320,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 check("tp Capture 0.5 103 0.5 28 17", "Teleported")
                 wait_for(process, client / "fog.png")
                 check("tp Capture 0.5 70 0.5 0 5", "Teleported")
-                wait_for(process, client / "event.png")
+                wait_for(process, client / "wisp.png")
                 check("tp Capture 0.5 70 0.5 0 13", "Teleported")
                 wait_for(process, client / "passerby.png")
                 # Turn around only after the client has scheduled the steps behind it.

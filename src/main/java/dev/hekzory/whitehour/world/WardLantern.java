@@ -3,10 +3,12 @@ package dev.hekzory.whitehour.world;
 import dev.hekzory.whitehour.WhiteHour;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -14,7 +16,8 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
 final class WardLantern extends BlockEntity {
-    private static final TagKey<Block> BASES = Shelter.tag("lantern_bases");
+    static final TagKey<Block> BASES = Shelter.tag("lantern_bases");
+    static final TagKey<Block> MOUNTS = Shelter.tag("lantern_mounts");
     private WardCharge charge = new WardCharge(-1);
 
     WardLantern(BlockPos pos, BlockState state) {
@@ -22,7 +25,8 @@ final class WardLantern extends BlockEntity {
     }
 
     boolean active() {
-        return !isRemoved() && getBlockState().getValue(WardLanternBlock.STAGE) == WardCharge.ACTIVE;
+        return !isRemoved() && charge.ready(WhiteHour.clearTicks())
+                && getBlockState().getValue(WardLanternBlock.STAGE) == WardCharge.ACTIVE;
     }
 
     void reset() {
@@ -30,16 +34,21 @@ final class WardLantern extends BlockEntity {
         setChanged();
     }
 
-    /** Called on a base change, load or preparation deadline. No block entity ticker is installed. */
+    private boolean hanging() {
+        return getBlockState().getValue(WardLanternBlock.HANGING);
+    }
+
+    /** Called on a support change, load or preparation deadline. No block entity ticker is installed. */
     void refresh(ServerLevel level) {
         if (isRemoved()) return;
         BlockPos pos = getBlockPos();
-        boolean supported = WhiteHour.enabled(level) && level.getBlockState(pos.below()).is(BASES);
+        BlockState state = getBlockState();
+        boolean supported = WhiteHour.enabled(level) && state.canSurvive(level, pos)
+                && (hanging() ? level.getBlockState(pos.above()).is(MOUNTS) : level.getBlockState(pos.below()).is(BASES));
         long old = charge.deadline();
         int stage = charge.update(supported, WhiteHour.clearTicks(),
                 WhiteHour.config().preparationSeconds, WhiteHour.clearWeather());
         if (old != charge.deadline()) setChanged();
-        BlockState state = getBlockState();
         if (stage != state.getValue(WardLanternBlock.STAGE)) {
             level.setBlock(pos, state.setValue(WardLanternBlock.STAGE, stage), Block.UPDATE_CLIENTS);
         }
@@ -53,18 +62,29 @@ final class WardLantern extends BlockEntity {
     }
 
     List<Component> inspection() {
+        if (level == null || !WhiteHour.enabled(level)) {
+            return List.of(Component.translatable("whitehour.ward.outside"));
+        }
         if (active()) {
             return List.of(Component.translatable("whitehour.ward.active"),
                     Component.translatable("whitehour.ward.range", WhiteHour.config().lanternRadius),
                     Component.translatable("whitehour.ward.sight"));
         }
         if (charge.deadline() >= 0) {
-            long remaining = (charge.deadline() - WhiteHour.clearTicks() + 19) / 20;
-            return List.of(Component.translatable("whitehour.ward.preparing"),
+            long remaining = Math.max(0, charge.deadline() - WhiteHour.clearTicks() + 19) / 20;
+            return List.of(Component.translatable(WhiteHour.clearWeather()
+                            ? "whitehour.ward.preparing" : "whitehour.ward.paused"),
                     Component.translatable("whitehour.ward.remaining", remaining));
         }
-        return List.of(Component.translatable("whitehour.ward.inactive"),
-                Component.translatable("whitehour.ward.base"));
+        // Keep the action bar short and respect custom or empty support tags.
+        var inactive = Component.translatable("whitehour.ward.inactive");
+        var blocks = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+        for (var support : blocks.getTagOrEmpty(hanging() ? MOUNTS : BASES)) {
+            if (support.value().asItem() == Items.AIR) continue;
+            return List.of(inactive, Component.translatable(hanging() ? "whitehour.ward.mount" : "whitehour.ward.base",
+                    support.value().getName()));
+        }
+        return List.of(inactive);
     }
 
     @Override
@@ -72,12 +92,14 @@ final class WardLantern extends BlockEntity {
         super.saveAdditional(out);
         out.putLong("ready_at", charge.deadline());
         out.putLong("anchor", getBlockPos().asLong());
+        out.putBoolean("hanging", hanging());
     }
 
     @Override
     protected void loadAdditional(ValueInput in) {
         super.loadAdditional(in);
-        long anchor = in.getLongOr("anchor", Long.MIN_VALUE);
-        charge = new WardCharge(anchor == getBlockPos().asLong() ? in.getLongOr("ready_at", -1) : -1);
+        // Existing worlds only contain standing lanterns.
+        charge = WardCharge.restore(in.getLongOr("ready_at", -1), in.getLongOr("anchor", Long.MIN_VALUE),
+                getBlockPos().asLong(), in.getBooleanOr("hanging", false), hanging());
     }
 }

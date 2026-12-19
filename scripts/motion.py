@@ -1,4 +1,4 @@
-"""Fixed camera paths. Frames are sampled after settling and excluded from timing."""
+"""Untimed camera paths with fixed poses or one position per rendered frame."""
 import json
 
 # Each strip is included below a related scene in the PR comment. Keep the
@@ -13,10 +13,39 @@ ROUTES = {
     "rise": ("ceiling", "Stairs above the bank"),
     "boat": ("bridge", "Boat under a bridge"),
     "glass": ("forest", "Stained windows"),
+    "road": ("forest", "Frozen wind · Forward, sideways and turn"),
     "hearth": ("breach", "A sheltered hearth"),
     "stairs": ("event", "Uphill encounter"),
 }
 STEPS = 6
+FPS = 20
+# One second along the gravel path, one across it and one looking left.
+# The two corners are shared so neither one introduces a duplicate frame.
+ROAD = [
+    {"x": -1.5 + 4 * min(FPS, max(0, i - FPS)) / FPS,
+     "y": 71.62, "z": 0.5 + 4 * min(FPS, i) / FPS,
+     "yaw": 30 * max(0, i - 2 * FPS) / FPS, "pitch": 5}
+    for i in range(3 * FPS + 1)
+]
+
+
+def frame_count(route):
+    return len(ROAD) if route == "road" else STEPS
+
+
+def request(client, **pose):
+    tmp = client / "pose.tmp"
+    tmp.write_text(json.dumps(pose))
+    tmp.replace(client / "pose.json")
+
+
+def road(client, check, shot):
+    # Position the player only once. The capture mod then drives the camera
+    # in consecutive renders, independent of server ticks and GPU speed.
+    start = ROAD[0] | {"y": 70}
+    check("tp Capture {x} {y} {z} {yaw} {pitch}".format(**start), "Teleported")
+    request(client, name="road", path=ROAD, **start)
+    shot(f"road_{len(ROAD) - 1}")
 
 
 def capture(client, check, shot, set_phase):
@@ -36,11 +65,8 @@ def capture(client, check, shot, set_phase):
         if boat:
             check(f"ride Capture mount @e[tag=skiff{i},limit=1]", "started riding")
         name = f"{route}_{i}"
-        request = dict(name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning,
-                       last=route == "stairs" and i == STEPS - 1)
-        tmp = client / "pose.tmp"
-        tmp.write_text(json.dumps(request))
-        tmp.replace(client / "pose.json")
+        request(client, name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning,
+                last=route == "stairs" and i == STEPS - 1)
         shot(name)
 
     # The companion scene uses two extra wards on the way to this house.
@@ -65,6 +91,11 @@ def capture(client, check, shot, set_phase):
     check("whitehour status", "White Hour · clear", retry=True)
     for i, z in enumerate((15.5, 15.95, 16.05, 16.5, 23.95, 24.05)):
         pose("dew", i, 84.5, 70.09375, z, 180, 8)
+
+    check("time set 12600", "12600")
+    set_phase()
+    road(client, check, shot)
+    check("whitehour stop", "White Hour · clear")
 
     # Restore the original roadside light removed for the companion shot.
     # Preparation takes place during clear weather, before this new wave.

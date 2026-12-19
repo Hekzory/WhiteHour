@@ -3,6 +3,7 @@
   "id": "whitehour",
   "version": "${version}",
   "name": "White Hour",
+  "icon": "assets/whitehour/icon.png",
   "description": "Mist fills the valleys. Take the high road, shelter indoors or light a ward lantern.",
   "authors": ["Hekzory"],
   "contact": {

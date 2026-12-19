@@ -11,12 +11,20 @@ final class WardCharge {
         this.deadline = deadline;
     }
 
+    static WardCharge restore(long deadline, long anchor, long position, boolean wasHanging, boolean hanging) {
+        return new WardCharge(anchor == position && wasHanging == hanging ? deadline : -1);
+    }
+
     long deadline() {
         return deadline;
     }
 
-    int update(boolean onBase, long clearTicks, int preparationSeconds, boolean clear) {
-        if (!onBase) {
+    boolean ready(long clearTicks) {
+        return deadline >= 0 && clearTicks >= deadline;
+    }
+
+    int update(boolean supported, long clearTicks, int preparationSeconds, boolean clear) {
+        if (!supported) {
             deadline = -1;
             return IDLE;
         }
@@ -24,6 +32,6 @@ final class WardCharge {
             // Even instant preparation cannot start in the middle of a wave.
             deadline = clearTicks + Math.max(clear ? 0 : 1, preparationSeconds * 20L);
         }
-        return clearTicks >= deadline ? ACTIVE : CHARGING;
+        return ready(clearTicks) ? ACTIVE : CHARGING;
     }
 }

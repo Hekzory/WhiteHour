@@ -124,7 +124,9 @@ def motion_strip(folder, route, title, steps, width):
     font = ImageFont.load_default(size=size)
     gap = max(2, size // 4)
     gutter = 6 * size
-    thumb = (width - gutter) // steps - gap
+    columns = min(7, steps)
+    selected = {round(col * (steps - 1) / (columns - 1)): col for col in range(columns)}
+    thumb = (width - gutter) // columns - gap
     previous = None
     jumps = []
     for i in range(steps):
@@ -142,10 +144,6 @@ def motion_strip(folder, route, title, steps, width):
         elif before.size != frame_size:
             raise ValueError(f"{name} has different dimensions along the route")
         diff.save(folder / "report" / name)
-        x = gutter + i * (thumb + gap)
-        for row, panel in enumerate((before, after, diff)):
-            strip.paste(panel.resize((thumb, height), Image.Resampling.LANCZOS), (x, 2 * size + row * (height + gap)))
-
         # Track the signed luma residual in two channels so an edge that flips
         # from brighter to darker counts even when the absolute diff is unchanged.
         a, b = before.convert("L"), after.convert("L")
@@ -158,8 +156,14 @@ def motion_strip(folder, route, title, steps, width):
             mismatch = sum(change.histogram()[24:]) / (change.width * change.height)
             jumps.append([abs(means[0] - last[0]), abs(means[1] - last[1]), mismatch])
             label = f"{i + 1}   {mismatch:.2%}"
-        draw.text((x + thumb // 2, strip.height - size), label, fill="#b4ccc5", font=font, anchor="mm")
         previous = means, pos, neg
+        # A long tracking shot gets seven checkpoints on the PR sheet.
+        # Its peak statistics and the HTML player still use every frame.
+        if i in selected:
+            x = gutter + selected[i] * (thumb + gap)
+            for row, panel in enumerate((before, after, diff)):
+                strip.paste(panel.resize((thumb, height), Image.Resampling.LANCZOS), (x, 2 * size + row * (height + gap)))
+            draw.text((x + thumb // 2, strip.height - size), label, fill="#b4ccc5", font=font, anchor="mm")
 
     summary = motion_summary(jumps)
     draw.text((width - gap, size), summary, fill="#dbeddc", font=font, anchor="rm")
@@ -172,12 +176,12 @@ def motion_summary(jumps):
 
 
 def attach_motion(folder):
+    from motion import ROUTES, frame_count
     from PIL import Image
-    from motion import ROUTES, STEPS
 
     # Historical comparisons have no paths. Reject a partial capture once any frame exists.
     if not any((folder / side / f"{route}_{i}.png").exists()
-               for route in ROUTES for side in ("base", "head") for i in range(STEPS)):
+               for route in ROUTES for side in ("base", "head") for i in range(frame_count(route))):
         return {}
     players = {}
     stats = {}
@@ -190,7 +194,7 @@ def attach_motion(folder):
             strips = [still]
             players[scene] = []
             for route, title in routes:
-                strip, stats[route] = motion_strip(folder, route, title, STEPS, still.width)
+                strip, stats[route] = motion_strip(folder, route, title, frame_count(route), still.width)
                 strips.append(strip)
                 players[scene].append(player(route, title, stats[route]))
             joined = Image.new("RGB", (still.width, sum(panel.height for panel in strips)))
@@ -286,8 +290,14 @@ def markdown(caption, data, notes):
 
 def player(route, title, jumps):
     """Use relative image URLs so the unpacked report works offline."""
+    from motion import FPS
+
     frames = len(jumps) + 1
-    html = [f'<article id="motion-{route}"><h3>{escape(title)}</h3><p>{motion_summary(jumps)}</p>',
+    delay = 1000 / FPS if route == "road" else 700
+    intro = (f"Continuous camera at {FPS} fps. Four blocks forward, four sideways, then a 30° turn. "
+             if route == "road" else "")
+    html = [f'<article id="motion-{route}" data-delay="{delay:g}"><h3>{escape(title)}</h3>',
+            f'<p>{intro}{motion_summary(jumps)}</p>',
             '<div class="controls"><button type="button">Play</button>',
             f'<input aria-label="{escape(title)} frame" type="range" min="1" max="{frames}" value="1">',
             f'<output>1 / {frames}</output></div>']
@@ -314,6 +324,10 @@ for (const player of document.querySelectorAll("article")) {
   let timer;
   function show(index) {
     frames.forEach((frame, i) => frame.hidden = i !== index);
+    // Let the browser load the next few frames before they become visible.
+    for (let i = index + 1; i < Math.min(index + 6, frames.length); i++) {
+      for (const image of frames[i].querySelectorAll("img")) image.loading = "eager";
+    }
     slider.value = index + 1;
     player.querySelector("output").value = (index + 1) + " / " + frames.length;
   }
@@ -329,7 +343,11 @@ for (const player of document.querySelectorAll("article")) {
   button.onclick = () => {
     if (timer) return pause();
     button.textContent = "Pause";
-    timer = setInterval(() => show(slider.valueAsNumber % frames.length), 700);
+    show(slider.valueAsNumber === frames.length ? 0 : slider.valueAsNumber - 1);
+    timer = setInterval(() => {
+      show(slider.valueAsNumber % frames.length);
+      if (slider.valueAsNumber === frames.length && player.id === "motion-road") pause();
+    }, Number(player.dataset.delay));
   };
 }
 </script>"""

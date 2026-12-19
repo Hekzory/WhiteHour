@@ -1,4 +1,18 @@
 {
+  "itemGroup.whitehour.instruments": "White Hour",
+  "whitehour.tooltip.charge": "Charges in clear weather.",
+  "whitehour.tooltip.base": "Stand on stone or deepslate bricks.",
+  "whitehour.tooltip.mount": "Hang from chiseled stone bricks or chiseled deepslate.",
+  "whitehour.tooltip.signal": "%s + %s in the air to signal.",
+  "whitehour.tooltip.boundary": "Hold to see the edge of nearby wards.",
+  "whitehour.tooltip.survey": "%s in the air to check your shelter.",
+  "whitehour.tooltip.clock": "%s to check the time remaining.",
+  "whitehour.gauge.clear": "Clear",
+  "whitehour.gauge.doorGrace": "Door open, briefly safe",
+  "whitehour.gauge.door": "Open door",
+  "whitehour.gauge.hatchGrace": "Hatch open, briefly safe",
+  "whitehour.gauge.hatch": "Open trapdoor",
+  "whitehour.gauge.breach": "Gap in the shelter",
   "whitehour.subtitle.clock_tick": "Clock ticks",
   "whitehour.subtitle.clock_click": "Clock mechanism clicks",
   "whitehour.subtitle.warning_bell": "Warning bell tolls",
@@ -27,7 +41,7 @@
   "whitehour.ward.preparing": "Charging",
   "whitehour.ward.remaining": "%s s of clear weather left",
   "whitehour.ward.inactive": "Lantern inactive",
-  "whitehour.ward.base": "Set on stone bricks or deepslate bricks",
+  "whitehour.ward.base": "Example base — %s",
   "whitehour.ward.inspect": "Top of the mist at Y = %s",
   "whitehour.ward.sealed": "Sheltered",
   "whitehour.ward.exposed": "No shelter",
@@ -66,5 +80,7 @@
   "whitehour.settings.volume.description": "Adjust the volume of mist sounds. Minecraft's ambient sound volume also applies.",
   "whitehour.settings.roomAcoustics": "Room acoustics",
   "whitehour.settings.roomAcoustics.description": "During the mist, sounds in your room stay clear, walls muffle the outdoors and wind blows through openings. Turn this off to keep only the usual mist effects.",
-  "whitehour.settings.error": "Could not save your settings."
+  "whitehour.settings.error": "Could not save your settings.",
+  "whitehour.ward.paused": "Charging paused until the mist clears",
+  "whitehour.ward.mount": "Example overhead support — %s"
 }

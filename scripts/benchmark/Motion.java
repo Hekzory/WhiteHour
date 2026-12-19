@@ -10,12 +10,14 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 
-/** Untimed, server-positioned camera samples. Each request is published by atomic rename. */
-final class Motion {
+/** Untimed poses and continuous camera paths. Each request is published by atomic rename. */
+public final class Motion {
     private static final Path REQUEST = Path.of("pose.json");
+    public record View(double x, double y, double z, float yaw, float pitch) {}
     private record Pose(String name, double x, double y, double z, float yaw, float pitch,
-                        boolean boat, float warning, boolean last) {}
+                        boolean boat, float warning, boolean last, View[] path) {}
     private static Pose pose;
+    private static int frame = -1;
     private static int settled;
     private static long since;
     private static long requested;
@@ -23,6 +25,10 @@ final class Motion {
     private static volatile boolean saved;
 
     private Motion() {}
+
+    public static View view() {
+        return frame < 0 ? null : pose.path[frame];
+    }
 
     static void frame(Minecraft game) throws IOException, ReflectiveOperationException {
         if (saving) {
@@ -32,6 +38,24 @@ final class Motion {
                 pose = null;
                 Scenes.releaseEncounter();
             }
+            return;
+        }
+        if (frame >= 0) {
+            // Validate what the renderer actually saw. A stalled camera or a
+            // moving clock would invalidate the comparison on both revisions.
+            var level = game.gameRenderer.gameRenderState().levelRenderState;
+            var camera = level.cameraRenderState;
+            var expected = view();
+            if (camera.pos.distanceToSqr(expected.x, expected.y, expected.z) > 1e-8
+                    || camera.yRot != expected.yaw || camera.xRot != expected.pitch
+                    || level.gameTime != 12600 || level.worldPartialTicks != 0
+                    || ClientFog.strength() < Math.nextDown(1f) || ClientFog.windSeed() != 0) {
+                throw new IllegalStateException("Unexpected camera or wind at " + pose.name + " frame " + frame);
+            }
+            String name = pose.name + "_" + frame;
+            boolean done = ++frame == pose.path.length;
+            if (done) frame = -1;
+            capture(game, name, done);
             return;
         }
         if (pose == null) {
@@ -63,6 +87,8 @@ final class Motion {
         if (pose.name.startsWith("approach_") && (ClientFog.strength() < 0.99f
                 || !ClientFog.lanterns().contains(new BlockPos(4, 73, 17)))) return;
         if (pose.name.startsWith("dew") && ClientFog.afterglow() <= 0) return;
+        if (pose.path != null && (ClientFog.strength() < Math.nextDown(1f) || ClientFog.exposure() <= 0
+                || !ClientFog.lanterns().isEmpty())) return;
         if ((pose.name.startsWith("hearth_") || pose.name.equals("door_4") || pose.name.equals("door_5"))
                 && !ClientFog.sheltered()) return;
         if ((pose.name.startsWith("stairs_") || pose.name.startsWith("glass_")) && ClientFog.exposure() <= 0) return;
@@ -71,13 +97,20 @@ final class Motion {
             if (pose.name.startsWith("stairs")) Scenes.stageEncounter(pose.name);
         }
         if (++settled < 6 || System.nanoTime() - since < 500_000_000L) return;
-        saving = true;
-        String filename = pose.name + ".png";
+        if (pose.path != null) frame = 0;
+        else capture(game, pose.name, true);
+    }
+
+    // Queue one screenshot per render. Only the last needs to wait for
+    // readback before we accept another request.
+    private static void capture(Minecraft game, String name, boolean last) {
+        saving = last;
+        String filename = name + ".png";
         Screenshot.takeScreenshot(game.gameRenderer.mainRenderTarget(), image -> {
             try (image) {
                 image.writeToFile(Path.of(filename + ".part"));
                 Files.move(Path.of(filename + ".part"), Path.of(filename));
-                saved = true;
+                if (last) saved = true;
             } catch (IOException error) {
                 throw new java.io.UncheckedIOException(error);
             }

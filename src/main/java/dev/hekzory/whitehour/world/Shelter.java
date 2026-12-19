@@ -9,6 +9,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.StainedGlassPaneBlock;
@@ -30,6 +31,7 @@ final class Shelter {
     private final AirSearch.DoorGrace door = new AirSearch.DoorGrace();
     private BlockPos lastPosition;
     private BlockPos opening;
+    private AirSearch.Route route;
     private long checkedAt;
     private boolean sheltered;
 
@@ -66,14 +68,34 @@ final class Shelter {
         }
         long now = WhiteHour.activeTicks();
         if (inspect || !at.equals(entry.lastPosition) || now - entry.checkedAt >= 5) {
-            AirSearch.Route route = sample(level, at);
+            entry.route = sample(level, at);
             var inlet = search.opening();
             entry.opening = inlet == null ? null : at.offset(inlet.x(), inlet.y(), inlet.z());
-            entry.sheltered = entry.door.protectedAt(route, now, WhiteHour.config().doorGraceSeconds * 20);
+            entry.sheltered = entry.door.protectedAt(entry.route, now, WhiteHour.config().doorGraceSeconds * 20);
             entry.lastPosition = at;
             entry.checkedAt = now;
         }
         return entry.sheltered;
+    }
+
+    record Survey(AirSearch.Route route, BlockPos opening, boolean sheltered, boolean hatch) {
+        String messageKey() {
+            return switch (route) {
+                case SEALED -> "whitehour.ward.sealed";
+                case DOOR -> (hatch ? "whitehour.gauge.hatch" : "whitehour.gauge.door") + (sheltered ? "Grace" : "");
+                case OPEN -> opening == null ? "whitehour.ward.exposed" : "whitehour.gauge.breach";
+            };
+        }
+    }
+
+    // Keep the route and the opening from the same probe, even during door grace.
+    static Survey survey(ServerPlayer player) {
+        check(player, true);
+        var entry = CACHE.get(player);
+        if (entry == null) return null;
+        boolean hatch = entry.route == AirSearch.Route.DOOR && entry.opening != null
+                && player.level().getBlockState(entry.opening).is(BlockTags.TRAPDOORS);
+        return new Survey(entry.route, entry.opening, entry.sheltered, hatch);
     }
 
     // Water blocks the search, but wading through it with dry eyes does not seal a room.

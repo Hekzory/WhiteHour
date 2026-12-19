@@ -114,6 +114,12 @@ def exercise(directory, classpath):
         check("setblock 5 70 4 oak_trapdoor[facing=west,open=false]", "Changed the block")
         check("whitehour inspect 6 70 4", "ward=true")
 
+        # A second field above the range of the standing lantern.
+        check("setblock 4 85 4 chiseled_stone_bricks", "Changed the block")
+        check("setblock 4 84 4 whitehour:ward_lantern[hanging=true]", "Changed the block")
+        check("execute if block 4 84 4 whitehour:ward_lantern[hanging=true,stage=2]", "Test passed", retry=True)
+        check("whitehour inspect 6 84 4", "ward=true")
+
         check("fill 8 68 8 12 72 12 glass hollow", "Successfully filled")
         check("whitehour inspect 10 70 10", "shelter=true")
         check("setblock 8 70 10 air", "Changed the block")
@@ -133,6 +139,17 @@ def exercise(directory, classpath):
         check("whitehour status", "whiteout · 800s · Y 96 · windy · seed 65535")
         check("execute if loaded 4 70 4", "Test passed", retry=True)
         check("whitehour inspect 6 70 4", "ward=true", retry=True)
+        check("whitehour inspect 6 84 4", "ward=true", retry=True)
+        # A brick base below a hanging light cannot power a decorative chain.
+        check("setblock 4 83 4 stone_bricks", "Changed the block")
+        check("setblock 4 85 4 iron_chain[axis=y]", "Changed the block")
+        check("execute if block 4 84 4 whitehour:ward_lantern[hanging=true,stage=0]", "Test passed")
+        check("whitehour inspect 6 84 4", "ward=false")
+        check("setblock 4 85 4 chiseled_deepslate", "Changed the block")
+        check("execute if block 4 84 4 whitehour:ward_lantern[hanging=true,stage=1]", "Test passed")
+        check("whitehour inspect 6 84 4", "ward=false")
+        check("setblock 4 85 4 air", "Changed the block")
+        check("execute if block 4 84 4 air", "Test passed")
         check("setblock 4 69 4 stone", "Changed the block")
         check("execute if block 4 70 4 whitehour:ward_lantern[stage=0]", "Test passed")
         check("whitehour inspect 6 70 4", "ward=false")

@@ -1,6 +1,7 @@
 {
   "multipart": [
-    { "apply": { "model": "whitehour:block/ward_lantern_handle" } },
+    { "when": { "hanging": "false" }, "apply": { "model": "whitehour:block/ward_lantern_handle" } },
+    { "when": { "hanging": "true" }, "apply": { "model": "whitehour:block/ward_lantern_mount" } },
     { "when": { "stage": "0" }, "apply": { "model": "whitehour:block/ward_lantern" } },
     { "when": { "stage": "1" }, "apply": { "model": "whitehour:block/ward_lantern_warming" } },
     { "when": { "stage": "2" }, "apply": { "model": "whitehour:block/ward_lantern_ready" } }

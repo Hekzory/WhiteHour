@@ -33,4 +33,18 @@ class WardChargeTest {
         assertEquals(CHARGING, charge.update(true, 200, 0, false));
         assertEquals(ACTIVE, charge.update(true, 201, 0, true));
     }
+
+    @Test
+    void onlyTheSamePositionAndSupportKeepChargeOnLoad() {
+        for (boolean hanging : new boolean[]{true, false}) {
+            WardCharge original = restore(800, 41, 41, hanging, hanging);
+            assertEquals(ACTIVE, original.update(true, 800, 60, false));
+            WardCharge moved = restore(800, 41, 42, hanging, hanging);
+            assertEquals(CHARGING, moved.update(true, 800, 60, false));
+            assertEquals(2000, moved.deadline());
+            WardCharge flipped = restore(800, 41, 41, hanging, !hanging);
+            assertEquals(CHARGING, flipped.update(true, 800, 60, false));
+            assertEquals(2000, flipped.deadline());
+        }
+    }
 }

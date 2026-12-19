@@ -11,6 +11,10 @@ and dedicated worlds. Back up your world before installing or upgrading.
 
 ## Living with the mist
 
+In Creative, open the **White Hour** tab for all three instruments, four lantern
+supports and a bell. The instruments also remain in their usual vanilla tabs.
+Their tooltips follow your key bindings.
+
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
   by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.
   Empty servers pause the cycle. Sleeping and daylight commands leave it alone.
@@ -35,16 +39,24 @@ and dedicated worlds. Back up your world before installing or upgrading.
   and a working furnace occasionally gives off steam. The Minimal particle setting
   disables both dust and steam. Wading with your eyes above water still leaves you exposed.
 * Use a **Mist Gauge** to check a building site. Its red ring rises with the mist.
+  Use it in the air with either hand to check shelter and ward coverage where
+  you stand, even in clear weather. The ring glints in a sealed room. A short
+  thread of particles marks a visible opening. The reading distinguishes gaps
+  from open doors and trapdoors and tells you when you still have time to shut them.
   A placed post has seven readings, from 0 under cover to 6 in the densest mist.
   Watch for condensation on the post and on the instruments in your hands.
 * The **White Hour Clock** ticks in your hand and clicks just before a phase change.
   Its needle sweeps through four sectors, from cream (clear) through gold (warning)
   and dark blue (dense mist) to light blue (clearing). The dial also works in your
   hotbar and in item frames. Use the clock to lift it and read the time remaining.
-* Place a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
-  chiseled deepslate. It needs one minute of clear weather to prepare. Inspect it to see its
-  state and range. A ready lantern protects a 12-block radius. Opaque walls block the field.
-  Moving the lantern or removing its base resets it. There is no fuel cost.
+* Stand a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
+  chiseled deepslate. It can also hang directly under either chiseled block.
+  A lantern on a chain is decorative. Data packs can change the support lists
+  with `#whitehour:lantern_bases` and `#whitehour:lantern_mounts`.
+  Charging takes one minute of clear weather. Inspect the lantern to check its
+  range, time remaining or why charging has stopped. A ready lantern protects
+  a 12-block radius. Opaque walls block the field. Moving the lantern or removing
+  its support resets it. There is no fuel cost.
   The mist curls gently around the field. As you step inside, the wind dies away
   and you may hear the wick crackle.
 * Hold a **Mist Gauge** in either hand to trace the outer boundary of nearby active
@@ -75,7 +87,10 @@ and dedicated worlds. Back up your world before installing or upgrading.
   compass and waypoint overlays during the dense phase. Shelter, ward light or sufficient
   height restores access. Map files and individual preferences are left untouched.
 
-The renderer integrates animated density up to the visible surface. In the lower half
+The renderer integrates animated density up to the visible surface. Rays follow the
+camera's optical origin during view bobbing. The height of each sample determines
+the shape of the bank. As the spacing between samples increases, fine strands fade
+first and broad folds remain visible. In the lower half
 of the bank, neighbouring outdoor pixels can share a fog sample from the same frame.
 A depth or opacity discontinuity triggers a fresh ray. The crest, indoor air, doorway
 wisps, light halos, the gauge line and footsteps retain full resolution. The extra
@@ -162,7 +177,9 @@ Visual cues remain visible.
 The same rules apply in single-player through the integrated server.
 
 **Upgrading** — Update the server and all clients together. Fabric checks
-versions before joining and may label an older installation as missing. Alpha.8 syncs
+versions before joining and may label an older installation as missing. Alpha.13
+adds a packet for the handheld gauge. Existing standing lanterns retain their charge
+on the same support. Alpha.8 syncs
 phase timing for the clock using a new packet. Existing gauge posts start measuring
 on their first random tick. Place them again if random ticks are disabled. Old
 `intervalSeconds` and `silhouettes` entries in `client.json` are ignored. To change
@@ -281,7 +298,10 @@ Only the first view in each stack contributes timings.
 
 After those 31 captures, the harness samples 11 routes at six stops each, including
 a boat under a bridge, an approaching bank, door and window views and an uphill
-encounter. Each revision contributes 97 frames in total. The strips show both
+encounter. A continuous road shot adds 61 frames with the wind frozen. The
+camera moves four blocks forward, four sideways and turns 30 degrees. Play it
+at 20 fps in the report or compare seven checkpoints in the PR. Each revision
+contributes 158 frames in total. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions

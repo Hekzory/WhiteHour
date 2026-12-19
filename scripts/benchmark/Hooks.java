@@ -4,9 +4,12 @@ import com.mojang.blaze3d.platform.FramerateLimitTracker;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import dev.hekzory.capture.FogTimer;
+import dev.hekzory.capture.Motion;
 import dev.hekzory.capture.Scenes;
+import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.render.FogRenderer;
 import dev.hekzory.whitehour.world.WardLanternItem;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.renderer.GameRenderer;
@@ -14,6 +17,7 @@ import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -30,12 +34,38 @@ abstract class FrameHook {
     }
 }
 
+@Mixin(Camera.class)
+abstract class RoadCamera {
+    @Shadow protected abstract void setPosition(double x, double y, double z);
+    @Shadow protected abstract void setRotation(float yaw, float pitch);
+
+    // Move the real camera before frustum culling and render state extraction.
+    // The test player stays put. No server corrections or tick interpolation.
+    @Inject(method = "alignWithEntity", at = @At("RETURN"))
+    private void followRoad(float tick, CallbackInfo info) {
+        var view = Motion.view();
+        if (view == null) return;
+        setPosition(view.x(), view.y(), view.z());
+        setRotation(view.yaw(), view.pitch());
+    }
+}
+
 @Mixin(FramerateLimitTracker.class)
 abstract class Uncapped {
     // Menus normally have an independent 60 FPS ceiling.
     @Inject(method = "getFramerateLimit", at = @At("HEAD"), cancellable = true)
     private void uncap(CallbackInfoReturnable<Integer> result) {
         result.setReturnValue(260);
+    }
+}
+
+@Mixin(ClientFog.class)
+abstract class SteadyObserver {
+    // Disorientation also changes extinction. A slower renderer would
+    // otherwise see denser fog at the end of the same three-second path.
+    @Inject(method = "disorientation", at = @At("HEAD"), cancellable = true)
+    private static void freshAir(CallbackInfoReturnable<Float> result) {
+        if (Motion.view() != null) result.setReturnValue(0f);
     }
 }
 

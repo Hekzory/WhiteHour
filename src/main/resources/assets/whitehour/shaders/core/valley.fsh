@@ -32,7 +32,12 @@ layout(std140) uniform Volume {
 
 layout(location = 0) in vec4 farPoint;
 layout(location = 1) in vec4 nearPoint;
+layout(location = 2) flat in vec3 lens;
 layout(location = 0) out vec4 fog;
+
+// All positions in the uniform block are relative to the unbobbed camera.
+// March from the optical centre in that same frame of reference.
+vec3 rayOrigin;
 
 float mist(vec3 p) {
     vec3 cell = floor(p);
@@ -158,6 +163,7 @@ vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
     vec3 result = vec3(0);
     for (int i = 0; i < int(Wind.w); ++i) {
         vec4 lamp = Emitters[i * 3];
+        lamp.xyz -= rayOrigin;
         float t = dot(lamp.xyz, ray);
         float d2;
         if (lamp.w == 2.6) {
@@ -182,7 +188,7 @@ vec3 litMist(vec3 ray, float entry, float limit, vec3 wind, float extinction) {
         }
         if (d2 >= 1.0) continue;
         vec4 color = Emitters[i * 3 + 1];
-        vec3 point = Eye.xyz + ray * t;
+        vec3 point = Eye.xyz + (rayOrigin + ray * t);
         float smoke = mist(point * vec3(0.3125, 0.71, 0.3125) + 4.0 * wind);
         float falloff = (1.0 - d2) * (1.0 - d2) / (1.0 + 7.0 * d2);
         float depthFade = smoothstep(-0.65, 0.05, limit - t) * smoothstep(0.0, 1.0, t - entry);
@@ -225,7 +231,7 @@ float footfalls(vec3 ray, float limit) {
         float age = (Trail.w - float(i)) * Stride.w;
         if (age <= 0.0 || age >= 1.0) continue;
         vec3 foot = Trail.xyz + Stride.xyz * float(i);
-        vec3 center = foot + vec3(0, 0.09 + 0.59 * age, 0);
+        vec3 center = foot - rayOrigin + vec3(0, 0.09 + 0.59 * age, 0);
         float d = dot(center, ray);
         if (d < 1.0 || d > limit + 0.45) continue;
         float width = 0.23 + 0.56 * age;
@@ -251,7 +257,7 @@ vec4 gaugeContour(vec3 endpoint) {
     vec3 dx = dFdx(endpoint);
     vec3 dy = dFdy(endpoint);
     vec3 normal = cross(dx, dy);
-    if (endpoint.y >= 0.0 || normal.y * normal.y < 0.85 * dot(normal, normal)) return vec4(0);
+    if (endpoint.y >= rayOrigin.y || normal.y * normal.y < 0.85 * dot(normal, normal)) return vec4(0);
     float edge = 1e4;
     float coverage = 0.0;
     float pixel = 0.0;
@@ -349,7 +355,7 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
     float upper = min(limit, 24.0);
     for (int j = 0; j < 7; ++j) {
         float t = (float(j) + 0.5) * (upper / 7.0);
-        vec3 p = ray * t;
+        vec3 p = rayOrigin + ray * t;
         vec3 local = RoofEye.xyz + p;
         if (any(lessThan(local.xz, vec2(0.5))) || any(greaterThan(local.xz, vec2(63.5)))) break;
         if (Eye.y + p.y >= Profile.x) continue;
@@ -375,7 +381,7 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
         for (int k = 0; k < int(Wind.w); ++k) {
             vec4 source = Emitters[k * 3];
             if (source.w != 3.4) continue;
-            vec3 relative = ray * limit - source.xyz;
+            vec3 relative = rayOrigin + ray * limit - source.xyz;
             if (dot(relative, relative) > 0.15) continue;
             float beads = mist(relative * 16.0 + wind);
             rgb += moisture * vec3(0.32, 0.39, 0.41) * smoothstep(0.7, 0.96, beads);
@@ -416,7 +422,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float wardEnd = -1.0;
     float radius = 1.25 * Trace.w + 0.01;
     for (int k = 0; k < int(Trace.z); ++k) {
-        vec3 lamp = Lanterns[k].xyz;
+        vec3 lamp = Lanterns[k].xyz - rayOrigin;
         float t = dot(lamp, ray);
         vec3 perpendicular = lamp - ray * t;
         float h2 = radius * radius - dot(perpendicular, perpendicular);
@@ -446,7 +452,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
                 : 12.6 + outer * (2.1 + 1.85 * outer);
         float next = entry + mix(regular, min(reach, closeStep), nearDensity);
         float distanceAlongRay = mix(previous, next, offset + (i == 0 ? 0.03 * nearDensity : 0.0));
-        vec3 relative = ray * distanceAlongRay;
+        vec3 relative = rayOrigin + ray * distanceAlongRay;
 #ifndef INTEGRATE_GRID
         if (Inlet.w > 0.0) {
             float plume = incoming(relative, wind, 1.0 - Trace.y);
@@ -481,7 +487,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             vec2 radial;
             // Jitter the drifting mist, but keep the obstruction test at the
             // interval midpoint so adjacent pixels agree on the lamp's shadow.
-            vec3 midpoint = ray * middle;
+            vec3 midpoint = rayOrigin + ray * middle;
             vec2 field = wardField(midpoint, ray, next - previous, radial);
             ward = 1.0 - 0.965 * field.x;
             warmth = field.y;
@@ -579,7 +585,8 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
 vec4 condensation(vec3 ray, float limit) {
     for (int i = 0; i < int(Home.x); i++) {
         vec4 pane = Windows[2 * i];
-        vec3 face = pane.w > 0.5 ? pane.xyz : pane.zyx;
+        vec3 center = pane.xyz - rayOrigin;
+        vec3 face = pane.w > 0.5 ? center : center.zyx;
         vec3 view = pane.w > 0.5 ? ray : ray.zyx;
         if (abs(view.z) < 0.12) continue;
         float t = face.z / view.z;
@@ -654,9 +661,12 @@ void main() {
     fog = vec4(0);
     if (Eye.w > 0.5 && depth > 0.4) return;
     vec4 view = mix(farEnd, nearEnd, depth);
-    vec3 endpoint = transpose(mat3(ViewRotation)) * view.xyz / max(view.w, 1e-6);
-    float distanceToScene = length(endpoint);
-    vec3 ray = endpoint / max(distanceToScene, 1e-5);
+    mat3 toWorld = transpose(mat3(ViewRotation));
+    rayOrigin = toWorld * lens;
+    vec3 endpoint = toWorld * view.xyz / max(view.w, 1e-6);
+    vec3 path = endpoint - rayOrigin;
+    float distanceToScene = length(path);
+    vec3 ray = path / max(distanceToScene, 1e-5);
     float day = smoothstep(-0.2, 0.35, Light.y);
     vec3 sun = vec3(Light.x, max(0.24, Light.y), 0.0);
     vec3 wind = vec3(Wind.x, 0.0, Wind.y);
@@ -675,17 +685,18 @@ void main() {
     // Even a player on a clear plateau can look *down* through the entire bank.
     float ceiling = Profile.x;
     float span = max(1.0, ceiling - Profile.y);
-    float nearDensity = smoothstep(0.15, 0.88, (ceiling - Eye.y) / span);
+    float eyeHeight = Eye.y + rayOrigin.y;
+    float nearDensity = smoothstep(0.15, 0.88, (ceiling - eyeHeight) / span);
     float entry = mix(3.0, 1.15, nearDensity);
     float exitDistance = distanceToScene;
-    if (Eye.y >= ceiling) {
+    if (eyeHeight >= ceiling) {
         if (ray.y >= 0.0) {
             fog = vec4(0);
             return;
         }
-        entry = max(entry, (ceiling - Eye.y) / ray.y);
+        entry = max(entry, (ceiling - eyeHeight) / ray.y);
     } else if (ray.y > 0.0) {
-        exitDistance = min(exitDistance, (ceiling - Eye.y) / ray.y);
+        exitDistance = min(exitDistance, (ceiling - eyeHeight) / ray.y);
     }
     if (exitDistance <= entry) return;
 

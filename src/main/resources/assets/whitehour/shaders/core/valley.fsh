@@ -248,6 +248,29 @@ float incoming(vec3 p, vec3 wind, float fill) {
     return Inlet.w * edge * sheet * lengthFade * (0.25 + 0.75 * flow);
 }
 
+// Interpolating height across a cliff invents a steep ramp through open air.
+// Each march interval then paints a separate bright line on that ramp.
+// Evaluate the vertical profile at each real surface before filtering it.
+struct Surface {
+    vec4 altitude;
+    vec4 weight;
+    vec4 pool;
+    vec4 water;
+};
+
+Surface surfaceAt(vec3 local) {
+    vec2 p = clamp(local.xz - 0.5, vec2(0), vec2(textureSize(Roof, 0) - 1));
+    ivec2 lo = ivec2(p);
+    ivec2 hi = min(lo + 1, textureSize(Roof, 0) - 1);
+    vec2 f = fract(p);
+    vec4 weight = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.yy, f.yy);
+    mat4 columns = transpose(mat4(texelFetch(Roof, lo, 0),
+                                  texelFetch(Roof, ivec2(hi.x, lo.y), 0),
+                                  texelFetch(Roof, ivec2(lo.x, hi.y), 0),
+                                  texelFetch(Roof, hi, 0)));
+    return Surface(local.y - columns[1] * 255.0, weight, columns[3], columns[2]);
+}
+
 // A short, separate near-field pass. Once the bank lifts, only disconnected
 // pools remain where the surface holds moisture. Never dim the horizon.
 vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
@@ -264,17 +287,19 @@ vec4 dew(vec3 ray, float limit, vec3 sun, float day) {
         vec3 p = ray * t;
         vec3 local = RoofEye.xyz + p;
         if (any(lessThan(local.xz, vec2(0.5))) || any(greaterThan(local.xz, vec2(63.5)))) break;
-        vec4 field = textureLod(Roof, local.xz / vec2(textureSize(Roof, 0)), 0.0);
-        float y = local.y - field.g * 255.0;
-        if (y <= -0.15 || y > 1.8 || Eye.y + p.y >= Profile.x) continue;
-        float wet = max(field.b, smoothstep(0.51, 0.85, field.a));
-        if (wet <= 0.0) continue;
+        if (Eye.y + p.y >= Profile.x) continue;
+        Surface field = surfaceAt(local);
+        vec4 y = field.altitude;
+        vec4 wet = field.weight * max(field.water, smoothstep(0.51, 0.85, field.pool));
+        if (!any(greaterThan(wet, vec4(0)))) continue;
         vec3 q = (Eye.xyz + p) * vec3(0.25, 1.0, 0.25);
         float eddy = mist(q + wind);
-        float veil = smoothstep(-0.15, 0.05, y) * (1.0 - smoothstep(0.15, 0.45 + eddy * 1.28, y));
-        veil *= wet * smoothstep(0.22, 0.77, eddy) * smoothstep(0.5, 3.0, t);
+        vec4 film = wet * smoothstep(-0.15, 0.05, y) * (1.0 - smoothstep(0.15, 0.45 + eddy * 1.28, y));
+        float coverage = dot(film, vec4(1.0));
+        if (coverage <= 0.0) continue;
+        float veil = coverage * smoothstep(0.22, 0.77, eddy) * smoothstep(0.5, 3.0, t);
         amount += veil;
-        float shaft = mist(q - sun * y * 0.8 - wind);
+        float shaft = mist(q - sun * (dot(y, film) / coverage) * 0.8 - wind);
         glint += veil * smoothstep(0.5, 0.78, shaft);
     }
     float opacity = 1.0 - exp(-amount * moisture * upper * 0.024);
@@ -415,19 +440,19 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         float water = 0.0;
         float veil = smoothstep(1.15, 3.0, distanceAlongRay);
         if (localCurl > 0.0) {
-            // Interpolate the filtered surface separately from the exact roof.
-            vec3 local = RoofEye.xyz + relative;
-            vec4 field = textureLod(Roof, local.xz / vec2(textureSize(Roof, 0)), 0.0);
-            float altitude = local.y - field.g * 255.0;
-            float slow = max(0.82 * warmth, 0.62 * min(1.0, 2.0 * field.a) * (1.0 - smoothstep(0.25, 1.8, abs(altitude))));
+            Surface field = surfaceAt(RoofEye.xyz + relative);
+            vec4 altitude = field.altitude;
+            vec4 drag = min(vec4(1.0), 2.0 * field.pool) * (1.0 - smoothstep(0.25, 1.8, abs(altitude)));
+            float slow = max(0.82 * warmth, 0.62 * dot(field.weight, drag));
             vec3 plume = billows(world, wind, layers.y, 1.0 + 1.5 * windy, slow);
             nearAir = mix(nearAir, veil * (0.16 + 1.93 * plume.x), localCurl);
             highlight = plume.y;
 
-            water = field.b;
-            float height = 0.98 + 0.48 * low + 0.30 * water + 0.76 * (plume.z - 0.5);
-            ground = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(0.15, height, altitude));
-            ground *= localCurl * (2.0 * field.a) * (0.46 + 1.45 * plume.y + 0.68 * water + 0.88 * low);
+            water = dot(field.weight, field.water);
+            vec4 height = 0.98 + 0.48 * low + 0.30 * field.water + 0.76 * (plume.z - 0.5);
+            vec4 layer = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(vec4(0.15), height, altitude));
+            ground = localCurl * dot(field.weight, layer * (2.0 * field.pool)
+                    * (0.46 + 1.45 * plume.y + 0.68 * field.water + 0.88 * low));
         }
         float airWeight = 1.0 - 0.56 * early;
         float lowWeight = 1.0 + 1.8 * sheets + (0.95 + 0.9 * water) * banks;

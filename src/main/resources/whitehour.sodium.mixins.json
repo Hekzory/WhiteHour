@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.hekzory.whitehour.render.sodium",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.hekzory.whitehour.render.sodium.SodiumPlugin",
+  "injectors": {"defaultRequire": 1}
+}

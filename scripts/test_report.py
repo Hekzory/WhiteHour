@@ -171,6 +171,14 @@ class ComparisonTests(unittest.TestCase):
 
         motion.capture(self.folder, lambda *args, **kwargs: None, shot, lambda: None)
         views = {p["name"]: p for p in requests}
+        flight = views["flight"]["path"]
+        self.assertEqual(len(flight), motion.frame_count("flight"))
+        self.assertGreater(min(flight[0]["y"], flight[-1]["y"]), 96)
+        self.assertLess(min(view["y"] for view in flight), 80)
+        distances = [views[f"treeline_{i}"]["z"] + 71.5 for i in range(motion.frame_count("treeline"))]
+        self.assertIn(64, distances)
+        self.assertTrue(all(a > b for a, b in pairwise(distances)))
+        self.assertLess(distances[-1], 40)
         snow = [views[f"snow_{i}"] for i in range(motion.frame_count("snow"))]
         crest = [views[f"crest_{i}"] for i in range(motion.frame_count("crest"))]
         self.assertEqual(len({(p["x"], p["z"], p["yaw"]) for p in snow + crest}), 1)

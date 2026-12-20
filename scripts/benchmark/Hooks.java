@@ -1,9 +1,10 @@
 package dev.hekzory.capture.mixin;
 
 import com.mojang.blaze3d.platform.FramerateLimitTracker;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import dev.hekzory.capture.FogTimer;
+import dev.hekzory.capture.RenderTimer;
 import dev.hekzory.capture.Motion;
 import dev.hekzory.capture.Scenes;
 import dev.hekzory.whitehour.client.ClientFog;
@@ -79,6 +80,12 @@ abstract class FixedClock {
         level.gameTime = 12600;
         level.worldPartialTicks = 0;
         Scenes.prepareRender(level);
+        RenderTimer.FRAME.beginFrame(RenderSystem.getDevice());
+    }
+
+    @Inject(method = "render", at = @At("RETURN"))
+    private void endFrame(CallbackInfo info) {
+        RenderTimer.FRAME.endFrame();
     }
 }
 
@@ -139,12 +146,12 @@ abstract class TimeFog {
             target = "Lcom/mojang/renderpearl/api/device/GpuDevice;createCommandEncoder()Lcom/mojang/renderpearl/api/commands/CommandEncoder;"))
     private static CommandEncoder measure(GpuDevice device) {
         var encoder = device.createCommandEncoder();
-        FogTimer.begin(device, encoder);
+        RenderTimer.FOG.begin(device, encoder);
         return encoder;
     }
 
     @Inject(method = "render", at = @At("RETURN"))
     private static void done(CallbackInfo ci) {
-        FogTimer.end();
+        RenderTimer.FOG.end();
     }
 }

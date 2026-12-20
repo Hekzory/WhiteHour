@@ -69,6 +69,8 @@
   "whitehour.diagnostics.other": "Нет воспоминаний %s · звук выключен %s · прервано %s · пауз тишины %s",
   "whitehour.settings.title": "Белый час",
   "whitehour.settings.category": "Туман и иллюзии",
+  "whitehour.settings.fogOcclusion": "Пропускать скрытые секции",
+  "whitehour.settings.fogOcclusion.description": "Отключает отрисовку участков мира, полностью скрытых туманом. Дальность видимости не меняется. Чанки остаются загруженными.",
   "whitehour.settings.quality": "Детализация света в тумане",
   "whitehour.settings.quality.0": "Низкая",
   "whitehour.settings.quality.1": "Средняя",

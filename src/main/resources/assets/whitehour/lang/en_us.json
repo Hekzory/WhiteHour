@@ -69,6 +69,8 @@
   "whitehour.diagnostics.other": "No memory %s · muted %s · interrupted %s · deliberate silence %s",
   "whitehour.settings.title": "White Hour",
   "whitehour.settings.category": "Mist and illusions",
+  "whitehour.settings.fogOcclusion": "Skip terrain hidden by mist",
+  "whitehour.settings.fogOcclusion.description": "Skip drawing terrain fully hidden by dense mist. Visibility stays the same. Loaded chunks stay in memory.",
   "whitehour.settings.quality": "Mist lighting detail",
   "whitehour.settings.quality.0": "Low",
   "whitehour.settings.quality.1": "Balanced",

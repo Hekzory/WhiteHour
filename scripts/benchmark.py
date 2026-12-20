@@ -381,8 +381,11 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
         if len(data["samples"]) != frames:
             raise RuntimeError(f"Incomplete measurement for {scene}")
         results["scenes"][scene] = data["samples"]
+        for key in ("renderMs", "terrain"):
+            results.setdefault(key, {})[scene] = data[key]
         if gpu_timing:
-            results.setdefault("fogGpuMs", {})[scene] = data["fogGpuMs"]
+            for key in ("fogGpuMs", "frameGpuMs"):
+                results.setdefault(key, {})[scene] = data[key]
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
         save_scene(client, output, scene)
@@ -405,7 +408,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("--frames", type=int, default=100)
-    parser.add_argument("--gpu-timing", action="store_true", help="Record Vulkan fog timings in metrics.json")
+    parser.add_argument("--gpu-timing", action="store_true", help="Record Vulkan frame and fog timings in metrics.json")
     parser.add_argument("--width", type=int, default=960)
     args = parser.parse_args()
     if args.frames < 1:

@@ -40,6 +40,7 @@ layout(std140) uniform Volume {
     vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
     vec4 Field;     // eye relative to atlas centre, 0 when off or 1 + prior weight
     vec4 History;   // shift since previous atlas, elapsed ticks
+    vec4 Horizon;   // opaque distance, wave weight, dense ray height, crest transition
     vec4 Transport; // wind at integer tick, displacement per tick
 };
 
@@ -915,15 +916,17 @@ vec4 condensation(vec3 ray, float limit) {
 // Anchors are exact even-numbered scene pixels. Interpolate only if the
 // surface is continuous and all contributing rays agree on the medium.
 // A thin branch, a player silhouette or a sharp shadow gets its own march.
-bool reconstruct(ivec2 pixel, float depth, out vec4 volume) {
+bool reconstruct(ivec2 pixel, float depth, bool opaque, out vec4 volume) {
     ivec2 lo = pixel / 2;
     ivec2 hi = lo + (pixel & 1);
     if (any(greaterThanEqual(hi, textureSize(Grid, 0)))) return false;
-    vec4 z = vec4(texelFetch(SceneDepth, lo * 2, 0).r,
+    if (!opaque) {
+        vec4 z = vec4(texelFetch(SceneDepth, lo * 2, 0).r,
                   texelFetch(SceneDepth, hi * 2, 0).r,
                   texelFetch(SceneDepth, ivec2(lo.x, hi.y) * 2, 0).r,
                   texelFetch(SceneDepth, ivec2(hi.x, lo.y) * 2, 0).r);
-    if (any(greaterThan(abs(z - depth), vec4(0.025 * depth)))) return false;
+        if (any(greaterThan(abs(z - depth), vec4(0.025 * depth)))) return false;
+    }
     vec4 a = texelFetch(Grid, lo, 0);
     vec4 b = texelFetch(Grid, hi, 0);
     vec4 c = texelFetch(Grid, ivec2(lo.x, hi.y), 0);
@@ -932,7 +935,9 @@ bool reconstruct(ivec2 pixel, float depth, out vec4 volume) {
     // transmission when a player changes their lighting quality.
     float hiAlpha = max(max(a.a, b.a), max(c.a, d.a));
     float loAlpha = min(min(a.a, b.a), min(c.a, d.a));
-    if (hiAlpha - loAlpha > 0.025) return false;
+    // A hidden mountain and the sky behind it must follow the same path.
+    // Fall back to an exact ray at the edge of a visible foreground object.
+    if (opaque ? loAlpha < 1.0 : hiAlpha - loAlpha > 0.025) return false;
     volume = 0.25 * (a + b + c + d);
     return true;
 }
@@ -1014,15 +1019,39 @@ void main() {
     vec3 coreLight = sky * vec3(0.27, 0.42, 0.55) + vec3(0.04, 0.04, 0.03);
     vec3 curlLight = vec3(0.30, 0.29, 0.25) * (0.52 + 0.48 * day) + 0.5 * sky + 1.05 * sunlight;
 
+    // Complete extinction before dropping geometry. Test the height at
+    // the end of the dense path, independent of what lies behind it.
+    float close = 0.0;
+    if (Horizon.y > 0.0 && exitDistance > 0.65 * Horizon.x) {
+        float end = Horizon.x;
+        for (int k = 0; k < int(Trace.z); ++k) {
+            vec3 lamp = Lanterns[k].xyz - rayOrigin;
+            float t = dot(lamp, ray);
+            float radius = 1.25 * Trace.w;
+            float rim = 1.0 - smoothstep(Trace.w, radius, length(lamp - ray * t));
+            end = max(end, mix(Horizon.x, t + radius + 8.0, rim));
+        }
+        float high = eyeHeight + max(ray.y, 0.0) * end;
+        float weight = Horizon.y * (1.0 - smoothstep(Horizon.z, Horizon.z + Horizon.w, high));
+        close = weight * smoothstep(end - 0.35 * Horizon.x, end, exitDistance);
+        // Keep the last samples fixed when the background changes to sky.
+        exitDistance = min(exitDistance, end + (1.0 - weight) * 144.0);
+    }
+
     float firstOutdoor = entry;
     vec4 volume;
 #ifndef INTEGRATE_GRID
     // Direct integration also covers sealed rooms and active doorways.
-    if (Sampling.x == 0.0 || !reconstruct(pixel, depth, volume))
+    if (Sampling.x == 0.0 || !reconstruct(pixel, depth, close == 1.0, volume))
 #endif
     {
         volume = integrate(ray, entry, exitDistance, nearDensity, vec2(pixel) + 0.5,
                 day, sun, wind, sky, early, sunlight, extinction, coreLight, curlLight, firstOutdoor);
+        // Fill only the residual transmission with the distant bank's
+        // diffuse light. Match both passes even on a thin silhouette.
+        float tail = close * (1.0 - volume.a);
+        volume.rgb += tail * (0.76 * sky + 0.17 * sunlight);
+        volume.a += tail;
     }
 #ifdef INTEGRATE_GRID
     fog = volume;

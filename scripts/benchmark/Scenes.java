@@ -90,12 +90,16 @@ public final class Scenes {
             }
             if (++settled < 20 || now - since < warmup * 1_000_000L) return;
             if (!STILLS.contains(name)) {
-                if (previous == 0) FogTimer.start();
-                else samples.add((now - previous) / 1e6);
+                if (previous == 0) {
+                    RenderTimer.FOG.start();
+                    RenderTimer.FRAME.start();
+                } else samples.add((now - previous) / 1e6);
                 previous = now;
                 if (samples.size() < FRAMES) return;
                 Files.writeString(Path.of(name + ".json"),
-                        new Gson().toJson(Map.of("samples", samples, "fallback", fallback, "fogGpuMs", FogTimer.finish())));
+                        new Gson().toJson(Map.of("samples", samples, "fallback", fallback, "fogGpuMs", RenderTimer.FOG.finish(),
+                                "frameGpuMs", RenderTimer.FRAME.finish(), "renderMs", RenderTimer.FRAME.renderTimes(),
+                                "terrain", terrain())));
             }
             saving = true;
             Screenshot.takeScreenshot(game.gameRenderer.mainRenderTarget(), image -> {
@@ -108,6 +112,17 @@ public final class Scenes {
             });
         } catch (ReflectiveOperationException | IOException error) {
             throw new IllegalStateException("Scene " + scene + " failed", error);
+        }
+    }
+
+    // The base JAR may predate terrain culling. Sample once at the fixed
+    // pose, outside the timed interval, without linking against new code.
+    private static List<Integer> terrain() throws ReflectiveOperationException {
+        try {
+            var type = Class.forName("dev.hekzory.whitehour.render.TerrainSections");
+            return List.of((int) type.getMethod("considered").invoke(null), (int) type.getMethod("skipped").invoke(null));
+        } catch (ClassNotFoundException missing) {
+            return List.of();
         }
     }
 
@@ -179,7 +194,8 @@ public final class Scenes {
         saved = saving = portraitReady = false;
         samples.clear();
         if (++scene == NAMES.length) {
-            FogTimer.close();
+            RenderTimer.FOG.close();
+            RenderTimer.FRAME.close();
             game.options.fov().set(70);
             return;
         }

@@ -4,6 +4,8 @@ import json
 # Each strip is included below a related scene in the PR comment. Keep the
 # 22 timed scenes stable across versions of the trusted comment publisher.
 ROUTES = {
+    "flight": ("ceiling", "Dive into the bank and climb out"),
+    "treeline": ("fog", "Four chunks to the trees"),
     "cliff": ("water", "Cliff walk"),
     "turn": ("wind", "Shore turn"),
     "warning": ("fog", "The first bank reaches the road"),
@@ -97,6 +99,29 @@ def capture(client, check, shot, set_phase):
     check("time set 12600", "12600")
     set_phase()
     road(client, check, shot)
+
+    # Move the low crowns across the opaque limit, with a much taller
+    # landmark in the same columns. Look north, away from the original road.
+    check("forceload add -64 -96 -16 -32", "Marked")
+    check("execute if loaded -40 70 -76", "Test passed", retry=True)
+    for x in (-52, -40, -28):
+        check(f"fill {x} 70 -72 {x} 83 -72 spruce_log", "Successfully filled")
+        for y, r in ((78, 4), (81, 3), (84, 2)):
+            check(f"fill {x-r} {y} {-72-r} {x+r} {y+2} {-72+r} spruce_leaves[persistent=true] keep",
+                  "Successfully filled")
+    check("fill -36 70 -82 -33 117 -79 stone_bricks", "Successfully filled")
+    check("fill -37 118 -83 -32 119 -78 copper_block", "Successfully filled")
+    # Cross the height gate twice in six consecutive renders. A stale draw
+    # list would leave a hole on the climb, even with no change in heading.
+    start = dict(x=-39.5, y=70, z=2.5, yaw=180, pitch=12)
+    path = [start | {"y": height, "z": start["z"] - i * 2}
+            for i, height in enumerate((105, 84, 78, 72, 85, 105))]
+    check("tp Capture {x} {y} {z} {yaw} {pitch}".format(**start), "Teleported")
+    request(client, name="flight", path=path, **start)
+    shot(f"flight_{len(path) - 1}")
+    check("time set 6000", "6000")
+    for i, z in enumerate((2.5, -3.5, -7.5, -12.5, -20.5, -32.5)):
+        pose("treeline", i, -39.5, 70, z, 180, -10)
     check("whitehour stop", "White Hour · clear")
 
     # Restore the original roadside light removed for the companion shot.

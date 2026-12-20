@@ -7,20 +7,39 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Optional Vulkan timestamps. Never submit the encoder or wait for the GPU. */
-public final class FogTimer {
+public final class RenderTimer {
+    public static final RenderTimer FOG = new RenderTimer();
+    public static final RenderTimer FRAME = new RenderTimer();
     private static final boolean ENABLED = Boolean.getBoolean("capture.gpu");
     private static final int SLOTS = 8;
-    private static final long[] pending = new long[SLOTS];
-    private static final List<Double> samples = new ArrayList<>();
-    private static GpuQueryPool pool;
-    private static CommandEncoder active;
-    private static long generation = 1;
-    private static int slot;
-    private static boolean measuring;
+    private final long[] pending = new long[SLOTS];
+    private final List<Double> samples = new ArrayList<>();
+    private GpuQueryPool pool;
+    private CommandEncoder active;
+    private long generation = 1;
+    private int slot;
+    private boolean measuring;
 
-    private FogTimer() {}
+    private RenderTimer() {}
 
-    public static void begin(GpuDevice device, CommandEncoder encoder) {
+    private long started;
+    private final List<Double> cpu = new ArrayList<>();
+
+    public void beginFrame(GpuDevice device) {
+        if (!measuring) return;
+        started = System.nanoTime();
+        if (ENABLED) begin(device, device.createCommandEncoder());
+    }
+
+    public void endFrame() {
+        if (!measuring) return;
+        end();
+        cpu.add((System.nanoTime() - started) / 1e6);
+    }
+
+    List<Double> renderTimes() { return cpu; }
+
+    public void begin(GpuDevice device, CommandEncoder encoder) {
         if (!ENABLED || !measuring || device.getDeviceInfo().timestampPeriod() <= 0) return;
         if (pool == null) pool = device.createTimestampQueryPool(SLOTS * 2);
         // Only read a pair after a complete trip around the ring. A busy slot
@@ -38,25 +57,26 @@ public final class FogTimer {
         encoder.writeTimestamp(pool, slot * 2);
     }
 
-    public static void end() {
+    public void end() {
         if (active == null) return;
         active.writeTimestamp(pool, slot * 2 + 1);
         pending[slot] = generation;
         active = null;
     }
 
-    static void start() {
+    void start() {
         generation++;
         samples.clear();
+        cpu.clear();
         measuring = true;
     }
 
-    static List<Double> finish() {
+    List<Double> finish() {
         measuring = false;
         return samples;
     }
 
-    static void close() {
+    void close() {
         if (pool != null) pool.close();
     }
 }

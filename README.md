@@ -178,12 +178,24 @@ settings. Missing keys take their defaults.
 | File | Options |
 | --- | --- |
 | `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `obscureXaeroMaps` and `obscurePlayerNames` |
-| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), mist `sounds`, `volume` (0–1) and `roomAcoustics` (on by default) |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), terrain `fogOcclusion`, mist `sounds`, `volume` (0–1) and `roomAcoustics` (on by default) |
 
-`visibilityBlocks` (12–96, default 50) is the distance at which a uniform, fully dense
-bank of mist hides about 98% of the scene before disorientation. The actual view varies
-with altitude, wind and ward light. All lighting presets sample the same density at the
-same points. Use `/whitehour reload` to change this distance for everyone in a running world.
+`visibilityBlocks` (12–96, default 50) sets the reference distance for dense mist.
+During a full whiteout, low outdoor sightlines fade to complete opacity from
+39 to 60 blocks at the default setting. The end distance at full strength is
+1.2 times the reference distance, with a minimum of 24 blocks. Ward Lanterns
+extend nearby sightlines. Looking up toward the crest can reveal a summit
+above a hidden valley. The limit eases away as the bank recedes or you climb.
+All lighting presets share this visibility. Use `/whitehour reload` to change it
+for everyone in a running world.
+
+White Hour can skip drawing entire 16×16×16 terrain sections behind opaque mist.
+It leaves chunks loaded and keeps the background around nearby water and glass.
+The optimization follows **Use Fog Occlusion** in Sodium 0.9.x. Without Sodium,
+use **Skip terrain hidden by mist** in White Hour's settings or set
+`fogOcclusion` in `client.json` (default `true`). Other Sodium versions and active
+Iris shader packs keep the full terrain list. Turning the optimization off
+leaves visibility, render distance and simulation distance unchanged.
 
 The server chooses each player's illusions. `intervalSeconds` (5–600, default 45) sets the
 typical delay. Brief shelter stops queued footsteps and preserves the repeat limits of
@@ -314,14 +326,16 @@ a placed ward restores their name. The waterfront comparison pairs open water wi
 a daytime view under a cliff during the warning, when low mist is strongest.
 Only the first view in each stack contributes timings.
 
-After those 31 captures, the harness samples 13 routes at six stops each, including
+After those 31 captures, the harness samples 14 routes at six stops each, including
 a boat under a bridge, an approaching bank, door and window views and an uphill
 encounter. At noon it tilts from a snowy clearing to the sky and climbs from
 Y 96 to Y 128 to show the top of the bank against the horizon.
-A continuous road shot adds 61 frames with the wind frozen. The
+A tree line comes into view beneath a tower as the camera approaches from
+74 blocks away. A separate six-frame dive crosses the crest twice in consecutive
+renders to catch stale terrain lists. A continuous road shot adds 61 frames with the wind frozen. The
 camera moves four blocks forward, four sideways and turns 30 degrees. Play it
 at 20 fps in the report or compare seven checkpoints in the PR. Each revision
-contributes 170 frames in total. The strips show both
+contributes 182 frames in total. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions
@@ -333,11 +347,16 @@ The PR comment links the comparison or embeds the images. The Actions artifact c
 960×540. Treat the median and p95 deltas as a regression signal on that runner. They
 include the game loop and frame presentation.
 
+In each `metrics.json`, `renderMs` records wall time inside `GameRenderer.render`.
+The two values in `terrain` count candidate and skipped sections at the final pose.
+The vanilla list can include empty sections. Sodium counts entries with geometry.
+Older versions without counters return an empty array.
+
 For a separate hardware run, add `--gpu-timing` to the benchmark command below.
-The capture mod brackets White Hour's GPU work with Vulkan timestamps, including
-uploads and compositing. Read `fogGpuMs` in each `metrics.json`. The last eight
+Vulkan timestamps bracket the renderer (`frameGpuMs`) and White Hour's fog pass
+(`fogGpuMs`, including uploads and compositing). The last eight
 pairs and any unavailable results are omitted to avoid blocking the GPU. Use more
-than eight frames. Scenes without a fog pass have an empty list. These measurements
+than eight frames. Scenes without a fog pass have an empty `fogGpuMs` list. These measurements
 do not represent total frame time or time spent on the CPU.
 
 To repeat on a Vulkan desktop with Java 25, Python 3 and Pillow 10.1+, build the base

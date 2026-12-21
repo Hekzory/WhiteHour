@@ -360,12 +360,13 @@ than eight frames. Scenes without a fog pass have an empty `fogGpuMs` list. Thes
 do not represent total frame time or time spent on the CPU.
 
 To repeat on a Vulkan desktop with Java 25, Python 3 and Pillow 10.1+, build the base
-JAR separately, then run these commands after accepting the Minecraft EULA.
+JAR in a separate clean checkout. Keep that checkout at the commit used to build
+the JAR, then run these commands from the head checkout after accepting the Minecraft EULA.
 
 ```sh
 ./gradlew prepareComparison downloadAssets
 MINECRAFT_EULA=true python3 scripts/benchmark.py /path/to/base.jar --width 1920 --frames 2000
-BASE_SHA=$(git rev-parse origin/main) HEAD_SHA=$(git rev-parse HEAD) python3 scripts/report.py build/comparison
+BASE_SHA="$(git -C /path/to/base-checkout rev-parse HEAD)" HEAD_SHA="$(git rev-parse HEAD)" python3 scripts/report.py build/comparison
 ```
 
 ## Releases

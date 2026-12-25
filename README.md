@@ -42,7 +42,7 @@ Their tooltips follow your key bindings.
   Use it in the air with either hand to check shelter and ward coverage where
   you stand, even in clear weather. The ring glints in a sealed room. A short
   thread of particles marks a visible opening. The reading distinguishes gaps
-  from open doors and trapdoors and tells you when you still have time to shut them.
+  from open doors and trapdoors and shows how many seconds of protection remain.
   A placed post has seven readings, from 0 under cover to 6 in the densest mist.
   Watch for condensation on the post and on the instruments in your hands.
 * The **White Hour Clock** ticks in your hand and clicks just before a phase change.
@@ -52,7 +52,8 @@ Their tooltips follow your key bindings.
 * Stand a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
   chiseled deepslate. It can also hang directly under either chiseled block.
   A lantern on a chain is decorative. Data packs can change the support lists
-  with `#whitehour:lantern_bases` and `#whitehour:lantern_mounts`.
+  with `#whitehour:lantern_bases` and `#whitehour:lantern_mounts`. The tooltip shows
+  examples from the current world.
   Charging takes one minute of clear weather. Inspect the lantern to check its
   range, time remaining or why charging has stopped. A ready lantern protects
   a 12-block radius. Opaque walls block the field. Moving the lantern or removing
@@ -76,7 +77,8 @@ Their tooltips follow your key bindings.
   within reach to read the same information as a manual inspection. The server checks
   your line of sight. Reading the tooltip does not activate the instrument.
 * On exposed ground, disorientation builds over about four minutes. Take shelter to
-  recover. On a first login during a dense wave you have 30 seconds before further buildup.
+  recover. Both buildup and recovery pause while you wait to respawn.
+  On a first login during a dense wave you have 30 seconds before further buildup.
   A reconnect cannot renew the grace period. No damage, movement changes or teleportation.
 * During dense mist, exposed players lose their overhead name even at close range.
   Jade shows a generic player label. The vanilla locator bar and Xaero's entity radar
@@ -173,7 +175,15 @@ Reconnecting or restarting the world preserves the result, including a miss.
 ## Configuration
 
 Files are created under `config/whitehour/`. Existing files retain administrator and player
-settings. Missing keys take their defaults.
+settings. Missing keys take their defaults. If the client cannot parse `client.json`,
+it moves the damaged file to `client.json.bad` (numbered if needed), restores defaults
+and shows the backup path. Access errors leave the original in place. Server settings
+still require a valid file.
+
+Reloading the dimension list updates loaded lanterns. A supported lantern keeps its
+charge deadline while its dimension is disabled. New phase lengths apply at the next
+start of each phase. Extending a warning or retreat with `/whitehour time` stretches
+the remaining transition from its current strength.
 
 | File | Options |
 | --- | --- |
@@ -226,7 +236,11 @@ allow datapacks to adjust door, wall and base rules.
 ## Diagnostics
 
 Use `/whclient integrations` to see the renderer, local mod detection, shader pack
-status and current light counts. Radar activity means Xaero actually called the
+status and current light counts. The terrain line identifies the controlling setting,
+reports the Sodium version when present and shows how many sections White Hour checked
+and skipped in the last completed terrain pass. It also explains when the filter is
+inactive or transparent surfaces need the entire background.
+Radar activity means Xaero actually called the
 filter this session. With radar disabled or no entities around, it may never run.
 Use `/whclient stats` to check illusion totals and skipped events by cause.
 The average interval counts exposed game time between played cues. Both commands
@@ -262,6 +276,10 @@ Extending a dense wave with `/whitehour time` preserves its current buildup.
 /whitehour stop
 /whitehour reload
 ```
+
+Use `/whitehour event` on an exposed player during a whiteout. The command explains
+why a target is ineligible. A successful request still depends on local conditions for
+playback.
 
 To test the echo, walk over two surfaces and request `footsteps` as you stop.
 With fewer than three recent steps, the same command plays a generic sequence.

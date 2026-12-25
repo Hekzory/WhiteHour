@@ -44,7 +44,9 @@ public final class WhiteHour implements ModInitializer {
         ServerConfig next = ConfigFile.read("server.json", new ServerConfig());
         next.validate();
         if (next.intervalSeconds != config.intervalSeconds) Exposure.resetSchedules();
+        var previous = config;
         config = next;
+        if (!previous.dimensions.equals(next.dimensions)) WardSystem.dimensionsChanged(previous.dimensions);
     }
 
     private static void tick(MinecraftServer server) {

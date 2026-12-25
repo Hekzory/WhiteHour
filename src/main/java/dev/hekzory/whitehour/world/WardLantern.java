@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,10 +44,10 @@ final class WardLantern extends BlockEntity {
         if (isRemoved()) return;
         BlockPos pos = getBlockPos();
         BlockState state = getBlockState();
-        boolean supported = WhiteHour.enabled(level) && state.canSurvive(level, pos)
+        boolean supported = state.canSurvive(level, pos)
                 && (hanging() ? level.getBlockState(pos.above()).is(MOUNTS) : level.getBlockState(pos.below()).is(BASES));
         long old = charge.deadline();
-        int stage = charge.update(supported, WhiteHour.clearTicks(),
+        int stage = charge.update(supported, WhiteHour.enabled(level), WhiteHour.clearTicks(),
                 WhiteHour.config().preparationSeconds, WhiteHour.clearWeather());
         if (old != charge.deadline()) setChanged();
         if (stage != state.getValue(WardLanternBlock.STAGE)) {
@@ -77,14 +78,17 @@ final class WardLantern extends BlockEntity {
                     Component.translatable("whitehour.ward.remaining", remaining));
         }
         // Keep the action bar short and respect custom or empty support tags.
-        var inactive = Component.translatable("whitehour.ward.inactive");
+        return List.of(Component.translatable("whitehour.ward.inactive"), supportHint(level, hanging()));
+    }
+
+    static Component supportHint(Level level, boolean hanging) {
         var blocks = level.registryAccess().lookupOrThrow(Registries.BLOCK);
-        for (var support : blocks.getTagOrEmpty(hanging() ? MOUNTS : BASES)) {
+        for (var support : blocks.getTagOrEmpty(hanging ? MOUNTS : BASES)) {
             if (support.value().asItem() == Items.AIR) continue;
-            return List.of(inactive, Component.translatable(hanging() ? "whitehour.ward.mount" : "whitehour.ward.base",
-                    support.value().getName()));
+            return Component.translatable(hanging ? "whitehour.ward.mount" : "whitehour.ward.base",
+                    support.value().getName());
         }
-        return List.of(inactive);
+        return Component.translatable(hanging ? "whitehour.ward.noMount" : "whitehour.ward.noBase");
     }
 
     @Override

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import static dev.hekzory.whitehour.world.AirSearch.Cell.*;
 import static dev.hekzory.whitehour.world.AirSearch.Route.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -16,13 +17,28 @@ class ShelterTest {
     private final AirSearch search = new AirSearch(12);
 
     @Test void gaugeDistinguishesOpenGroundDoorGraceAndASeparateBreach() {
-        assertEquals("whitehour.ward.sealed", new Shelter.Survey(SEALED, null, true, false).messageKey());
-        assertEquals("whitehour.gauge.doorGrace", new Shelter.Survey(DOOR, water, true, false).messageKey());
-        assertEquals("whitehour.gauge.door", new Shelter.Survey(DOOR, water, false, false).messageKey());
-        assertEquals("whitehour.gauge.hatchGrace", new Shelter.Survey(DOOR, water, true, true).messageKey());
-        assertEquals("whitehour.gauge.hatch", new Shelter.Survey(DOOR, water, false, true).messageKey());
-        assertEquals("whitehour.gauge.breach", new Shelter.Survey(OPEN, water, false, false).messageKey());
-        assertEquals("whitehour.ward.exposed", new Shelter.Survey(OPEN, null, false, false).messageKey());
+        assertEquals("whitehour.ward.sealed", new Shelter.Survey(SEALED, null, 0, false).messageKey());
+        assertEquals("whitehour.gauge.doorGrace", new Shelter.Survey(DOOR, water, 5, false).messageKey());
+        assertEquals("whitehour.gauge.door", new Shelter.Survey(DOOR, water, 0, false).messageKey());
+        assertEquals("whitehour.gauge.hatchGrace", new Shelter.Survey(DOOR, water, 5, true).messageKey());
+        assertEquals("whitehour.gauge.hatch", new Shelter.Survey(DOOR, water, 0, true).messageKey());
+        assertEquals("whitehour.gauge.breach", new Shelter.Survey(OPEN, water, 0, false).messageKey());
+        assertEquals("whitehour.ward.exposed", new Shelter.Survey(OPEN, null, 0, false).messageKey());
+    }
+
+    @Test void bottomHatchIsAFloorOnlyForPlayersStandingAboveIt() {
+        var hatch = new BlockPos(0, 70, 0);
+        var shape = Shapes.box(0, 0, 0, 1, 3 / 16.0, 1);
+        double feet = 70 + 3 / 16.0;
+        for (double offset : new double[]{0.8, 0.75}) {
+            var body = BlockPos.containing(0.5, feet + offset, 0.5);
+            assertEquals(hatch, body);
+            var origin = Shelter.airProbe(body, feet + 1.27, 96, false, p -> Shelter.aboveHatch(feet, p, shape));
+            assertEquals(hatch.above(), origin);
+            assertEquals(OPEN, search.route((x, y, z) -> origin.getY() + y > 70 ? OUTSIDE : CLOSED));
+        }
+        assertFalse(Shelter.aboveHatch(69, hatch, shape));
+        assertFalse(Shelter.aboveHatch(feet, hatch, Shapes.box(0, 13 / 16.0, 0, 1, 1, 1)));
     }
 
     @Test void noGaugeDraftThroughWallsOrUnloadedChunks() {

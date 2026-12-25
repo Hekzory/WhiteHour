@@ -43,7 +43,9 @@ final class GaugePostItem extends BlockItem {
         var result = Shelter.survey(player);
         var lines = new ArrayList<Component>(3);
         if (WhiteHour.clearWeather()) lines.add(Component.translatable("whitehour.gauge.clear"));
-        lines.add(Component.translatable(result == null ? "whitehour.ward.high" : result.messageKey()));
+        if (result == null) lines.add(Component.translatable("whitehour.ward.high"));
+        else if (result.graceSeconds() > 0) lines.add(Component.translatable(result.messageKey(), result.graceSeconds()));
+        else lines.add(Component.translatable(result.messageKey()));
         lines.add(Component.translatable(WardSystem.warded(player)
                 ? "whitehour.ward.protected" : "whitehour.ward.unprotected"));
         WardSystem.showReading(player, lines);

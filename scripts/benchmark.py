@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from functools import partial
 from pathlib import Path
 
 import motion
@@ -17,6 +18,7 @@ from report import SCENES
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
+LATE_WARNING_SECONDS = 21600  # 75% through the one-day warning.
 OPTIONS = """version:5136
 enableVsync:false
 graphicsPreset:"custom"
@@ -127,14 +129,12 @@ def save_scene(client, output, scene):
     strip.save(output / f"{scene}.png")
 
 
-def set_phase(check, patterns, pattern="normal", *, warning=False):
-    phase = "warning" if warning else "whiteout"
+def set_phase(check, patterns, pattern="normal", *, warning_seconds=None):
+    phase = "warning" if warning_seconds is not None else "whiteout"
     check(f"whitehour phase {phase}", phase)
     if patterns:
         check(f"whitehour pattern {pattern} 0", f"{pattern} · seed 0")
-    # Stretch the warning phase so slow software rendering cannot advance
-    # to whiteout between the first and last sample. Start 75% of the way in.
-    seconds = 21600 if warning else 510
+    seconds = warning_seconds if warning_seconds is not None else 510
     check(f"whitehour time {seconds}", f"{seconds}s")
 
 
@@ -205,7 +205,7 @@ def landscape(check, patterns, shot):
     check("setblock 84 70 11 lily_pad", "Changed the block")
     check("tp Capture 84.5 70.1 11.5 32 10", "Teleported")
     shot("water")
-    set_phase(check, patterns, warning=True)
+    set_phase(check, patterns, warning_seconds=LATE_WARNING_SECONDS)
     check("tp Capture 72.5 71 3.5 0 6", "Teleported")
     shot("transition")
     set_phase(check, patterns)
@@ -224,7 +224,7 @@ def shore(check, patterns, shot):
     check("fill 76 81 10 82 82 31 stone", "Successfully filled")
     check("fill 76 83 10 82 83 31 grass_block", "Successfully filled")
     check("time set 6000", "6000")
-    set_phase(check, patterns, warning=True)
+    set_phase(check, patterns, warning_seconds=LATE_WARNING_SECONDS)
     check("tp Capture 84.5 70.1 11.5 0 -8", "Teleported")
     shot("shore")
 
@@ -361,7 +361,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 landscape(check, patterns, shot)
                 companion(directory, runtime, jars, port, check, patterns, shot)
                 shore(check, patterns, shot)
-                motion.capture(client, check, shot, lambda: set_phase(check, patterns))
+                motion.capture(client, check, shot, partial(set_phase, check, patterns))
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:

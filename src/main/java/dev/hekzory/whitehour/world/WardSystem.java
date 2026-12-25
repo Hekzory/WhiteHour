@@ -155,7 +155,11 @@ public final class WardSystem {
     }
 
     public static boolean sheltered(ServerPlayer player) {
-        return Shelter.check(player, false);
+        return sheltered(player, false);
+    }
+
+    public static boolean sheltered(ServerPlayer player, boolean inspect) {
+        return Shelter.check(player, inspect);
     }
 
     /** Opening from the same search that established this player's protection. */

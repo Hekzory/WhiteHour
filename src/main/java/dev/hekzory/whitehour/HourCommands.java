@@ -96,8 +96,9 @@ final class HourCommands {
         for (String id : IllusionCue.NAMES) {
             target.then(literal(id).executes(ctx -> {
                 var player = EntityArgument.getPlayer(ctx, "player");
-                if (!Exposure.request(player, id)) {
-                    ctx.getSource().sendFailure(Component.literal("Cue disabled or unavailable: " + id));
+                Component failure = Exposure.request(player, id);
+                if (failure != null) {
+                    ctx.getSource().sendFailure(failure);
                     return 0;
                 }
                 ctx.getSource().sendSuccess(() -> Component.literal("Requested " + id), false);
@@ -132,7 +133,7 @@ final class HourCommands {
 
     private static int enter(CommandSourceStack source, Phase phase) {
         WhiteHour.weather.enter(phase, WhiteHour.config());
-        WhiteHour.announce(source.getServer());
+        WhiteHour.announce(source.getServer(), 0);
         return status(source);
     }
 }

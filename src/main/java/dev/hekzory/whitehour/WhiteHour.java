@@ -54,17 +54,18 @@ public final class WhiteHour implements ModInitializer {
         var players = server.getPlayerList().getPlayers();
         boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);
-        if (changed) announce(server);
-        if (!players.isEmpty() && weather.warnAnimals()) AnimalWarning.warn(players, weather.windSeed);
-        if (activeTicks() % 5 == 0) {
-            for (var player : players) Exposure.update(player, 5);
+        int elapsed = activeTicks() % 5 == 0 ? 5 : 0;
+        if (changed) announce(server, elapsed);
+        else if (elapsed > 0) {
+            for (var player : players) Exposure.update(player, elapsed);
         }
+        if (!players.isEmpty() && weather.warnAnimals()) AnimalWarning.warn(players, weather.windSeed);
     }
 
-    static void announce(MinecraftServer server) {
+    static void announce(MinecraftServer server, int elapsed) {
         if (weather.phase == Phase.WARNING || weather.phase == Phase.RETREAT) WardSystem.warn(server);
         for (var player : server.getPlayerList().getPlayers()) {
-            Exposure.update(player, 0);
+            Exposure.update(player, elapsed);
             if (enabled(player.level())) player.sendOverlayMessage(Component.translatable("whitehour.phase." + phase()));
         }
     }

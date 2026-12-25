@@ -8,8 +8,11 @@ import dev.hekzory.whitehour.render.WaveMotion;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.io.IOException;
 import java.util.List;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 public final class ClientFog {
@@ -31,11 +34,22 @@ public final class ClientFog {
         }
     }
 
-    private static volatile Preferences prefs = ConfigFile.read("client.json", new Preferences()).copy();
+    private static volatile Preferences prefs = new Preferences();
     private static volatile FogSnapshot last;
     private static volatile WaveMotion shown = WaveMotion.CLEAR;
 
     private ClientFog() {}
+
+    static void init() {
+        var result = ConfigFile.readClient(new Preferences());
+        prefs = result.settings().copy();
+        if (result.backup() == null && !result.unavailable()) return;
+        String path = "config/whitehour/" + (result.backup() == null ? "client.json" : result.backup().getFileName());
+        String key = result.backup() == null ? "unavailable" : "backup";
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> SystemToast.add(client.gui.toastManager(),
+                new SystemToast.SystemToastId(), Component.translatable("whitehour.settings.defaults"),
+                Component.translatable("whitehour.settings." + key, path)));
+    }
 
     static Preferences edit() { return prefs.copy(); }
 

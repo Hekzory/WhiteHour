@@ -91,6 +91,9 @@
   "whitehour.settings.volume.description": "Громкость звуков тумана. На неё также влияет громкость окружающей среды в настройках Minecraft.",
   "whitehour.settings.roomAcoustics": "Акустика помещений",
   "whitehour.settings.roomAcoustics.description": "Во время тумана звуки в комнате остаются отчётливыми, стены приглушают уличный шум, а из проёмов слышен ветер. Если выключить, останутся обычные эффекты тумана.",
+  "whitehour.settings.defaults": "Белый час использует настройки по умолчанию",
+  "whitehour.settings.unavailable": "Нет доступа к %s",
+  "whitehour.settings.backup": "Повреждённый файл сохранён в %s",
   "whitehour.settings.error": "Не удалось сохранить настройки.",
   "whitehour.ward.paused": "Зарядка продолжится после тумана",
   "whitehour.ward.mount": "Пример опоры сверху — %s"

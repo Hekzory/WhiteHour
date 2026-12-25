@@ -91,6 +91,9 @@
   "whitehour.settings.volume.description": "Adjust the volume of mist sounds. Minecraft's ambient sound volume also applies.",
   "whitehour.settings.roomAcoustics": "Room acoustics",
   "whitehour.settings.roomAcoustics.description": "During the mist, sounds in your room stay clear, walls muffle the outdoors and wind blows through openings. Turn this off to keep only the usual mist effects.",
+  "whitehour.settings.defaults": "White Hour loaded default settings",
+  "whitehour.settings.unavailable": "Cannot access %s",
+  "whitehour.settings.backup": "Damaged file saved as %s",
   "whitehour.settings.error": "Could not save your settings.",
   "whitehour.ward.paused": "Charging paused until the mist clears",
   "whitehour.ward.mount": "Example overhead support — %s"

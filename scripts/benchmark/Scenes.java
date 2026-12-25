@@ -292,8 +292,8 @@ public final class Scenes {
                 if (!(entity instanceof AvatarRenderState avatar) || Math.abs(avatar.z - 16.5) > 0.01) continue;
                 if (!BuiltInRegistries.ITEM.getKey(avatar.rightHandItemStack.getItem()).toString()
                         .equals("whitehour:ward_lantern")) continue;
-                // Keep the real renderer's name tag and the server's tracking state.
-                // Only freeze the idle animation, as in the two portraits.
+                // Wait for FixedWalker to settle the actual player before checking the real name tag.
+                if (Math.abs(avatar.bodyRot) != 180 || avatar.yRot != 0 || avatar.walkAnimationSpeed != 0) return;
                 avatar.ageInTicks = 20;
                 var pose = LanternPose.get(avatar);
                 if (signalling() ? pose == null || pose.lift() < 1 : pose != null) return;

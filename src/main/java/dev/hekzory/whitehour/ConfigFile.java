@@ -44,30 +44,38 @@ public final class ConfigFile {
         return parsed;
     }
 
-    public record ClientLoad<T>(T settings, Path backup, boolean unavailable) {}
+    public record ClientLoad<T>(T settings, Path backup, Exception error) {
+        public boolean unavailable() { return error instanceof IOException; }
+    }
 
     public static <T> ClientLoad<T> readClient(T defaults) {
-        return readClient(path("client.json"), defaults);
+        Path path = path("client.json");
+        var result = readClient(path, defaults);
+        if (result.backup != null) {
+            LogUtils.getLogger().warn("Saved damaged White Hour settings to {}", result.backup, result.error);
+        }
+        if (result.unavailable()) {
+            LogUtils.getLogger().error("Cannot access {}. Using default White Hour settings", path, result.error);
+        }
+        return result;
     }
 
     static <T> ClientLoad<T> readClient(Path path, T defaults) {
         Path backup = null;
         try {
             try {
-                return new ClientLoad<>(load(path, defaults), null, false);
+                return new ClientLoad<>(load(path, defaults), null, null);
             } catch (JsonParseException malformed) {
                 // Never move a file just because it could not be read. Keep earlier backups, too.
                 String name = path.getFileName() + ".bad";
                 Path target = path.resolveSibling(name);
                 for (int n = 1; Files.exists(target); n++) target = path.resolveSibling(name + "." + n);
                 backup = Files.move(path, target);
-                LogUtils.getLogger().warn("Saved damaged White Hour settings to {}", backup, malformed);
                 Files.writeString(path, JSON.toJson(defaults) + "\n", StandardOpenOption.CREATE_NEW);
-                return new ClientLoad<>(defaults, backup, false);
+                return new ClientLoad<>(defaults, backup, malformed);
             }
         } catch (IOException e) {
-            LogUtils.getLogger().error("Cannot access {}. Using default White Hour settings", path, e);
-            return new ClientLoad<>(defaults, backup, true);
+            return new ClientLoad<>(defaults, backup, e);
         }
     }
 

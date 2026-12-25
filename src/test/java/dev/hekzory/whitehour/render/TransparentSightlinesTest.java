@@ -13,12 +13,15 @@ class TransparentSightlinesTest {
         var eye = new Vec3(8, 71.62, 8);
         var view = MistHorizon.at(50, 96, 72, 1, eye.y).view(eye, 0);
         mask.include(view, 32, 64, 0);
+        assertFalse(mask.full());
         assertFalse(mask.hides(view, 96, 64, 0));
         assertTrue(mask.hides(view, -96, 64, 0));
         assertTrue(mask.hides(view, 0, 64, 96));
         mask.include(view, 0, 64, 0);
+        assertTrue(mask.full());
         assertFalse(mask.hides(view, -96, 64, 0));
         mask.clear();
+        assertFalse(mask.full());
         mask.include(view, 80, 64, 0);
         assertTrue(mask.hides(view, 96, 64, 0));
         assertFalse(mask.hides(view, 32, 64, 0));

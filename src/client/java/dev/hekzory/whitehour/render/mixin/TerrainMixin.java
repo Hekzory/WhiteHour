@@ -27,6 +27,10 @@ abstract class TerrainMixin {
             if (section.getSectionMesh().getSectionDraw(ChunkSectionLayer.TRANSLUCENT) == null) continue;
             var pos = section.getRenderOrigin();
             TerrainSections.BACKDROP.include(view, pos.getX(), pos.getY(), pos.getZ());
+            if (TerrainSections.BACKDROP.full()) {
+                TerrainSections.count(sections.size(), 0);
+                return sections;
+            }
         }
         for (var section : sections) {
             var pos = section.getRenderOrigin();

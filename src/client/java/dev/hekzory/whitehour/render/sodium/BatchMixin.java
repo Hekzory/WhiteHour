@@ -16,11 +16,12 @@ abstract class BatchMixin {
     // batch indefinitely across changes to the weather or the fog option.
     @Inject(method = "prepare", at = @At("HEAD"))
     private void whitehour$prepare(ChunkRenderListIterable lists, CameraTransform camera, boolean indexed, CallbackInfo ci) {
-        var view = TerrainSections.current();
-        if (view != null && !SodiumClientMod.options().performance.useFogOcclusion) view = null;
+        var view = TerrainSections.sodiumView(SodiumClientMod.options().performance.useFogOcclusion);
         if (view != null) {
             var it = lists.iterator();
-            while (it.hasNext()) ((TerrainSections.Region) it.next()).whitehour$protect(view);
+            while (!TerrainSections.BACKDROP.full() && it.hasNext()) {
+                ((TerrainSections.Region) it.next()).whitehour$protect(view);
+            }
         }
         var it = lists.iterator();
         while (it.hasNext()) ((TerrainSections.Region) it.next()).whitehour$prepare(view);

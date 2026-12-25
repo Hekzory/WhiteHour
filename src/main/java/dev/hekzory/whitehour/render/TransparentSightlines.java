@@ -10,8 +10,10 @@ public final class TransparentSightlines {
 
     public void clear() { occupied = 0; }
 
+    public boolean full() { return occupied == -1L; }
+
     public void include(MistHorizon.View view, int x, int y, int z) {
-        if (occupied == -1L) return;
+        if (full()) return;
         double dx = x + 8.0 - view.x(), dy = y + 8.0 - view.y(), dz = z + 8.0 - view.z();
         double nearX = Math.max(0, Math.abs(dx) - 10);
         double nearY = Math.max(0, Math.abs(dy) - 10);
@@ -22,7 +24,7 @@ public final class TransparentSightlines {
     }
 
     public boolean hides(MistHorizon.View view, int x, int y, int z) {
-        return occupied != -1L && view.hides(x, y, z)
+        return !full() && view.hides(x, y, z)
                 && (occupied == 0 || (occupied & wedges(x + 8.0 - view.x(), z + 8.0 - view.z())) == 0);
     }
 

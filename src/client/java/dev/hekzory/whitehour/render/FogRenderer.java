@@ -115,7 +115,10 @@ public final class FogRenderer {
 
     public static void init() {
         ClientTickEvents.END_CLIENT_TICK.register(Atmosphere::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Atmosphere.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            Atmosphere.clear();
+            TerrainSections.disconnect();
+        });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             if (noiseView != null) noiseView.close();
             if (noise != null) noise.close();
@@ -140,6 +143,7 @@ public final class FogRenderer {
         if (air == null) return;
         WaveMotion wave = ClientFog.motion();
         if (wave.strength() <= 0 && ClientFog.afterglow() <= 0 && !air.surveying()) return;
+        TerrainSections.skip(TerrainSections.Status.CAMERA);
         if (ShaderPacks.shadows()) return;
 
         LevelRenderState level = renderer.gameRenderState().levelRenderState;
@@ -153,12 +157,13 @@ public final class FogRenderer {
         var horizon = MistHorizon.at(ClientFog.visibilityBlocks(), ClientFog.ceiling(), ClientFog.denseBelow(),
                 strength * room.fill(), camera.pos.y);
         frame = new Frame(air, wave, room, strength, horizon);
-        if (!camera.isFrustumCaptured && room.fill() == 1 && room.plume() == 0) {
-            TerrainSections.begin(horizon, camera.pos, air);
-        }
+        if (camera.isFrustumCaptured) return;
+        if (room.fill() == 1 && room.plume() == 0) TerrainSections.begin(horizon, camera.pos, air);
+        else TerrainSections.skip(TerrainSections.Status.SHELTER);
     }
 
     public static void render(GameRenderer renderer) {
+        TerrainSections.finish();
         Frame current = frame;
         frame = null;
         if (current == null) return;

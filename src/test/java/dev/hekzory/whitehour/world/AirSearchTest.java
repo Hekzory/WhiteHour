@@ -118,6 +118,21 @@ class AirSearchTest {
     }
 
     @Test
+    void inspectingTheDeadlineDoesNotRenewGrace() {
+        var door = new AirSearch.DoorGrace();
+        assertEquals(0, door.remaining(5, 100));
+        door.protectedAt(SEALED, 5, 100);
+        assertTrue(door.protectedAt(DOOR, 6, 100));
+        assertEquals(99, door.remaining(6, 100));
+        assertEquals(0, door.remaining(6, 0));
+        assertEquals(1, door.remaining(104, 100));
+        assertEquals(0, door.remaining(105, 100));
+        door.protectedAt(SEALED, 200, 100);
+        door.protectedAt(OPEN, 201, 100);
+        assertEquals(0, door.remaining(201, 100));
+    }
+
+    @Test
     void graceFollowsRoomOccupantsUntilTheyStepOutside() {
         AirSearch.DoorGrace door = new AirSearch.DoorGrace();
         assertFalse(door.protectedAt(DOOR, 0, 100));

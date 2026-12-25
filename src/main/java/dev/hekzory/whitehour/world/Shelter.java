@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidIds;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 final class Shelter {
     private static final TagKey<Block> SEALED = tag("sealed");
@@ -63,8 +65,14 @@ final class Shelter {
         BlockPos at = BlockPos.containing(player.getX(), y, player.getZ());
         var chunk = level.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4);
         if (chunk != null) {
-            at = airProbe(at, player.getEyeY(), WhiteHour.ceiling(), player.isUnderWater(),
-                    pos -> chunk.getFluidState(pos).is(FluidIds.WATER));
+            at = airProbe(at, player.getEyeY(), WhiteHour.ceiling(), player.isUnderWater(), pos -> {
+                var state = chunk.getBlockState(pos);
+                if (state.getFluidState().is(FluidIds.WATER)) return true;
+                // Standing on a bottom hatch can leave the probe in the same cell as the floor.
+                // Only lift the origin. A hatch in the roof must still seal the room below.
+                return state.is(BlockTags.TRAPDOORS) && !state.getValueOrElse(BlockStateProperties.OPEN, false)
+                        && aboveHatch(player.getY(), pos, state.getCollisionShape(chunk, pos));
+            });
         }
         long now = WhiteHour.activeTicks();
         if (inspect || !at.equals(entry.lastPosition) || now - entry.checkedAt >= 5) {
@@ -78,11 +86,15 @@ final class Shelter {
         return entry.sheltered;
     }
 
-    record Survey(AirSearch.Route route, BlockPos opening, boolean sheltered, boolean hatch) {
+    static boolean aboveHatch(double feet, BlockPos pos, VoxelShape shape) {
+        return !shape.isEmpty() && feet >= pos.getY() + shape.max(Direction.Axis.Y);
+    }
+
+    record Survey(AirSearch.Route route, BlockPos opening, int graceSeconds, boolean hatch) {
         String messageKey() {
             return switch (route) {
                 case SEALED -> "whitehour.ward.sealed";
-                case DOOR -> (hatch ? "whitehour.gauge.hatch" : "whitehour.gauge.door") + (sheltered ? "Grace" : "");
+                case DOOR -> (hatch ? "whitehour.gauge.hatch" : "whitehour.gauge.door") + (graceSeconds > 0 ? "Grace" : "");
                 case OPEN -> opening == null ? "whitehour.ward.exposed" : "whitehour.gauge.breach";
             };
         }
@@ -95,15 +107,17 @@ final class Shelter {
         if (entry == null) return null;
         boolean hatch = entry.route == AirSearch.Route.DOOR && entry.opening != null
                 && player.level().getBlockState(entry.opening).is(BlockTags.TRAPDOORS);
-        return new Survey(entry.route, entry.opening, entry.sheltered, hatch);
+        int grace = entry.route == AirSearch.Route.DOOR
+                ? entry.door.remaining(WhiteHour.activeTicks(), WhiteHour.config().doorGraceSeconds * 20) : 0;
+        return new Survey(entry.route, entry.opening, (grace + 19) / 20, hatch);
     }
 
     // Water blocks the search, but wading through it with dry eyes does not seal a room.
     // A swimmer's eyes may share a block with the top of a partially filled water cell.
-    static BlockPos airProbe(BlockPos body, double eyeY, int ceiling, boolean submerged, Predicate<BlockPos> water) {
+    static BlockPos airProbe(BlockPos body, double eyeY, int ceiling, boolean submerged, Predicate<BlockPos> belowAir) {
         if (submerged) return body;
         int top = Math.min(ceiling - 1, (int) Math.floor(eyeY) + 1);
-        while (body.getY() < top && water.test(body)) body = body.above();
+        while (body.getY() < top && belowAir.test(body)) body = body.above();
         return body;
     }
 

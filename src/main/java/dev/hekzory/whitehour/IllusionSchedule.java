@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour;
 
 import dev.hekzory.whitehour.illusion.IllusionSite;
+import dev.hekzory.whitehour.illusion.LightDrift;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -81,6 +82,11 @@ final class IllusionSchedule {
                 : random.nextInt(interval * 2 / 3, interval * 4 / 3 + 1));
         // A short configured interval must still leave room for the eight-second sequence.
         if (cue.equals("memory")) nextEvent = Math.max(nextEvent, now + 9 * 20);
+        if (cue.equals("wisp")) reserveLight(now);
+    }
+
+    void reserveLight(long now) {
+        nextEvent = Math.max(nextEvent, now + LightDrift.TICKS);
     }
 
     private boolean available(String cue, long now) {

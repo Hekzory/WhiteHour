@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 public final class WhiteHourClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        ClientFog.init();
         ClientPlayNetworking.registerGlobalReceiver(FogSnapshot.TYPE, (data, context) -> ClientFog.receive(data));
         ClientPlayNetworking.registerGlobalReceiver(IllusionCue.TYPE, (data, context) -> Illusions.trigger(data.name()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {

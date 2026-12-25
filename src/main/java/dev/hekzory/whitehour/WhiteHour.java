@@ -44,7 +44,9 @@ public final class WhiteHour implements ModInitializer {
         ServerConfig next = ConfigFile.read("server.json", new ServerConfig());
         next.validate();
         if (next.intervalSeconds != config.intervalSeconds) Exposure.resetSchedules();
+        var previous = config;
         config = next;
+        if (!previous.dimensions.equals(next.dimensions)) WardSystem.dimensionsChanged(previous.dimensions);
     }
 
     private static void tick(MinecraftServer server) {
@@ -52,17 +54,18 @@ public final class WhiteHour implements ModInitializer {
         var players = server.getPlayerList().getPlayers();
         boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);
-        if (changed) announce(server);
-        if (!players.isEmpty() && weather.warnAnimals(config)) AnimalWarning.warn(players, weather.windSeed);
-        if (activeTicks() % 5 == 0) {
-            for (var player : players) Exposure.update(player, 5);
+        int elapsed = activeTicks() % 5 == 0 ? 5 : 0;
+        if (changed) announce(server, elapsed);
+        else if (elapsed > 0) {
+            for (var player : players) Exposure.update(player, elapsed);
         }
+        if (!players.isEmpty() && weather.warnAnimals()) AnimalWarning.warn(players, weather.windSeed);
     }
 
-    static void announce(MinecraftServer server) {
+    static void announce(MinecraftServer server, int elapsed) {
         if (weather.phase == Phase.WARNING || weather.phase == Phase.RETREAT) WardSystem.warn(server);
         for (var player : server.getPlayerList().getPlayers()) {
-            Exposure.update(player, 0);
+            Exposure.update(player, elapsed);
             if (enabled(player.level())) player.sendOverlayMessage(Component.translatable("whitehour.phase." + phase()));
         }
     }
@@ -76,7 +79,7 @@ public final class WhiteHour implements ModInitializer {
     public static boolean enabled(Level level) { return config.dimensions.contains(level.dimension().identifier().toString()); }
     public static long activeTicks() { return weather == null ? 0 : weather.activeTicks; }
     public static long clearTicks() { return weather == null ? 0 : weather.clearTicks; }
-    public static float mistStrength() { return weather == null ? 0 : weather.strength(config); }
+    public static float mistStrength() { return weather == null ? 0 : weather.strength(); }
     public static boolean clearWeather() { return weather != null && weather.phase == Phase.CLEAR; }
     public static int ceiling() { return weather == null ? config.ceiling : weather.ceiling; }
     public static int denseBelow() { return weather == null ? config.denseBelow : weather.denseBelow; }

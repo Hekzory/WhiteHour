@@ -23,11 +23,13 @@ final class WardCharge {
         return deadline >= 0 && clearTicks >= deadline;
     }
 
-    int update(boolean supported, long clearTicks, int preparationSeconds, boolean clear) {
+    int update(boolean supported, boolean enabled, long clearTicks, int preparationSeconds, boolean clear) {
         if (!supported) {
             deadline = -1;
             return IDLE;
         }
+        // A disabled dimension hides the field but keeps existing deadlines like an unloaded chunk.
+        if (!enabled) return IDLE;
         if (deadline < 0) {
             // Even instant preparation cannot start in the middle of a wave.
             deadline = clearTicks + Math.max(clear ? 0 : 1, preparationSeconds * 20L);

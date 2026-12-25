@@ -13,14 +13,17 @@ import dev.hekzory.whitehour.world.WardLanternItem;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -126,6 +129,38 @@ abstract class FixedSprites {
             target = "Lnet/minecraft/client/renderer/texture/SpriteContents$AnimationState;subFrame:I"))
     private int noInterpolation(SpriteContents.AnimationState sprite) {
         return 0;
+    }
+}
+
+// Item models sample the live world before FixedClock runs. Pin the combined
+// tick, partial tick and item seed, leaving the flame geometry and tint intact.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.render.InstrumentPart", remap = false)
+abstract class FixedFlame {
+    @ModifyVariable(method = "*", at = @At("STORE"), name = "t", allow = 1)
+    private float flameTime(float time) {
+        return 12600 % 1200;
+    }
+
+    // Older models predate signalling. Keep the live tick paired with FixedSignal.
+    @ModifyArg(method = "*", at = @At(value = "INVOKE",
+            target = "Ldev/hekzory/whitehour/world/WardLanternItem$Signal;pulse(JF)F"), index = 1, require = 0, allow = 1)
+    private float signalFraction(float partialTick) {
+        return 0;
+    }
+}
+
+// A teleport sets the look direction but can leave the torso turned. Fix both
+// interpolation endpoints before the light sampler and the avatar read them.
+@Mixin(RemotePlayer.class)
+abstract class FixedWalker {
+    @Inject(method = "tick", at = @At("TAIL"))
+    private void faceObserver(CallbackInfo info) {
+        var player = (RemotePlayer) (Object) this;
+        if (!player.getGameProfile().name().equals("Walker")) return;
+        player.yBodyRotO = player.yBodyRot = 180;
+        player.yHeadRotO = player.yHeadRot = 180;
+        player.walkAnimation.stop();
     }
 }
 

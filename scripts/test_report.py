@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from functools import partial
 from io import StringIO
 from itertools import pairwise
 from pathlib import Path
@@ -163,13 +164,38 @@ class ComparisonTests(unittest.TestCase):
             delta = [round(end[key] - start[key], 5) for key in ("x", "y", "z", "yaw", "pitch")]
             self.assertEqual(delta, expected[i // 20])
 
+    def test_warning_sweep_starts_fresh_after_shore_and_only_advances(self):
+        for patterns in (False, True):
+            with self.subTest(patterns=patterns):
+                commands = []
+
+                def check(command, *args, **kwargs):
+                    if command.startswith("whitehour "):
+                        commands.append(command)
+
+                def shot(name):
+                    if name.startswith("warning_"):
+                        pose = json.loads((self.folder / "pose.json").read_text())
+                        self.assertEqual(commands[-1], f"whitehour time {round(86400 * (1 - pose['warning']))}")
+
+                benchmark.shore(check, patterns, shot)
+                self.assertEqual(commands[-1], "whitehour time 21600")
+                commands.clear()
+                motion.capture(self.folder, check, shot, partial(benchmark.set_phase, check, patterns))
+                warning = commands[:commands.index("whitehour phase retreat")]
+                expected = ["whitehour phase warning"]
+                if patterns:
+                    expected.append("whitehour pattern normal 0")
+                expected.extend(f"whitehour time {s}" for s in (79488, 64800, 50112, 36288, 21600, 6912))
+                self.assertEqual(warning, expected)
+
     def test_snow_and_crest_sweeps_keep_the_observer_over_the_same_spot(self):
         requests = []
 
         def shot(name):
             requests.append(json.loads((self.folder / "pose.json").read_text()))
 
-        motion.capture(self.folder, lambda *args, **kwargs: None, shot, lambda: None)
+        motion.capture(self.folder, lambda *args, **kwargs: None, shot, lambda **kwargs: None)
         views = {p["name"]: p for p in requests}
         flight = views["flight"]["path"]
         self.assertEqual(len(flight), motion.frame_count("flight"))

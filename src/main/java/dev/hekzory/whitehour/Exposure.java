@@ -9,17 +9,21 @@ import java.util.UUID;
 import java.util.random.RandomGenerator;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 
 import static dev.hekzory.whitehour.WhiteHour.*;
 
 final class Exposure {
     private static final Map<UUID, FogSnapshot> SENT = new HashMap<>();
+    private static final Map<UUID, Vec3> SURVEY_EYES = new HashMap<>();
     private static final Map<UUID, IllusionSchedule> SCHEDULES = new HashMap<>();
     private static final RandomGenerator RANDOM = RandomGenerator.getDefault();
 
     static void clear() {
         SENT.clear();
+        SURVEY_EYES.clear();
         resetSchedules();
     }
 
@@ -27,6 +31,7 @@ final class Exposure {
 
     static void forget(ServerPlayer player) {
         SENT.remove(player.getUUID());
+        SURVEY_EYES.remove(player.getUUID());
         SCHEDULES.remove(player.getUUID());
     }
 
@@ -41,15 +46,16 @@ final class Exposure {
         update(player, 0);
     }
 
-    static void update(ServerPlayer player, int elapsed) {
+    private static FogSnapshot sample(ServerPlayer player, int elapsed, boolean inspect) {
         UUID id = player.getUUID();
         var previous = SENT.get(id);
         var dimension = player.level().dimension().identifier();
         boolean changedLevel = previous == null || !dimension.equals(previous.dimension());
         boolean enabled = enabled(player.level()) && !player.isSpectator();
-        float strength = enabled ? weather.strength(config) : 0;
-        boolean low = strength > 0 && player.getY() < ceiling();
-        boolean shelter = low && WardSystem.sheltered(player);
+        float strength = enabled ? weather.strength() : 0;
+        boolean alive = player.isAlive();
+        boolean low = alive && strength > 0 && player.getY() < ceiling();
+        boolean shelter = low && WardSystem.sheltered(player, inspect);
         boolean ward = low && WardSystem.warded(player);
         float density = low && !shelter && !ward ? weather.density(player.getY()) : 0;
         float danger = weather.phase == Phase.WHITEOUT ? density * strength : 0;
@@ -57,54 +63,82 @@ final class Exposure {
         int recovery = ward ? config.lanternRecoverySeconds
                 : shelter ? config.shelterRecoverySeconds : config.highlandRecoverySeconds;
         var state = weather.players.getOrDefault(id, Weather.Traveller.NEW);
-        if (elapsed > 0 && (danger > 0 || state.confusion() > 0)) {
+        if (alive && elapsed > 0 && (danger > 0 || state.confusion() > 0)) {
             state = state.update(config, activeTicks(), danger, recovery, elapsed);
             weather.players.put(id, state);
             weather.setDirty();
         }
-        boolean refreshLights = changedLevel || previous.strength() == 0 || activeTicks() % 20 == 0
+        // Remember even an empty survey so a stationary gauge only scans once per second.
+        Vec3 eye = enabled && strength == 0 && WardSystem.surveying(player) ? player.getEyePosition() : null;
+        boolean moved = eye != null && !eye.equals(SURVEY_EYES.put(id, eye));
+        if (eye == null) SURVEY_EYES.remove(id);
+        boolean refreshLights = changedLevel || moved || activeTicks() % 20 == 0
+                || previous.phase() != weather.phase || (previous.strength() > 0) != (strength > 0)
                 || (previous.exposure() > 0) != (danger > 0);
-        // The gauge also works while building in clear weather. Stop sending
-        // positions as soon as the player puts it away and there is no mist.
-        var lights = strength == 0 && !WardSystem.surveying(player) ? List.<BlockPos>of()
+        var lights = strength == 0 && eye == null ? List.<BlockPos>of()
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
                 config.lanternRadius, lights, low && !ward ? WardSystem.opening(player) : null,
                 // The deadline stays constant between ordinary snapshots, including during clear weather.
-                enabled ? player.level().getGameTime() + weather.remaining : 0, enabled ? weather.phase.ticks(config) : 0,
-                enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress(config) : 0,
+                enabled ? player.level().getGameTime() + weather.remaining : 0, enabled ? weather.duration : 0,
+                enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress() : 0,
                 weather.pattern, weather.windSeed);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {
-            if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return;
+            if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return null;
             ServerPlayNetworking.send(player, value);
             SENT.put(id, value);
         }
-        if (changedLevel || weather.phase != Phase.WHITEOUT || !player.isAlive()) SCHEDULES.remove(id);
-        if (danger == 0) {
+        if (changedLevel || weather.phase != Phase.WHITEOUT || !alive) SCHEDULES.remove(id);
+        return value;
+    }
+
+    static void update(ServerPlayer player, int elapsed) {
+        var value = sample(player, elapsed, false);
+        if (value == null) return;
+        UUID id = player.getUUID();
+        if (value.exposure() == 0) {
             var schedule = SCHEDULES.get(id);
             if (schedule != null) schedule.shelter();
             return;
         }
-        if (elapsed > 0 && player.isAlive()) {
+        if (elapsed > 0) {
             var schedule = SCHEDULES.computeIfAbsent(id, key -> new IllusionSchedule());
             String cue = schedule.tick(config, weather.pattern, RANDOM, activeTicks(), elapsed, player.position(),
                     player.onGround() && !player.isPassenger(), value.disorientation(),
                     landmarks -> IllusionSite.survey(player, landmarks, ceiling()));
             if (cue != null && ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) {
-                // Keep the original slot and its cooldown. A failed placement never retries.
-                if (IllusionCue.visual(cue) && weather.drawLight(id, RANDOM)) cue = "wisp";
+                // Preserve the original figure's repeat history even when the light takes its slot.
+                if (IllusionCue.visual(cue) && weather.drawLight(id, RANDOM)) {
+                    cue = "wisp";
+                    schedule.reserveLight(activeTicks());
+                }
                 ServerPlayNetworking.send(player, new IllusionCue(cue));
             }
         }
     }
 
-    static boolean request(ServerPlayer player, String cue) {
-        if (!config.silhouettes && IllusionCue.visual(cue)) return false;
-        if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE)) return false;
-        var schedule = SCHEDULES.get(player.getUUID());
-        if (schedule != null) schedule.defer(config, weather.pattern, RANDOM, activeTicks(), cue);
+    private static Component failure(String reason, String fallback) {
+        return Component.translatableWithFallback("whitehour.event." + reason, fallback);
+    }
+
+    /** Send fresh conditions before a test cue, without advancing time or postponing cues on failure. */
+    static Component request(ServerPlayer player, String cue) {
+        if (!player.isAlive()) return failure("dead", "The player must respawn first.");
+        if (player.isSpectator()) return failure("spectator", "Spectators cannot receive illusions.");
+        if (!enabled(player.level())) return failure("dimension", "Mist is disabled in this dimension.");
+        if (weather.phase != Phase.WHITEOUT) return failure("phase", "Illusions require the whiteout phase.");
+        if (player.getY() >= ceiling()) return failure("high", "The player is above the mist.");
+        if (!config.silhouettes && IllusionCue.visual(cue)) return failure("disabled", "Visual illusions are disabled on the server.");
+        if (!ServerPlayNetworking.canSend(player, IllusionCue.TYPE))
+            return failure("client", "The client cannot receive illusions.");
+        var value = sample(player, 0, true);
+        if (value == null) return failure("client", "The client cannot receive illusions.");
+        if (value.sheltered()) return failure("shelter", "The player is sheltered.");
+        if (value.exposure() == 0) return failure("ward", "A ward lantern protects the player.");
+        var schedule = SCHEDULES.computeIfAbsent(player.getUUID(), key -> new IllusionSchedule());
+        schedule.defer(config, weather.pattern, RANDOM, activeTicks(), cue);
         ServerPlayNetworking.send(player, new IllusionCue(cue));
-        return true;
+        return null;
     }
 }

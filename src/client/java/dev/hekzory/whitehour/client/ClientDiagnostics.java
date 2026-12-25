@@ -5,6 +5,8 @@ import dev.hekzory.whitehour.WhiteHour;
 import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.illusion.XaeroMaps;
 import dev.hekzory.whitehour.render.FogRenderer;
+import dev.hekzory.whitehour.render.SodiumSupport;
+import dev.hekzory.whitehour.render.TerrainSections;
 import java.util.List;
 import java.util.Locale;
 import java.util.StringJoiner;
@@ -42,6 +44,13 @@ final class ClientDiagnostics {
                 RenderSystem.getDevice().getDeviceInfo().backendName(),
                 Component.translatable("whitehour.settings.quality." + ClientFog.quality())));
         source.sendFeedback(Component.translatable("whitehour.diagnostics.lights", renderer.wards(), renderer.lights()));
+        var terrain = TerrainSections.diagnostics();
+        var option = TerrainSections.SODIUM ? Component.literal("Sodium " + SodiumSupport.VERSION + " · Use Fog Occlusion")
+                : Component.translatable("whitehour.settings.title").append(" · ")
+                        .append(Component.translatable("whitehour.settings.fogOcclusion"));
+        source.sendFeedback(Component.translatable("whitehour.diagnostics.terrain", option,
+                Component.translatable("whitehour.terrain." + terrain.status().name().toLowerCase(Locale.ROOT)),
+                terrain.considered(), terrain.skipped()));
         var detected = new StringJoiner(", ").setEmptyValue("—");
         for (String id : OPTIONAL) {
             loader.getModContainer(id).ifPresent(mod -> detected.add(mod.getMetadata().getName()));

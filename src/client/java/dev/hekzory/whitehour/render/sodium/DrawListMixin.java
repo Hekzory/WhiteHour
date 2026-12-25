@@ -34,10 +34,16 @@ abstract class DrawListMixin implements TerrainSections.Region {
             TerrainSections.BACKDROP.include(view, region.getOriginX() + 16 * LocalSectionIndex.unpackX(index),
                     region.getOriginY() + 16 * LocalSectionIndex.unpackY(index),
                     region.getOriginZ() + 16 * LocalSectionIndex.unpackZ(index));
+            if (TerrainSections.BACKDROP.full()) return;
         }
     }
 
     @Override public void whitehour$prepare(MistHorizon.View view) {
+        // A previous frame may still have cached batches built from a filtered list.
+        if (view != null && TerrainSections.BACKDROP.full()) {
+            TerrainSections.count(sectionsWithGeometryCount, 0);
+            view = null;
+        }
         if (view == null && whitehour$count == -1) return;
         int kept = 0;
         boolean changed = false;

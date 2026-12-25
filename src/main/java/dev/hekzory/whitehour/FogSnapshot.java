@@ -30,6 +30,13 @@ public record FogSnapshot(Identifier dimension, int ceiling, int denseBelow, int
         }
     }
 
+    public float dial(long gameTime) {
+        if (phaseTicks == 0) return -1;
+        // A stretched transition can start partway through its sector.
+        if (phase == Phase.WARNING || phase == Phase.RETREAT) return (phase.ordinal() + progress) * 0.25f;
+        return InstrumentReadings.dial(phase, phaseTicks, phaseEndsAt - gameTime);
+    }
+
     private static boolean normalized(float n) { return n >= 0 && n <= 1; }
 
     @Override public Type<FogSnapshot> type() { return TYPE; }

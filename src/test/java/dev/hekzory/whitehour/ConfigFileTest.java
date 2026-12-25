@@ -39,6 +39,38 @@ class ConfigFileTest {
         assertEquals("auto", saved.getAsJsonObject("future").get("mode").getAsString());
     }
 
+    private static class Preferences {
+        int quality = 1;
+    }
+
+    @Test void clientPreservesEachDamagedFileAndCanSaveAgain(@TempDir Path temp) throws IOException {
+        var path = temp.resolve("client.json");
+        for (String invalid : new String[]{"", "{\"quality\":", "[]", "null", "{\"quality\":{}}"}) {
+            Files.writeString(path, invalid);
+            var load = ConfigFile.readClient(path, new Preferences());
+            assertFalse(load.unavailable());
+            assertEquals(invalid, Files.readString(load.backup()));
+            assertEquals(1, load.settings().quality);
+            assertEquals(1, JsonParser.parseString(Files.readString(path)).getAsJsonObject().get("quality").getAsInt());
+            load.settings().quality = 2;
+            ConfigFile.write(path, load.settings());
+            var saved = ConfigFile.readClient(path, new Preferences());
+            assertNull(saved.backup());
+            assertEquals(2, saved.settings().quality);
+        }
+        assertEquals("", Files.readString(temp.resolve("client.json.bad")));
+    }
+
+    @Test void clientLeavesInaccessiblePathsAlone(@TempDir Path temp) throws IOException {
+        var path = Files.createDirectory(temp.resolve("client.json"));
+        var load = ConfigFile.readClient(path, new Preferences());
+        assertTrue(load.unavailable());
+        assertNull(load.backup());
+        assertEquals(1, load.settings().quality);
+        assertTrue(Files.isDirectory(path));
+        assertThrows(IOException.class, () -> ConfigFile.write(path, load.settings()));
+    }
+
     @Test void refusesToReplaceDamagedSettings(@TempDir Path temp) throws IOException {
         var path = temp.resolve("client.json");
         for (String invalid : new String[]{"{", "[]", "null"}) {

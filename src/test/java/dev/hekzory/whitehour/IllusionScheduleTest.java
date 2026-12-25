@@ -78,6 +78,23 @@ class IllusionScheduleTest {
         }
     }
 
+    @Test void aWispCanFinishEvenInTheShortestDeepMistSlot() {
+        config.intervalSeconds = 5;
+        assertNull(tick(0, 0, 1));
+        schedule.defer(config, MistPattern.DEEP, new Random(9), 100, "pair");
+        schedule.reserveLight(100);
+        assertNull(tick(173, 0, 1));
+        assertNotNull(tick(175, 0, 1));
+        schedule.defer(config, MistPattern.DEEP, new Random(9), 200, "wisp");
+        assertNull(tick(273, 0, 1));
+        assertNotNull(tick(275, 0, 1));
+
+        config.intervalSeconds = 45;
+        schedule.defer(config, MistPattern.NORMAL, random, 300, "pair");
+        schedule.reserveLight(300);
+        assertNull(tick(375, 0, 1));
+    }
+
     @Test void anEchoThatFindsNoStopFallsBackOnlyOnce() {
         for (int t = 0; t < 220; t += 5) assertNull(tick(t, t / 5.0, 0.3f));
         assertEquals("rustle", tick(220, 44, 0.3f));

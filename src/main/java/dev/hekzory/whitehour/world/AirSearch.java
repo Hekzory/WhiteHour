@@ -144,7 +144,11 @@ final class AirSearch {
         boolean protectedAt(Route route, long now, int graceTicks) {
             if (route == Route.SEALED) lastSealed = now;
             if (route == Route.OPEN) lastSealed = -1;
-            return route == Route.SEALED || lastSealed >= 0 && now - lastSealed < graceTicks;
+            return route == Route.SEALED || remaining(now, graceTicks) > 0;
+        }
+
+        int remaining(long now, int graceTicks) {
+            return lastSealed < 0 ? 0 : (int) Math.max(0, graceTicks - (now - lastSealed));
         }
     }
 }

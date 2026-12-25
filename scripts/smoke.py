@@ -114,6 +114,18 @@ def exercise(directory, classpath):
         check("setblock 5 70 4 oak_trapdoor[facing=west,open=false]", "Changed the block")
         check("whitehour inspect 6 70 4", "ward=true")
 
+        # Existing charged and newly placed lamps must follow dimension changes without a chunk reload.
+        settings.write_text('{"preparationSeconds": 0, "dimensions": []}\n', encoding="utf-8")
+        check("whitehour reload", "White Hour · clear")
+        check("execute if block 4 70 4 whitehour:ward_lantern[stage=0]", "Test passed", retry=True)
+        check("setblock 6 69 4 stone_bricks", "Changed the block")
+        check("setblock 6 70 4 whitehour:ward_lantern", "Changed the block")
+        settings.write_text('{"preparationSeconds": 0, "visibilityBlocks": 30}\n', encoding="utf-8")
+        check("whitehour reload", "White Hour · clear")
+        for x in (4, 6):
+            check(f"execute if block {x} 70 4 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
+        check("setblock 6 70 4 air", "Changed the block")
+
         # A second field above the range of the standing lantern.
         check("setblock 4 85 4 chiseled_stone_bricks", "Changed the block")
         check("setblock 4 84 4 whitehour:ward_lantern[hanging=true]", "Changed the block")

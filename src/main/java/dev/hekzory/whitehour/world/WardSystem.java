@@ -73,8 +73,18 @@ public final class WardSystem {
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
             if (success) {
                 Shelter.clear();
-                LANTERNS.values().forEach(index -> index.values().forEach(set -> set.forEach(l -> schedule(l, 0))));
+                LANTERNS.values().forEach(WardSystem::recheck);
             }
+        });
+    }
+
+    private static void recheck(Map<Long, Set<WardLantern>> index) {
+        index.values().forEach(set -> set.forEach(lamp -> schedule(lamp, 0)));
+    }
+
+    public static void dimensionsChanged(List<String> previous) {
+        LANTERNS.forEach((level, index) -> {
+            if (previous.contains(level.dimension().identifier().toString()) != WhiteHour.enabled(level)) recheck(index);
         });
     }
 
@@ -145,7 +155,11 @@ public final class WardSystem {
     }
 
     public static boolean sheltered(ServerPlayer player) {
-        return Shelter.check(player, false);
+        return sheltered(player, false);
+    }
+
+    public static boolean sheltered(ServerPlayer player, boolean inspect) {
+        return Shelter.check(player, inspect);
     }
 
     /** Opening from the same search that established this player's protection. */

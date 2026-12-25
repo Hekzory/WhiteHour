@@ -3,8 +3,8 @@ package dev.hekzory.whitehour.illusion;
 import net.minecraft.world.phys.Vec3;
 
 /** One continuous arc with a soft entrance and exit. Never loops or pulses like a real signal. */
-record LightDrift(Vec3 origin, Vec3 drift) {
-    static final int TICKS = 74;
+public record LightDrift(Vec3 origin, Vec3 drift) {
+    public static final int TICKS = 74;
 
     private static double ease(double t) {
         t = Math.clamp(t, 0, 1);

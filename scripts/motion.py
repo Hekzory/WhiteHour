@@ -82,11 +82,14 @@ def capture(client, check, shot, set_phase):
     for i in range(STEPS):
         pose("turn", i, 84.5, 70.09375, 22.5, 15 + i * 20, 6)
 
-    # Shore left a one-day warning active. Hold the wind and camera still
-    # to show only the advancing front against the trunks and roadside lamps.
+    # Shore is already 75% through its warning. Extending the deadline
+    # preserves progress, so start a fresh warning before the first pose.
     for i, progress in enumerate((0.08, 0.25, 0.42, 0.58, 0.75, 0.92)):
         seconds = round(86400 * (1 - progress))
-        check(f"whitehour time {seconds}", f"{seconds}s")
+        if i == 0:
+            set_phase(warning_seconds=seconds)
+        else:
+            check(f"whitehour time {seconds}", f"{seconds}s")
         pose("warning", i, 0.5, 70, 0.5, 0, 5, warning=progress)
 
     # Look back across the water. Cover the old and new texture origins.

@@ -47,7 +47,7 @@ final class Exposure {
         var dimension = player.level().dimension().identifier();
         boolean changedLevel = previous == null || !dimension.equals(previous.dimension());
         boolean enabled = enabled(player.level()) && !player.isSpectator();
-        float strength = enabled ? weather.strength(config) : 0;
+        float strength = enabled ? weather.strength() : 0;
         boolean low = strength > 0 && player.getY() < ceiling();
         boolean shelter = low && WardSystem.sheltered(player);
         boolean ward = low && WardSystem.warded(player);
@@ -72,8 +72,8 @@ final class Exposure {
                 (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
                 config.lanternRadius, lights, low && !ward ? WardSystem.opening(player) : null,
                 // The deadline stays constant between ordinary snapshots, including during clear weather.
-                enabled ? player.level().getGameTime() + weather.remaining : 0, enabled ? weather.phase.ticks(config) : 0,
-                enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress(config) : 0,
+                enabled ? player.level().getGameTime() + weather.remaining : 0, enabled ? weather.duration : 0,
+                enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress() : 0,
                 weather.pattern, weather.windSeed);
         if (!value.equals(previous) || activeTicks() % 100 == 0) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return;

@@ -103,9 +103,7 @@ public final class FieldInstruments {
 
     static float dial() {
         var fog = ClientFog.current();
-        if (fog == null || fog.phaseTicks() == 0) return -1;
-        return InstrumentReadings.dial(fog.phase(), fog.phaseTicks(),
-                fog.phaseEndsAt() - Minecraft.getInstance().level.getGameTime());
+        return fog == null ? -1 : fog.dial(Minecraft.getInstance().level.getGameTime());
     }
 
     private void tick(Minecraft client) {

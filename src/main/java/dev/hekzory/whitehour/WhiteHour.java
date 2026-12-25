@@ -55,7 +55,7 @@ public final class WhiteHour implements ModInitializer {
         boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);
         if (changed) announce(server);
-        if (!players.isEmpty() && weather.warnAnimals(config)) AnimalWarning.warn(players, weather.windSeed);
+        if (!players.isEmpty() && weather.warnAnimals()) AnimalWarning.warn(players, weather.windSeed);
         if (activeTicks() % 5 == 0) {
             for (var player : players) Exposure.update(player, 5);
         }
@@ -78,7 +78,7 @@ public final class WhiteHour implements ModInitializer {
     public static boolean enabled(Level level) { return config.dimensions.contains(level.dimension().identifier().toString()); }
     public static long activeTicks() { return weather == null ? 0 : weather.activeTicks; }
     public static long clearTicks() { return weather == null ? 0 : weather.clearTicks; }
-    public static float mistStrength() { return weather == null ? 0 : weather.strength(config); }
+    public static float mistStrength() { return weather == null ? 0 : weather.strength(); }
     public static boolean clearWeather() { return weather != null && weather.phase == Phase.CLEAR; }
     public static int ceiling() { return weather == null ? config.ceiling : weather.ceiling; }
     public static int denseBelow() { return weather == null ? config.denseBelow : weather.denseBelow; }

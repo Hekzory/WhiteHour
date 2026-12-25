@@ -33,6 +33,11 @@ class FogSnapshotTest {
         }
     }
 
+    @Test void clockUsesTransitionProgressEvenAfterAnExtension() {
+        var snapshot = fog(50, MistPattern.NORMAL, 0);
+        assertEquals(0.4f, snapshot.dial(snapshot.phaseEndsAt() - snapshot.phaseTicks()), 1e-6);
+    }
+
     @Test void bothEndsRejectUnsupportedVisibility() {
         var config = new ServerConfig();
         assertEquals(50, config.visibilityBlocks);

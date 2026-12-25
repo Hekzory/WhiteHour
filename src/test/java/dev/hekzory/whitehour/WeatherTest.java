@@ -51,39 +51,86 @@ class WeatherTest {
     @Test void extendingWhiteoutOrReloadingKeepsItsRiseIndependentOfTheDeadline() {
         weather.enter(Phase.WHITEOUT, config);
         for (int i = 0; i < 200; i++) weather.tick(config, true);
-        float halfway = weather.strength(config);
+        float halfway = weather.strength();
         assertEquals(0.825f, halfway, 1e-6f);
         weather.setSecondsLeft(800);
-        assertEquals(halfway, weather.strength(config));
+        assertEquals(halfway, weather.strength());
         config.whiteoutSeconds = 600;
-        assertEquals(halfway, weather.strength(config));
+        assertEquals(halfway, weather.strength());
 
         var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow();
         var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
         for (int i = 0; i < 400; i++) copy.tick(config, false);
-        assertEquals(halfway, copy.strength(config));
+        assertEquals(halfway, copy.strength());
         assertEquals(16000, copy.remaining);
         for (int i = 0; i < 200; i++) copy.tick(config, true);
-        assertEquals(1, copy.strength(config));
+        assertEquals(1, copy.strength());
         copy.setSecondsLeft(86400);
-        assertEquals(1, copy.strength(config));
+        assertEquals(1, copy.strength());
         copy.enter(Phase.WHITEOUT, config);
-        assertEquals(0.65f, copy.strength(config));
+        assertEquals(0.65f, copy.strength());
         copy.setSecondsLeft(510);
-        assertEquals(1, copy.strength(config));
+        assertEquals(1, copy.strength());
     }
 
     @Test void olderSavesCanResumeAWhiteoutLongerThanTheCurrentConfiguration() {
         weather.enter(Phase.WHITEOUT, config);
         var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
         json.remove("rise_ticks");
+        json.remove("duration");
+        json.remove("transition_start");
         json.addProperty("remaining", 800 * 20);
         var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
-        assertEquals(0.65f, copy.strength(config));
+        assertEquals(0.65f, copy.strength());
         for (int i = 0; i < 400; i++) copy.tick(config, true);
-        assertEquals(1, copy.strength(config));
+        assertEquals(1, copy.strength());
         json.addProperty("remaining", 510 * 20);
-        assertEquals(1, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().strength(config));
+        assertEquals(1, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().strength());
+    }
+
+    @Test void transitionsKeepTheirPositionAcrossExtensionsReloadsAndRestarts() {
+        for (var phase : new Phase[]{Phase.WARNING, Phase.RETREAT}) {
+            var settings = new ServerConfig();
+            weather.enter(phase, settings);
+            weather.setSecondsLeft(60);
+            assertEquals(0.5f, weather.progress());
+            float halfway = weather.strength();
+            settings.warningSeconds = settings.retreatSeconds = 240;
+            assertEquals(halfway, weather.strength());
+            weather.setSecondsLeft(120);
+            assertEquals(halfway, weather.strength());
+            for (int tick = 0; tick < 1200; tick++) weather.tick(settings, true);
+            assertEquals(0.75f, weather.progress());
+            weather.setSecondsLeft(86400);
+            var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow();
+            var copy = Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
+            assertEquals(0.75f, copy.progress());
+            assertEquals(86400 * 20, copy.duration);
+            copy.setSecondsLeft(43200);
+            assertEquals(0.875f, copy.progress());
+            copy.enter(phase, settings);
+            assertEquals(240 * 20, copy.duration);
+            assertEquals(0, copy.progress());
+        }
+    }
+
+    @Test void shortWavesPeakBeforeRetreatEvenWhenExtendedMidRise() {
+        for (int seconds : new int[]{1, 10, 20, 720}) {
+            config.whiteoutSeconds = seconds;
+            weather.enter(Phase.WHITEOUT, config);
+            for (int i = 0; i < seconds * 10; i++) weather.tick(config, true);
+            float strength = weather.strength();
+            assertTrue(strength >= 0.825f && strength <= 1);
+            weather.setSecondsLeft(seconds + 1);
+            assertEquals(strength, weather.strength());
+            while (weather.remaining > 1) weather.tick(config, true);
+            assertEquals(1, weather.strength());
+            assertTrue(weather.tick(config, true));
+            assertEquals(1, weather.strength());
+            weather.enter(Phase.WHITEOUT, config);
+            while (weather.remaining > 1) weather.tick(config, true);
+            assertEquals(1, weather.strength());
+        }
     }
 
     @Test void wavePatternsHaveStableWeights() {
@@ -125,26 +172,26 @@ class WeatherTest {
     }
 
     @Test void warningFollowsConfiguredLengthAndDewOnlyFollowsANaturalRetreat() {
-        assertEquals(0, weather.progress(config));
+        assertEquals(0, weather.progress());
         config.warningSeconds = 16;
         weather.enter(Phase.WARNING, config);
         weather.remaining = 80;
-        assertEquals(0.75f, weather.progress(config));
+        assertEquals(0.75f, weather.progress());
         weather.enter(Phase.RETREAT, config);
         weather.remaining = 1;
         assertTrue(weather.tick(config, true));
-        assertEquals(1, weather.progress(config));
+        assertEquals(1, weather.progress());
         for (int i = 0; i < 1200; i++) weather.tick(config, true);
-        assertEquals(0.5f, weather.progress(config));
+        assertEquals(0.5f, weather.progress());
         var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
         var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
-        assertEquals(0.5f, copy.progress(config));
+        assertEquals(0.5f, copy.progress());
         for (int i = 0; i < 1200; i++) copy.tick(config, true);
-        assertEquals(0, copy.progress(config));
+        assertEquals(0, copy.progress());
         json.remove("cleared_at");
-        assertEquals(0, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().progress(config));
+        assertEquals(0, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().progress());
         weather.enter(Phase.CLEAR, config);
-        assertEquals(0, weather.progress(config));
+        assertEquals(0, weather.progress());
     }
 
     @Test void fixedCeilingAndSmoothDensity() {
@@ -157,26 +204,26 @@ class WeatherTest {
     }
 
     @Test void animalWarningOccursOnceEvenIfTheDeadlineMovesOrTheWorldReopens() {
-        assertFalse(weather.warnAnimals(config));
+        assertFalse(weather.warnAnimals());
         weather.enter(Phase.WARNING, config);
         weather.setSecondsLeft(16);
-        assertFalse(weather.warnAnimals(config));
+        assertFalse(weather.warnAnimals());
         weather.setSecondsLeft(15);
-        assertTrue(weather.warnAnimals(config));
+        assertTrue(weather.warnAnimals());
         weather.setSecondsLeft(45);
         weather.setSecondsLeft(12);
         var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
         var copy = Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
-        assertFalse(copy.warnAnimals(config));
+        assertFalse(copy.warnAnimals());
         saved.remove("animals_warned");
-        assertTrue(Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow().warnAnimals(config));
+        assertTrue(Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow().warnAnimals());
         copy.enter(Phase.WHITEOUT, config);
-        assertFalse(copy.warnAnimals(config));
+        assertFalse(copy.warnAnimals());
         config.warningSeconds = 4;
         copy.enter(Phase.WARNING, config);
-        assertFalse(copy.warnAnimals(config));
+        assertFalse(copy.warnAnimals());
         copy.setSecondsLeft(1);
-        assertTrue(copy.warnAnimals(config));
+        assertTrue(copy.warnAnimals());
     }
 
     @Test void onlyOneLightDrawPerTravellerPerWaveEvenWhenTheDrawMisses() {

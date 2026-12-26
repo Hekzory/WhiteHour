@@ -1,15 +1,17 @@
 {
   "parent": "whitehour:item/gauge_post",
-  "textures": { "glint": "minecraft:block/sea_lantern" },
   "elements": [
-    { "from": [5.45, 2.92, 5.45], "to": [10.55, 3.38, 10.55],
-      "light_emission": 15, "shade_direction_override": "up",
+    {
+      "from": [5.825, 2.95, 5.825],
+      "to": [10.175, 3.35, 10.175],
       "faces": {
-        "north": {"uv": [3, 5, 13, 6], "texture": "#glint"},
-        "south": {"uv": [3, 5, 13, 6], "texture": "#glint"},
-        "east": {"uv": [3, 5, 13, 6], "texture": "#glint"},
-        "west": {"uv": [3, 5, 13, 6], "texture": "#glint"}
-      }
+        "south": { "uv": [14.875, 6.875, 15, 7], "texture": "#body" },
+        "east": { "uv": [14.875, 6.875, 15, 7], "texture": "#body" },
+        "north": { "uv": [14.875, 6.875, 15, 7], "texture": "#body" },
+        "west": { "uv": [14.875, 6.875, 15, 7], "texture": "#body" }
+      },
+      "light_emission": 15,
+      "shade_direction_override": "up"
     }
   ]
 }

@@ -167,6 +167,17 @@ abstract class FixedApparition {
     }
 }
 
+// LocalLights samples the wisp on a client tick, before the render clock
+// is held. The number of ticks between two frames varies on software Vulkan.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.illusion.WanderingLight", remap = false)
+abstract class FixedWisp {
+    @ModifyVariable(method = "sample", at = @At("HEAD"), argsOnly = true)
+    private int sampleTime(int now) {
+        return Scenes.wispTime(now);
+    }
+}
+
 // Water and lantern sprites normally advance independently of the frozen
 // world clock. Keep all atlas tick and upload work, but sample one frame.
 @Mixin(SpriteContents.AnimationState.class)

@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.hekzory.capture.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["FrameHook", "CaptureCamera", "Uncapped", "SteadyObserver", "ObserveHud", "HoldWarning", "FixedCountdown", "FixedDial", "FixedClock", "FixedSprites", "FixedMouse", "FixedApparition", "FixedFlame", "FixedWalker", "FixedSignal", "TimeFog"],
+  "client": ["FrameHook", "CaptureCamera", "Uncapped", "SteadyObserver", "ObserveHud", "HoldWarning", "FixedCountdown", "FixedDial", "FixedClock", "FixedSprites", "FixedMouse", "FixedApparition", "FixedWisp", "FixedFlame", "FixedWalker", "FixedSignal", "TimeFog"],
   "injectors": {"defaultRequire": 1}
 }

@@ -376,6 +376,10 @@ public final class Scenes {
         return scene < NAMES.length && NAMES[scene].equals("companion_signal");
     }
 
+    public static int wispTime(int now) {
+        return scene < NAMES.length && NAMES[scene].equals("wisp") && age != null ? heldAge : now;
+    }
+
     public static void prepareRender(LevelRenderState level) {
         if (age != null) {
             try {

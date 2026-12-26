@@ -113,12 +113,27 @@ public final class Motion {
             return ClientFog.sheltered();
         }
         return switch (pose.name) {
+            // Coming back from the shore, the section queue can be empty
+            // before the two distant spruces arrive on the client's right.
+            case "warning_0" -> treeReady(game, -20, 32) && treeReady(game, -37, 45);
             case "dew" -> ClientFog.afterglow() > 0;
             case "treeline" -> game.level.hasChunk(-3, -5) && game.level.hasChunk(-3, -6)
                     && ClientFog.exposure() > 0;
             case "stairs", "glass" -> ClientFog.exposure() > 0;
             default -> true;
         };
+    }
+
+    private static boolean treeReady(Minecraft game, int x, int z) {
+        var renderer = game.levelRenderer;
+        var area = renderer.viewArea();
+        if (area == null || !game.level.hasChunk(x >> 4, z >> 4)) return false;
+        for (int y = 70; y <= 86; y += 16) {
+            var section = area.getRenderSectionAt(new BlockPos(x, y, z));
+            if (section == null || section.hasCompileTaskScheduled() || !section.getSectionMesh().hasRenderableLayers()
+                    || !renderer.visibleSections().contains(section)) return false;
+        }
+        return true;
     }
 
     private static void renderView(Minecraft game) {

@@ -48,11 +48,22 @@ def road(client, check, shot):
     # in consecutive renders, independent of server ticks and GPU speed.
     start = ROAD[0] | {"y": 70}
     check("tp Capture {x} {y} {z} {yaw} {pitch}".format(**start), "Teleported")
-    request(client, name="road", path=ROAD, **start)
+    request(client, name="road", continuous=True, path=ROAD, **start)
     shot(f"road_{len(ROAD) - 1}")
 
 
 def capture(client, check, shot, set_phase):
+    def sweep(route, y, views, *, anchor=0, warning=0, last=False):
+        # A horizontal sequence keeps the real player's eye height. The capture
+        # mod handles the camera, client ticks, visibility and all PNG writes.
+        path = [dict(x=float(x), z=float(z), yaw=yaw, pitch=pitch) for x, z, yaw, pitch in views]
+        if len(path) != frame_count(route):
+            raise ValueError(f"Incomplete sweep for {route}")
+        start = path[anchor] | {"y": y}
+        check("tp Capture {x} {y} {z} {yaw} {pitch}".format(**start), "Teleported")
+        request(client, name=route, path=path, warning=warning, last=last, **start)
+        shot(f"{route}_{len(path) - 1}")
+
     def pose(route, i, x, y, z, yaw, pitch, *, warning=0):
         # /tp centers integer X/Z arguments in a block. Retain the decimal
         # point so the position we request is also the one the client waits for.
@@ -65,22 +76,21 @@ def capture(client, check, shot, set_phase):
             if i:
                 check("ride Capture dismount", "stopped riding")
             check(f'summon spruce_boat {x} {y} {z} {{Tags:["skiff{i}"]}}', "Summoned")
-        check(f"tp Capture {x} {y} {z} {yaw} {pitch}", "Teleported")
+        # All warning stops share one observer, but each has a new server deadline.
+        if route != "warning" or i == 0:
+            check(f"tp Capture {x} {y} {z} {yaw} {pitch}", "Teleported")
         if boat:
             check(f"ride Capture mount @e[tag=skiff{i},limit=1]", "started riding")
         name = f"{route}_{i}"
-        request(client, name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning,
-                last=route == "stairs" and i == STEPS - 1)
+        request(client, name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning)
         shot(name)
 
     # The companion scene uses two extra wards on the way to this house.
     check("setblock 0 70 3 air", "Changed the block")
     check("setblock -2 70 23 air", "Changed the block")
     check("fill 84 70 12 84 70 30 lily_pad", "Successfully filled")
-    for i in range(STEPS):
-        pose("cliff", i, 84.5, 70.09375, 12.5 + 2 * i, 38, -5)
-    for i in range(STEPS):
-        pose("turn", i, 84.5, 70.09375, 22.5, 15 + i * 20, 6)
+    sweep("cliff", 70.09375, [(84.5, 12.5 + 2 * i, 38, -5) for i in range(STEPS)], warning=0.75)
+    sweep("turn", 70.09375, [(84.5, 22.5, 15 + i * 20, 6) for i in range(STEPS)], warning=0.75)
 
     # Shore is already 75% through its warning. Extending the deadline
     # preserves progress, so start a fresh warning before the first pose.
@@ -96,8 +106,7 @@ def capture(client, check, shot, set_phase):
     check("whitehour phase retreat", "retreat")
     check("whitehour time 1", "1s")
     check("whitehour status", "White Hour · clear", retry=True)
-    for i, z in enumerate((15.5, 15.95, 16.05, 16.5, 23.95, 24.05)):
-        pose("dew", i, 84.5, 70.09375, z, 180, 8)
+    sweep("dew", 70.09375, [(84.5, z, -180, 8) for z in (15.5, 15.95, 16.05, 16.5, 23.95, 24.05)])
 
     check("time set 12600", "12600")
     set_phase()
@@ -120,11 +129,12 @@ def capture(client, check, shot, set_phase):
     path = [start | {"y": height, "z": start["z"] - i * 2}
             for i, height in enumerate((105, 84, 78, 72, 85, 105))]
     check("tp Capture {x} {y} {z} {yaw} {pitch}".format(**start), "Teleported")
-    request(client, name="flight", path=path, **start)
+    request(client, name="flight", continuous=True, path=path, **start)
     shot(f"flight_{len(path) - 1}")
     check("time set 6000", "6000")
-    for i, z in enumerate((2.5, -3.5, -7.5, -12.5, -20.5, -32.5)):
-        pose("treeline", i, -39.5, 70, z, 180, -10)
+    # Keep the distant tower and both ends of the track inside the client chunk window.
+    sweep("treeline", 70, [(-39.5, z, -180, -10) for z in (2.5, -3.5, -7.5, -12.5, -20.5, -32.5)],
+          anchor=3)
     check("whitehour stop", "White Hour · clear")
 
     # Restore the original roadside light removed for the companion shot.
@@ -153,8 +163,7 @@ def capture(client, check, shot, set_phase):
     check("item replace block 0 70 -6 container.0 with cobblestone 32", "Replaced")
     check("item replace block 0 70 -6 container.1 with coal 4", "Replaced")
     check("execute if block 0 70 -6 furnace[lit=true]", "Test passed", retry=True)
-    for i in range(STEPS):
-        pose("glass", i, -3.5 + i, 70, 2.5, 180, 1)
+    sweep("glass", 70, [(-3.5 + i, 2.5, -180, 1) for i in range(STEPS)])
 
     for i in range(STEPS):
         pose("hearth", i, -1.5 + 0.6 * i, 70, -9.5, -12 + 6 * i, 6)
@@ -180,8 +189,7 @@ def capture(client, check, shot, set_phase):
     check("fill -36 70 -14 -4 70 34 snow replace air", "Successfully filled")
     for x, z in ((-7, 6), (-8, 18), (-20, 32)):
         check(f"fill {x-3} 70 {z-3} {x+3} 70 {z+3} air replace snow", "Successfully filled")
-    for i, pitch in enumerate((48, 34, 15, 0, -26, -42)):
-        pose("snow", i, -13.5, 70, 0.5, 0, pitch)
+    sweep("snow", 70, [(-13.5, 0.5, 0, pitch) for pitch in (48, 34, 15, 0, -26, -42)])
 
     # Keep the horizon in view from just above the ceiling to high overhead.
     for i, y in enumerate((96, 98, 102, 108, 116, 128)):
@@ -194,5 +202,4 @@ def capture(client, check, shot, set_phase):
     for i in range(3):
         check(f"fill 24 70 {14+i} 30 {70+i} {14+i} spruce_stairs[facing=south]", "Successfully filled")
     check("fill 24 70 17 30 72 22 spruce_planks", "Successfully filled")
-    for i in range(STEPS):
-        pose("stairs", i, 27.5, 70, 0.5, 0, -4)
+    sweep("stairs", 70, [(27.5, 0.5, 0, -4)] * STEPS, last=True)

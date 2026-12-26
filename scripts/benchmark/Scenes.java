@@ -331,6 +331,11 @@ public final class Scenes {
         Illusions.clear();
     }
 
+    // Sample one departing figure at ages 10, 20, ..., 60 on its original trail.
+    static void advanceEncounter() {
+        heldAge += 10;
+    }
+
     static void stageEncounter(String name) throws ReflectiveOperationException {
         boolean passerby = name.equals("passerby");
         boolean wisp = name.equals("wisp");
@@ -343,8 +348,8 @@ public final class Scenes {
         }
         if (passerby || wisp) ((RandomSource) field("RANDOM").get(null)).setSeed(681);
         age = field("time");
-        boolean stairs = name.startsWith("stairs_");
-        int encounterAge = stairs ? 10 + 10 * Integer.parseInt(name.substring(7)) : (passerby ? 23 : wisp ? 35 : 15);
+        boolean stairs = name.equals("stairs");
+        int encounterAge = stairs ? 10 : (passerby ? 23 : wisp ? 35 : 15);
         Illusions.trigger(passerby || wisp ? name : stairs ? "departing" : "silhouette");
         heldAge = age.getInt(null) + encounterAge;
         if (BASELINE && stairs && active.get(null) == null) {

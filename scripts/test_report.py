@@ -245,6 +245,40 @@ class ComparisonTests(unittest.TestCase):
                 expected.extend(f"whitehour time {s}" for s in (79488, 64800, 50112, 36288, 21600, 6912))
                 self.assertEqual(warning, expected)
 
+    def test_camera_paths_preserve_every_stop_and_real_player_checks(self):
+        teleports, requests, frames = [], [], []
+
+        def check(command, *args, **kwargs):
+            if command.startswith("tp Capture "):
+                teleports.append(command)
+
+        def shot(marker):
+            pose = json.loads((self.folder / "pose.json").read_text())
+            name = pose["name"]
+            requests.append(pose)
+            if "path" in pose:
+                self.assertEqual(len(pose["path"]), motion.frame_count(name))
+                self.assertEqual(pose.get("continuous", False), name in ("road", "flight"))
+                frames.extend(f"{name}_{i}" for i in range(len(pose["path"])))
+            else:
+                frames.append(name)
+            self.assertEqual(marker, frames[-1])
+
+        motion.capture(self.folder, check, shot, lambda **kwargs: None)
+        self.assertCountEqual(frames, [f"{name}_{i}" for name in motion.ROUTES for i in range(motion.frame_count(name))])
+        self.assertEqual(len(frames), 151)
+        self.assertEqual(len(requests), 51)
+        self.assertEqual(len(teleports), 46)
+        self.assertEqual(teleports.count("tp Capture 0.5 70 0.5 0 5"), 1)
+        paths = {p["name"]: p for p in requests if "path" in p}
+        self.assertEqual(set(paths), {"road", "flight", "treeline", "turn", "cliff", "dew", "glass", "snow", "stairs"})
+        for name in ("dew", "cliff", "turn"):
+            self.assertEqual(paths[name]["y"], 70.09375)
+        for pose in requests:
+            if "path" not in pose:
+                self.assertEqual(pose["boat"], pose["name"].startswith("boat_"))
+                self.assertIn("tp Capture {x} {y} {z} {yaw} {pitch}".format(**pose), teleports)
+
     def test_snow_and_crest_sweeps_keep_the_observer_over_the_same_spot(self):
         requests = []
 
@@ -257,14 +291,15 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(len(flight), motion.frame_count("flight"))
         self.assertGreater(min(flight[0]["y"], flight[-1]["y"]), 96)
         self.assertLess(min(view["y"] for view in flight), 80)
-        distances = [views[f"treeline_{i}"]["z"] + 71.5 for i in range(motion.frame_count("treeline"))]
+        self.assertEqual(views["treeline"]["z"], -12.5)
+        distances = [p["z"] + 71.5 for p in views["treeline"]["path"]]
         self.assertIn(64, distances)
         self.assertTrue(all(a > b for a, b in pairwise(distances)))
         self.assertLess(distances[-1], 40)
-        snow = [views[f"snow_{i}"] for i in range(motion.frame_count("snow"))]
+        snow = views["snow"]["path"]
         crest = [views[f"crest_{i}"] for i in range(motion.frame_count("crest"))]
         self.assertEqual(len({(p["x"], p["z"], p["yaw"]) for p in snow + crest}), 1)
-        self.assertEqual(len({p["y"] for p in snow}), 1)
+        self.assertEqual(views["snow"]["y"], 70)
         self.assertGreaterEqual(snow[0]["pitch"], 40)
         self.assertLessEqual(snow[-1]["pitch"], -35)
         self.assertTrue(all(a["pitch"] > b["pitch"] for a, b in pairwise(snow)))

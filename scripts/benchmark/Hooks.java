@@ -40,14 +40,14 @@ abstract class FrameHook {
 }
 
 @Mixin(Camera.class)
-abstract class RoadCamera {
+abstract class CaptureCamera {
     @Shadow protected abstract void setPosition(double x, double y, double z);
     @Shadow protected abstract void setRotation(float yaw, float pitch);
 
     // Move the real camera before frustum culling and render state extraction.
     // The test player stays put. No server corrections or tick interpolation.
     @Inject(method = "alignWithEntity", at = @At("RETURN"))
-    private void followRoad(float tick, CallbackInfo info) {
+    private void followPath(float tick, CallbackInfo info) {
         var view = Motion.view();
         if (view == null) return;
         setPosition(view.x(), view.y(), view.z());
@@ -70,7 +70,7 @@ abstract class SteadyObserver {
     // otherwise see denser fog at the end of the same three-second path.
     @Inject(method = "disorientation", at = @At("HEAD"), cancellable = true)
     private static void freshAir(CallbackInfoReturnable<Float> result) {
-        if (Motion.view() != null) result.setReturnValue(0f);
+        if (Motion.continuous()) result.setReturnValue(0f);
     }
 }
 

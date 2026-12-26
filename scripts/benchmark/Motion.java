@@ -5,24 +5,29 @@ import dev.hekzory.whitehour.client.ClientFog;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 
-/** Untimed poses and continuous camera paths. Each request is published by atomic rename. */
+/** Untimed player poses, stepped camera sweeps and continuous camera paths. */
 public final class Motion {
     private static final Path REQUEST = Path.of("pose.json");
     public record View(double x, double y, double z, float yaw, float pitch) {}
     private record Pose(String name, double x, double y, double z, float yaw, float pitch,
-                        boolean boat, float warning, boolean last, View[] path) {}
+                        boolean boat, float warning, boolean last, boolean continuous, View[] path) {}
     private static Pose pose;
     private static int frame = -1;
     private static int settled;
+    private static int eyeTick;
     private static long since;
     private static long requested;
+    private static final AtomicInteger remaining = new AtomicInteger();
+    private static volatile IOException failure;
     private static boolean saving;
     private static volatile boolean saved;
+    private static Path terminal;
 
     private Motion() {}
 
@@ -30,89 +35,164 @@ public final class Motion {
         return frame < 0 ? null : pose.path[frame];
     }
 
+    public static boolean continuous() {
+        return frame >= 0 && pose.continuous;
+    }
+
     static void frame(Minecraft game) throws IOException, ReflectiveOperationException {
+        if (failure != null) throw failure;
         if (saving) {
-            if (saved) {
-                if (pose.last) game.stop();
-                saved = saving = false;
-                pose = null;
-                Scenes.releaseEncounter();
-            }
-            return;
-        }
-        if (frame >= 0) {
-            // Validate what the renderer actually saw. A stalled camera or a
-            // moving clock would invalidate the comparison on both revisions.
-            var level = game.gameRenderer.gameRenderState().levelRenderState;
-            var camera = level.cameraRenderState;
-            var expected = view();
-            if (camera.pos.distanceToSqr(expected.x, expected.y, expected.z) > 1e-8
-                    || camera.yRot != expected.yaw || camera.xRot != expected.pitch
-                    || level.gameTime != 12600 || level.worldPartialTicks != 0
-                    || ClientFog.strength() < Math.nextDown(1f) || ClientFog.windSeed() != 0) {
-                throw new IllegalStateException("Unexpected camera or wind at " + pose.name + " frame " + frame);
-            }
-            String name = pose.name + "_" + frame;
-            boolean done = ++frame == pose.path.length;
-            if (done) frame = -1;
-            capture(game, name, done);
-            return;
+            if (!saved) return;
+            if (pose.last) game.stop();
+            saved = saving = false;
+            pose = null;
+            Scenes.releaseEncounter();
         }
         if (pose == null) {
             if (!Files.isRegularFile(REQUEST)) return;
             pose = new Gson().fromJson(Files.readString(REQUEST), Pose.class);
             Files.delete(REQUEST);
-            if (pose.name.startsWith("stairs_")) game.options.fov().set(38);
+            remaining.set(pose.path == null ? 1 : pose.path.length);
+            if (pose.name.equals("stairs")) game.options.fov().set(38);
             settled = 0;
             since = 0;
             requested = System.nanoTime();
         }
         var p = game.player;
-        if (p == null || game.level == null || game.gui.screen() != null) return;
         if (System.nanoTime() - requested > 60_000_000_000L) {
-            throw new IllegalStateException("Could not reach " + pose + " at " + p.position()
-                    + ", yaw " + p.getYRot() + ", pitch " + p.getXRot() + ", passenger " + p.isPassenger());
+            throw new IllegalStateException("Could not reach " + pose.name + " frame " + frame
+                    + " at " + (p == null ? "no player" : p.position() + ", yaw " + p.getYRot()
+                    + ", pitch " + p.getXRot() + ", passenger " + p.isPassenger()) + ", camera " + view()
+                    + ", strength " + ClientFog.strength() + ", warning " + ClientFog.warningProgress());
+        }
+        if (p == null || game.level == null || game.gui.screen() != null) return;
+        if (frame >= 0) {
+            renderView(game);
+            return;
         }
         if (Math.abs(p.getX() - pose.x) > 0.06 || Math.abs(p.getZ() - pose.z) > 0.06
                 || (pose.boat ? !p.isPassenger() : Math.abs(p.getY() - pose.y) > 0.06)
                 || Math.abs(Mth.wrapDegrees(p.getYRot() - pose.yaw)) > 1 || Math.abs(p.getXRot() - pose.pitch) > 1
-                || !game.levelRenderer.hasRenderedAllSections()) {
+                || !game.levelRenderer.hasRenderedAllSections() || !environmentReady(game)) {
             settled = 0;
             return;
         }
-        if (pose.warning > 0 && (Math.abs(ClientFog.warningProgress() - pose.warning) > 0.001f
-                || Math.abs(ClientFog.strength() - 0.65f * pose.warning) > 0.005f)) return;
-        // The server refreshes nearby lights once per second. Wait for the
-        // new ward list after teleporting back from the shore.
-        if (pose.name.startsWith("approach_") && (ClientFog.strength() < 0.99f
-                || !ClientFog.lanterns().contains(new BlockPos(4, 73, 17)))) return;
-        if (pose.name.startsWith("dew") && ClientFog.afterglow() <= 0) return;
-        if (pose.path != null && (ClientFog.strength() < Math.nextDown(1f) || ClientFog.exposure() <= 0
-                || !ClientFog.lanterns().isEmpty())) return;
-        if ((pose.name.startsWith("hearth_") || pose.name.equals("door_4") || pose.name.equals("door_5"))
-                && !ClientFog.sheltered()) return;
-        if ((pose.name.startsWith("stairs_") || pose.name.startsWith("glass_")) && ClientFog.exposure() <= 0) return;
-        if (since == 0) {
-            since = System.nanoTime();
-            if (pose.name.startsWith("stairs")) Scenes.stageEncounter(pose.name);
+        if (since == 0) since = System.nanoTime();
+        if (pose.name.startsWith("warning_")) {
+            // The camera stays on the road. Only the deadline and its
+            // smoothed client strength change between successive stops.
+            if (++settled < 2) return;
+        } else if (++settled < 6 || System.nanoTime() - since < 500_000_000L) return;
+        if (pose.path == null) {
+            capture(game, pose.name, true);
+            return;
         }
-        if (++settled < 6 || System.nanoTime() - since < 500_000_000L) return;
-        if (pose.path != null) frame = 0;
-        else capture(game, pose.name, true);
+        if (!pose.continuous) {
+            // The actor stays at the anchor. All stops share its real eye
+            // height, including the fractional support height on lily pads.
+            for (int i = 0; i < pose.path.length; i++) {
+                View stop = pose.path[i];
+                pose.path[i] = new View(stop.x, p.getEyeY(), stop.z, stop.yaw, stop.pitch);
+            }
+        }
+        if (pose.name.equals("stairs")) Scenes.stageEncounter("stairs");
+        settled = 0;
+        frame = 0;
     }
 
-    // Queue one screenshot per render. Only the last needs to wait for
-    // readback before we accept another request.
+    private static boolean environmentReady(Minecraft game) {
+        if (pose.warning > 0 && (Math.abs(ClientFog.warningProgress() - pose.warning) > 0.001f
+                || Math.abs(ClientFog.strength() - 0.65f * ClientFog.warningProgress()) > 0.00015f)) return false;
+        if (pose.continuous) return ClientFog.strength() >= Math.nextDown(1f)
+                && ClientFog.exposure() > 0 && ClientFog.lanterns().isEmpty() && ClientFog.windSeed() == 0;
+        // The server refreshes nearby lights once per second. Wait for the
+        // new ward list after teleporting back from the shore.
+        if (pose.name.startsWith("approach_")) return ClientFog.strength() >= 0.99f
+                && ClientFog.lanterns().contains(new BlockPos(4, 73, 17));
+        if (pose.name.startsWith("hearth_") || pose.name.equals("door_4") || pose.name.equals("door_5")) {
+            return ClientFog.sheltered();
+        }
+        return switch (pose.name) {
+            // Coming back from the shore, the section queue can be empty
+            // before the two distant spruces arrive on the client's right.
+            case "warning_0" -> treeReady(game, -20, 32) && treeReady(game, -37, 45);
+            case "dew" -> ClientFog.afterglow() > 0;
+            case "treeline" -> game.level.hasChunk(-3, -5) && game.level.hasChunk(-3, -6)
+                    && ClientFog.exposure() > 0;
+            case "stairs", "glass" -> ClientFog.exposure() > 0;
+            default -> true;
+        };
+    }
+
+    private static boolean treeReady(Minecraft game, int x, int z) {
+        var renderer = game.levelRenderer;
+        var area = renderer.viewArea();
+        if (area == null || !game.level.hasChunk(x >> 4, z >> 4)) return false;
+        for (int y = 70; y <= 86; y += 16) {
+            var section = area.getRenderSectionAt(new BlockPos(x, y, z));
+            if (section == null || section.hasCompileTaskScheduled() || !section.getSectionMesh().hasRenderableLayers()
+                    || !renderer.visibleSections().contains(section)) return false;
+        }
+        return true;
+    }
+
+    private static void renderView(Minecraft game) {
+        var level = game.gameRenderer.gameRenderState().levelRenderState;
+        var camera = level.cameraRenderState;
+        var expected = view();
+        if (camera.pos.distanceToSqr(expected.x, expected.y, expected.z) > 1e-8
+                || camera.yRot != expected.yaw || camera.xRot != expected.pitch
+                || level.gameTime != 12600 || level.worldPartialTicks != 0) {
+            throw new IllegalStateException("Unexpected camera or clock at " + pose.name + " frame " + frame);
+        }
+        if (pose.continuous) {
+            // Never insert extra renders in the road or flight sequences.
+            if (!environmentReady(game)) throw new IllegalStateException("Unstable wind at " + pose.name);
+        } else {
+            if (!game.level.hasChunk(camera.blockPos.getX() >> 4, camera.blockPos.getZ() >> 4)
+                    || !game.levelRenderer.hasRenderedAllSections() || !environmentReady(game)) {
+                settled = 0;
+                return;
+            }
+            // Atmosphere.tick samples the last rendered eye. Wait for that
+            // tick after a move and for a full light scan at the windows.
+            if (settled++ == 0) {
+                eyeTick = game.player.tickCount;
+                return;
+            }
+            int ticks = switch (pose.name) {
+                case "glass" -> 6;
+                case "treeline", "cliff", "dew" -> 1;
+                default -> 0;
+            };
+            if (game.player.tickCount - eyeTick < ticks) return;
+        }
+        String name = pose.name + "_" + frame;
+        boolean done = ++frame == pose.path.length;
+        if (done) frame = -1;
+        else if (pose.name.equals("stairs")) Scenes.advanceEncounter();
+        settled = 0;
+        requested = System.nanoTime();
+        capture(game, name, done);
+    }
+
     private static void capture(Minecraft game, String name, boolean last) {
+        Path output = Path.of(name + ".png");
         saving = last;
-        String filename = name + ".png";
+        if (last) terminal = output;
         Screenshot.takeScreenshot(game.gameRenderer.mainRenderTarget(), image -> {
             try (image) {
-                image.writeToFile(Path.of(filename + ".part"));
-                Files.move(Path.of(filename + ".part"), Path.of(filename));
-                if (last) saved = true;
+                Path part = Path.of(output + ".part");
+                image.writeToFile(part);
+                if (!last) Files.move(part, output);
+                // Readbacks may finish out of order. Only publish the final
+                // marker once every PNG in this request is on disk.
+                if (remaining.decrementAndGet() == 0) {
+                    Files.move(Path.of(terminal + ".part"), terminal);
+                    saved = true;
+                }
             } catch (IOException error) {
-                throw new java.io.UncheckedIOException(error);
+                failure = error;
             }
         });
     }

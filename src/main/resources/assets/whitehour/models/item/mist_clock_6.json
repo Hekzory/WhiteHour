@@ -1,6 +1,3 @@
 {
-  "parent": "whitehour:item/mist_clock",
-  "textures": {
-    "layer0": "whitehour:item/mist_clock_6"
-  }
+  "parent": "whitehour:item/mist_clock"
 }

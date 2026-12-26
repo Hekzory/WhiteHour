@@ -97,6 +97,8 @@ jobs:
           base_jar=$(find base/build/libs -maxdepth 1 -name 'whitehour-*.jar' ! -name '*-sources.jar')
           test -f "$base_jar"
           xvfb-run -a -s '-screen 0 1280x720x24 +extension GLX' /usr/bin/python3 scripts/benchmark.py "$base_jar"
+      - name: Compare pixels and assemble report
+        run: |
           /usr/bin/python3 scripts/report.py build/comparison
           cat build/comparison/report/report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Save captures, frame samples and visual comparisons
@@ -105,6 +107,7 @@ jobs:
         with:
           name: whitehour-comparison
           path: build/comparison/
+          compression-level: 0  # Almost all bytes are already compressed PNGs.
           retention-days: 7
           if-no-files-found: error
 

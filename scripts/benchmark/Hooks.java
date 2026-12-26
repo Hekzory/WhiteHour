@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -39,14 +40,14 @@ abstract class FrameHook {
 }
 
 @Mixin(Camera.class)
-abstract class RoadCamera {
+abstract class CaptureCamera {
     @Shadow protected abstract void setPosition(double x, double y, double z);
     @Shadow protected abstract void setRotation(float yaw, float pitch);
 
     // Move the real camera before frustum culling and render state extraction.
     // The test player stays put. No server corrections or tick interpolation.
     @Inject(method = "alignWithEntity", at = @At("RETURN"))
-    private void followRoad(float tick, CallbackInfo info) {
+    private void followPath(float tick, CallbackInfo info) {
         var view = Motion.view();
         if (view == null) return;
         setPosition(view.x(), view.y(), view.z());
@@ -69,7 +70,58 @@ abstract class SteadyObserver {
     // otherwise see denser fog at the end of the same three-second path.
     @Inject(method = "disorientation", at = @At("HEAD"), cancellable = true)
     private static void freshAir(CallbackInfoReturnable<Float> result) {
-        if (Motion.view() != null) result.setReturnValue(0f);
+        if (Motion.continuous()) result.setReturnValue(0f);
+    }
+}
+
+// These targets are absent on builds before the contextual HUD.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.client.ReadingHud", remap = false)
+abstract class ObserveHud {
+    // Called only after visibility, Jade suppression and opacity checks.
+    @Inject(method = "anchor", at = @At("HEAD"))
+    private static void visible(Minecraft client, @Coerce Object reading, int width, int height, int w, int h,
+                                CallbackInfoReturnable<?> result) {
+        Scenes.drewHud(reading != null);
+    }
+}
+
+// The first warning may compile shaders on software Vulkan. Keep the
+// real notification at full opacity while waiting for the rendered pose.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.client.Notices", remap = false)
+abstract class HoldWarning {
+    @Shadow private int tick;
+    @Shadow private int start;
+    @Shadow abstract boolean active();
+
+    @Inject(method = "advance", at = @At("HEAD"), cancellable = true)
+    private void hold(long now, CallbackInfo info) {
+        if (Scenes.warning() && active() && tick - start >= 4) info.cancel();
+    }
+}
+
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.InstrumentReading", remap = false)
+abstract class FixedCountdown {
+    @Shadow public abstract long deadline();
+
+    // Keep the actual formatter and server deadline. Sample the same remaining time.
+    @ModifyVariable(method = "secondsLeft", at = @At("HEAD"), argsOnly = true)
+    private long sampleTime(long now) {
+        return deadline() - 20L * (Scenes.clockWarning() ? 45 : 405);
+    }
+}
+
+// The client reads its clock before the renderer's fixed game time is applied.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.render.FieldInstruments", remap = false)
+abstract class FixedDial {
+    @ModifyArg(method = "dial", at = @At(value = "INVOKE",
+            target = "Ldev/hekzory/whitehour/FogSnapshot;dial(J)F"), index = 0, require = 0)
+    private static long sampleTime(long now) {
+        var fog = ClientFog.current();
+        return fog.phaseEndsAt() - fog.phaseTicks() / 2;
     }
 }
 
@@ -112,6 +164,17 @@ abstract class FixedApparition {
     @ModifyVariable(method = "find", at = @At("HEAD"), argsOnly = true)
     private static RandomSource placement(RandomSource original) {
         return RandomSource.create(681);
+    }
+}
+
+// LocalLights samples the wisp on a client tick, before the render clock
+// is held. The number of ticks between two frames varies on software Vulkan.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.illusion.WanderingLight", remap = false)
+abstract class FixedWisp {
+    @ModifyVariable(method = "sample", at = @At("HEAD"), argsOnly = true)
+    private int sampleTime(int now) {
+        return Scenes.wispTime(now);
     }
 }
 

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.hekzory.walker",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["WalkerRenderer"],
+  "injectors": {"defaultRequire": 1}
+}

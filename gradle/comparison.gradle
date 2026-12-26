@@ -7,14 +7,22 @@ def benchmarkClasses = tasks.register('compileBenchmark', JavaCompile) {
 }
 
 def benchmarkJar = tasks.register('benchmarkJar', Jar) {
-    from(benchmarkClasses) { include '**/*.class' }
+    from(benchmarkClasses) { include 'dev/hekzory/capture/**' }
     from('scripts/benchmark') { include '*.json' }
     archiveFileName = 'capture.jar'
     destinationDirectory = layout.buildDirectory.dir('benchmark')
 }
 
+// The helper and measured clients must never load each other's mixins.
+def walkerJar = tasks.register('walkerJar', Jar) {
+    from(benchmarkClasses) { include 'dev/hekzory/walker/**' }
+    from('scripts/benchmark/walker') { include '*.json' }
+    archiveFileName = 'walker.jar'
+    destinationDirectory = layout.buildDirectory.dir('benchmark')
+}
+
 tasks.register('prepareComparison') {
-    dependsOn tasks.smokeRuntime, benchmarkJar
+    dependsOn tasks.smokeRuntime, benchmarkJar, walkerJar
     def runtime = configurations.clientRuntimeClasspath.incoming.artifactView {
         componentFilter { component ->
             !(component instanceof ModuleComponentIdentifier &&

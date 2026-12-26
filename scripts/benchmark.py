@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 
 import motion
-from report import SCENES
+from report import SCENES, UI_STILLS
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
@@ -65,6 +65,12 @@ def stage(check, patterns):
     check("gamerule minecraft:spawn_mobs false", "false")
     check("time set 12600", "12600")
     check("weather clear", "clear")
+    with check.batch() as place:
+        build_road(place)
+    set_phase(check, patterns)
+
+
+def build_road(check):
     check("setblock 0 102 0 stone", "Changed the block")
     check("fill -2 69 -8 2 69 64 gravel", "Successfully filled")
     check("fill -2 69 -8 2 69 -6 oak_planks", "Successfully filled")
@@ -82,7 +88,6 @@ def stage(check, patterns):
     for z in (4, 17, 30):
         check(f"fill 4 70 {z} 4 72 {z} spruce_fence", "Successfully filled")
         check(f"setblock 4 73 {z} lantern", "Changed the block")
-    set_phase(check, patterns)
 
 
 def wait_for(client, marker, seconds=180):
@@ -90,7 +95,7 @@ def wait_for(client, marker, seconds=180):
     while not marker.is_file():
         if client.poll() is not None or time.monotonic() > deadline:
             raise RuntimeError(f"Capture failed waiting for {marker.name}")
-        time.sleep(0.2)
+        time.sleep(0.025)
 
 
 def install(directory, jars):
@@ -146,13 +151,14 @@ def landscape(check, patterns, shot):
     check("setblock 3 70 3 air", "Changed the block")
     check("forceload add 49 -16 95 64", "Marked")
     check("execute if loaded 95 69 64", "Test passed", retry=True)
-    check("fill 51 68 -8 92 69 56 water", "Successfully filled")
-    check("fill 69 70 -8 75 70 56 spruce_planks", "Successfully filled")
-    for x in (69, 75):
-        check(f"fill {x} 71 -8 {x} 71 56 spruce_fence", "Successfully filled")
-        for z in range(6, 55, 12):
-            check(f"fill {x} 69 {z} {x} 72 {z} stripped_spruce_log", "Successfully filled")
-            check(f"setblock {x} 73 {z} lantern", "Changed the block")
+    with check.batch() as place:
+        place("fill 51 68 -8 92 69 56 water", "Successfully filled")
+        place("fill 69 70 -8 75 70 56 spruce_planks", "Successfully filled")
+        for x in (69, 75):
+            place(f"fill {x} 71 -8 {x} 71 56 spruce_fence", "Successfully filled")
+            for z in range(6, 55, 12):
+                place(f"fill {x} 69 {z} {x} 72 {z} stripped_spruce_log", "Successfully filled")
+                place(f"setblock {x} 73 {z} lantern", "Changed the block")
     check("time set 17000", "17000")
     set_phase(check, patterns)
     check("tp Capture 72.5 71 0.5 0 5", "Teleported")
@@ -206,8 +212,9 @@ def landscape(check, patterns, shot):
     check("setblock 84 70 11 lily_pad", "Changed the block")
     check("tp Capture 84.5 70.1 11.5 32 10", "Teleported")
     shot("water")
-    set_phase(check, patterns, warning_seconds=LATE_WARNING_SECONDS)
     check("tp Capture 72.5 71 3.5 0 6", "Teleported")
+    set_phase(check, patterns, warning_seconds=LATE_WARNING_SECONDS)
+    shot("mist_warning")
     shot("transition")
     set_phase(check, patterns)
     shot("transition_peak")
@@ -234,7 +241,7 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
     # This player must be tracked by the server and rendered with a real
     # player nameplate. A mannequin would bypass both checks.
     helper = directory / "walker"
-    install(helper, jars)
+    install(helper, [*jars, BUILD / "benchmark/walker.jar"])
     (helper / "options.txt").write_text(OPTIONS.replace("maxFps:260", "maxFps:10").replace(
         "renderDistance:6", "renderDistance:2"))
     args = [runtime["java"], "-Xmx1500m", "--enable-native-access=ALL-UNNAMED",
@@ -255,6 +262,8 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             check("execute if entity @a[name=Walker]", "Test passed", retry=True, timeout=180)
             check("tp Walker 1.5 70 16.5 180 0", "Teleported")
             check("item replace entity Walker weapon.mainhand with whitehour:ward_lantern", "Replaced")
+            # A server-side join can precede the end of the helper's loading screen.
+            wait_for(process, helper / "walker.ready")
             check("time set 13500", "13500")
             set_phase(check, patterns)
             check("tp Capture 0.5 70 9.5 0 5", "Teleported")
@@ -278,6 +287,15 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
 
 
 def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gpu_timing=False):
+    side = "base" if baseline else "head"
+    start = last = time.monotonic()
+
+    def elapsed(label):
+        nonlocal last
+        now = time.monotonic()
+        print(f"Capture {side} · {label}: {now - last:.1f}s ({now - start:.1f}s total)", flush=True)
+        last = now
+
     client, world = directory / "client", directory / "server"
     jars = [mod, runtime["api"], runtime["jade"]]
     install(world, jars)
@@ -300,10 +318,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     with zipfile.ZipFile(mod) as jar:
         patterns = "dev/hekzory/whitehour/MistPattern.class" in jar.namelist()
         hidden_names = not baseline or "dev/hekzory/whitehour/NameVisibility.class" in jar.namelist()
+        legacy_hud = baseline and "dev/hekzory/whitehour/client/ReadingHud.class" not in jar.namelist()
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
             f"-Dcapture.gpu={str(gpu_timing).lower()}",
             f"-Dcapture.plainJade={str(plain).lower()}", f"-Dcapture.baseline={str(baseline).lower()}",
+            f"-Dcapture.legacyHud={str(legacy_hud).lower()}",
             f"-Dcapture.hiddenNames={str(hidden_names).lower()}",
             "-Drenderpearl.vulkan.allowcpudevice=true", f"-Dcapture.frames={frames}", f"-Dcapture.port={port}",
             "-cp", runtime["client"], "net.fabricmc.loader.impl.launch.knot.KnotClient",
@@ -313,10 +333,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     log = directory / "client.log"
     with server(world, runtime["server"], java=runtime["java"]) as check:
         stage(check, patterns)
+        elapsed("server and road")
         with log.open("wb") as stream:
             process = subprocess.Popen(args, cwd=client, stdout=stream, stderr=subprocess.STDOUT)
             try:
                 wait_for(process, client / "ui.png", 180)
+                elapsed("client, menu and settings")
                 check("execute if entity @a[name=Capture]", "Test passed", retry=True)
                 check("tp Capture 0.5 103 0.5 28 17", "Teleported")
                 wait_for(process, client / "fog.png")
@@ -338,9 +360,9 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 check("execute if block 0 70 3 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
                 check("setblock 3 70 3 whitehour:gauge_post", "Changed the block")
                 check("tp Capture 3.5 70 0.5 0 20", "Teleported")
-                wait_for(process, client / "jade_gauge.png")
+                wait_for(process, client / "post_reading.png")
                 check("tp Capture 0.5 70 0.5 0 20", "Teleported")
-                wait_for(process, client / "jade_lantern.png")
+                wait_for(process, client / "lantern_reading.png")
                 check("time set 11000", "11000")
                 check("tp Capture 0.5 70 6.5 0 8", "Teleported")
                 equip = "item replace entity Capture weapon."
@@ -350,7 +372,14 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 wait_for(process, client / "hands_reading.png")
                 check(equip + "mainhand with whitehour:mist_clock", "Replaced")
                 check(equip + "offhand with whitehour:ward_lantern", "Replaced")
-                wait_for(process, client / "hands_clock.png")
+                wait_for(process, client / "clock_reading.png")
+                # Trigger the real warning while the previous clock reading is still active.
+                check("whitehour phase warning", "warning")
+                if patterns:
+                    check("whitehour pattern normal 0", "normal · seed 0")
+                wait_for(process, client / "clock_warning.png", 30)
+                wait_for(process, client / "lantern_tooltip.png")
+                check("whitehour stop", "White Hour · clear")
                 check("tp Capture 0.5 70 11.5 180 -7", "Teleported")
                 check(equip + "mainhand with whitehour:ward_lantern", "Replaced")
                 wait_for(process, client / "lantern_front.png")
@@ -360,10 +389,25 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 def shot(scene):
                     wait_for(process, client / f"{scene}.png")
 
+                elapsed("encounters and instruments")
                 landscape(check, patterns, shot)
+                elapsed("landscape")
                 companion(directory, runtime, jars, port, check, patterns, shot)
+                elapsed("companion")
                 shore(check, patterns, shot)
-                motion.capture(client, check, shot, partial(set_phase, check, patterns))
+                route_start = time.monotonic()
+
+                def motion_shot(scene):
+                    nonlocal route_start
+                    shot(scene)
+                    route, _, step = scene.rpartition("_")
+                    if int(step) + 1 == motion.frame_count(route):
+                        now = time.monotonic()
+                        print(f"Motion {side} · {route} including setup: {now - route_start:.2f}s", flush=True)
+                        route_start = now
+
+                motion.capture(client, check, motion_shot, partial(set_phase, check, patterns))
+                elapsed("shore and motion")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -371,6 +415,9 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                     process.kill()
                     process.wait()
                 print(log.read_text(errors="replace")[-5500:])
+                for crash in sorted((client / "crash-reports").glob("*-client.txt"))[-1:]:
+                    # The exception comes before the long mod and graphics inventory.
+                    print(crash.read_text(errors="replace").split("-- System Details --")[0][:4500])
                 raise
     logs = log.read_text(errors="replace")
     device = re.search(r"Using graphics device: ([^\r\n]+)", logs)
@@ -391,12 +438,16 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
         save_scene(client, output, scene)
+    for views in UI_STILLS.values():
+        for name in views:
+            shutil.copyfile(client / f"{name}.png", output / f"{name}.png")
     for route in motion.ROUTES:
         for step in range(motion.frame_count(route)):
             name = f"{route}_{step}.png"
             shutil.copyfile(client / name, output / name)
     shutil.copyfile(client / "echo-trace.json", output / "echo-trace.json")
     (output / "metrics.json").write_text(json.dumps(results, indent=2))
+    elapsed("shutdown and export")
 
 
 def environment():

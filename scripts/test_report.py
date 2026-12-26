@@ -87,6 +87,62 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(strip.getpixel((8 + 192 + 1, 22 + 1)), (0, 0, 1))
             self.assertEqual(strip.getpixel((12 + 384 + 1, 22 + 1)), (8, 3, 1))
 
+    def write_ui_stills(self):
+        for views in report.UI_STILLS.values():
+            for index, frame in enumerate(views, 1):
+                image = Image.new("RGB", (192, 96))
+                image.save(self.folder / "base" / f"{frame}.png")
+                image.putpixel((1, 1), (0, 0, index))
+                image.save(self.folder / "head" / f"{frame}.png")
+
+    def test_ui_stills_append_labelled_rows_without_extra_timings_or_attachments(self):
+        self.write_ui_stills()
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        self.assertEqual(list(changes), list(report.SCENES))
+        html = (self.output / "index.html").read_text()
+        height = 96 + 22 + 4
+        for scene, views in report.UI_STILLS.items():
+            self.assertEqual(changes[scene], [len(views), 192 * 96 * (len(views) + 1)])
+            with Image.open(self.output / f"{scene}.png") as sheet:
+                self.assertEqual(sheet.height, height * (len(views) + 1))
+                header = sheet.crop((0, 0, 192, 22))
+                for row, (frame, title) in enumerate(views.items(), 1):
+                    self.assertIn(title, html)
+                    for side in ("base", "head"):
+                        self.assertIn(f'href="../{side}/{frame}.png"', html)
+                    y = height * row
+                    self.assertNotEqual(sheet.crop((0, y, 192, y + 22)), header)
+                    self.assertEqual(sheet.getpixel((5, y + 23)), (0, 0, 0))
+                    self.assertEqual(sheet.getpixel((201, y + 23)), (0, 0, row))
+                    self.assertEqual(sheet.getpixel((397, y + 23)), (8 * row, 3 * row, row))
+        writes, _ = self.publish([[]])
+        self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
+
+    def test_partial_or_mismatched_ui_views_are_rejected(self):
+        path = self.folder / "head" / "clock_tooltip.png"
+        Image.new("RGB", (192, 96)).save(path)
+        with self.assertRaises(FileNotFoundError):
+            report.generate(self.folder)
+        self.write_ui_stills()
+        Image.new("RGB", (96, 48)).save(path)
+        with self.assertRaisesRegex(ValueError, "different dimensions"):
+            report.generate(self.folder)
+        Image.new("RGB", (96, 48)).save(self.folder / "base" / path.name)
+        with self.assertRaisesRegex(ValueError, "different width"):
+            report.generate(self.folder)
+
+    def test_attachment_limit_also_applies_to_still_only_sheets(self):
+        noise = Image.effect_noise((192, 96), 64)
+        Image.merge("RGB", (Image.new("L", noise.size, 255), noise, noise)).save(self.folder / "head/menu.png")
+        with patch.object(report, "ATTACHMENT_LIMIT", 16 * 1024):
+            report.generate(self.folder)
+            self.assertLess((self.output / "menu.png").stat().st_size, report.ATTACHMENT_LIMIT)
+        with Image.open(self.output / "menu.png") as sheet:
+            self.assertLess(sheet.width, 192 * 3)
+        changes = json.loads((self.output / "changes.json").read_text())
+        self.assertEqual(changes["menu"], [192 * 96, 192 * 96])
+
     def test_bad_inputs_are_not_comparable(self):
         path = self.folder / "head" / "metrics.json"
         valid = json.loads(path.read_text())
@@ -189,6 +245,40 @@ class ComparisonTests(unittest.TestCase):
                 expected.extend(f"whitehour time {s}" for s in (79488, 64800, 50112, 36288, 21600, 6912))
                 self.assertEqual(warning, expected)
 
+    def test_camera_paths_preserve_every_stop_and_real_player_checks(self):
+        teleports, requests, frames = [], [], []
+
+        def check(command, *args, **kwargs):
+            if command.startswith("tp Capture "):
+                teleports.append(command)
+
+        def shot(marker):
+            pose = json.loads((self.folder / "pose.json").read_text())
+            name = pose["name"]
+            requests.append(pose)
+            if "path" in pose:
+                self.assertEqual(len(pose["path"]), motion.frame_count(name))
+                self.assertEqual(pose.get("continuous", False), name in ("road", "flight"))
+                frames.extend(f"{name}_{i}" for i in range(len(pose["path"])))
+            else:
+                frames.append(name)
+            self.assertEqual(marker, frames[-1])
+
+        motion.capture(self.folder, check, shot, lambda **kwargs: None)
+        self.assertCountEqual(frames, [f"{name}_{i}" for name in motion.ROUTES for i in range(motion.frame_count(name))])
+        self.assertEqual(len(frames), 151)
+        self.assertEqual(len(requests), 51)
+        self.assertEqual(len(teleports), 46)
+        self.assertEqual(teleports.count("tp Capture 0.5 70 0.5 0 5"), 1)
+        paths = {p["name"]: p for p in requests if "path" in p}
+        self.assertEqual(set(paths), {"road", "flight", "treeline", "turn", "cliff", "dew", "glass", "snow", "stairs"})
+        for name in ("dew", "cliff", "turn"):
+            self.assertEqual(paths[name]["y"], 70.09375)
+        for pose in requests:
+            if "path" not in pose:
+                self.assertEqual(pose["boat"], pose["name"].startswith("boat_"))
+                self.assertIn("tp Capture {x} {y} {z} {yaw} {pitch}".format(**pose), teleports)
+
     def test_snow_and_crest_sweeps_keep_the_observer_over_the_same_spot(self):
         requests = []
 
@@ -201,14 +291,15 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(len(flight), motion.frame_count("flight"))
         self.assertGreater(min(flight[0]["y"], flight[-1]["y"]), 96)
         self.assertLess(min(view["y"] for view in flight), 80)
-        distances = [views[f"treeline_{i}"]["z"] + 71.5 for i in range(motion.frame_count("treeline"))]
+        self.assertEqual(views["treeline"]["z"], -12.5)
+        distances = [p["z"] + 71.5 for p in views["treeline"]["path"]]
         self.assertIn(64, distances)
         self.assertTrue(all(a > b for a, b in pairwise(distances)))
         self.assertLess(distances[-1], 40)
-        snow = [views[f"snow_{i}"] for i in range(motion.frame_count("snow"))]
+        snow = views["snow"]["path"]
         crest = [views[f"crest_{i}"] for i in range(motion.frame_count("crest"))]
         self.assertEqual(len({(p["x"], p["z"], p["yaw"]) for p in snow + crest}), 1)
-        self.assertEqual(len({p["y"] for p in snow}), 1)
+        self.assertEqual(views["snow"]["y"], 70)
         self.assertGreaterEqual(snow[0]["pitch"], 40)
         self.assertLessEqual(snow[-1]["pitch"], -35)
         self.assertTrue(all(a["pitch"] > b["pitch"] for a, b in pairwise(snow)))

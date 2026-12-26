@@ -1,8 +1,5 @@
 {
   "parent": "whitehour:block/ward_lantern",
-  "textures": {
-    "body": "whitehour:item/ward_lantern"
-  },
   "display": {
     "thirdperson_righthand": {
       "rotation": [72, 0, 0],

@@ -26,6 +26,56 @@ simulation-distance=3
 """
 
 
+class Commands:
+    def __init__(self, stdin, wait):
+        self.stdin = stdin
+        self.wait = wait
+        self.sequence = 0
+
+    def _send(self, command):
+        # A distinct marker bounds each result even if the command prints nothing.
+        self.sequence += 1
+        marker = f"WHITEHOUR_CHECK_END_{self.sequence}_"
+        self.stdin.write(f"{command}\nsay {marker}\n")
+        return marker
+
+    def __call__(self, command, expected, *, retry=False, timeout=30):
+        deadline = time.monotonic() + timeout
+        print(f"> {command}", flush=True)
+        while True:
+            marker = self._send(command)
+            self.stdin.flush()
+            result = self.wait(marker, 30)
+            if expected in result:
+                return
+            if not retry or time.monotonic() >= deadline:
+                raise AssertionError(f"{command!r} expected {expected!r}, received {result!r}")
+            time.sleep(0.1)
+
+    @contextmanager
+    def batch(self):
+        """Pipeline static setup commands. Keep retries and readiness checks outside."""
+        pending = []
+
+        def flush():
+            self.stdin.flush()
+            for command, expected, marker in pending:
+                result = self.wait(marker, 30)
+                if expected not in result:
+                    raise AssertionError(f"{command!r} expected {expected!r}, received {result!r}")
+            pending.clear()
+
+        def enqueue(command, expected):
+            print(f"> {command}", flush=True)
+            pending.append((command, expected, self._send(command)))
+            if len(pending) == 16:
+                flush()
+
+        yield enqueue
+        if pending:
+            flush()
+
+
 @contextmanager
 def server(directory, classpath, *, java=None):
     java = java or (str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java")
@@ -60,24 +110,10 @@ def server(directory, classpath, *, java=None):
                 return "".join(output)
             output.append(line)
 
-    def check(command, expected, *, retry=False, timeout=30):
-        # The marker separates command results, including commands that produce no output.
-        deadline = time.monotonic() + timeout
-        print(f"> {command}", flush=True)
-        while True:
-            process.stdin.write(f"{command}\nsay WHITEHOUR_CHECK_END\n")
-            process.stdin.flush()
-            result = wait("WHITEHOUR_CHECK_END", 30)
-            if expected in result:
-                return
-            if not retry or time.monotonic() >= deadline:
-                raise AssertionError(f"{command!r} expected {expected!r}, received {result!r}")
-            time.sleep(0.1)
-
     threading.Thread(target=drain, daemon=True).start()
     try:
         wait("Done (", 180)
-        yield check
+        yield Commands(process.stdin, wait)
         process.stdin.write("stop\n")
         process.stdin.flush()
         wait(None, 90)

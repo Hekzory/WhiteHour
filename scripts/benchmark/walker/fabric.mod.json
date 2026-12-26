@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "whitehour_walker",
+  "name": "White Hour Capture Helper",
+  "version": "1.0.0",
+  "environment": "client",
+  "mixins": ["walker.mixins.json"]
+}

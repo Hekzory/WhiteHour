@@ -375,7 +375,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 check("whitehour phase warning", "warning")
                 if patterns:
                     check("whitehour pattern normal 0", "normal · seed 0")
-                wait_for(process, client / "clock_warning.png")
+                wait_for(process, client / "clock_warning.png", 30)
                 wait_for(process, client / "lantern_tooltip.png")
                 check("whitehour stop", "White Hour · clear")
                 check("tp Capture 0.5 70 11.5 180 -7", "Teleported")

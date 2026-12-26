@@ -59,6 +59,7 @@ public final class Scenes {
     private static int heldAge;
     private static final boolean LEGACY_HUD = Boolean.getBoolean("capture.legacyHud");
     private static int readingTick;
+    private static boolean checkClock;
     private static boolean hudDrawn;
     private static TooltipCapture inventory;
     private static boolean portraitReady;
@@ -89,6 +90,9 @@ public final class Scenes {
             if (since == 0) {
                 settled = 0;
                 since = now;
+                // The ready lantern also spawns a ring of dust with random lifetimes
+                // longer than the HUD. Clear it before the next rendered frame.
+                if (name.equals("lantern_reading")) game.particleEngine.clearParticles();
                 if (name.equals("event") || name.equals("wisp") || name.equals("passerby")) stageEncounter(name);
             }
             game.gui.toastManager().clear();
@@ -172,6 +176,18 @@ public final class Scenes {
             if (name.equals("mist_warning") && (!game.player.blockPosition().equals(new BlockPos(72, 71, 3))
                     || Math.abs(ClientFog.strength() - 0.4875f) > 0.0005f)) return false;
             if (LEGACY_HUD) return true;
+            if (checkClock) {
+                // A forced phase can correct its deadline on the next server tick.
+                // Read the clock during the warning, after that first update.
+                if (ClientFog.warningProgress() <= 0) return false;
+                checkClock = false;
+                game.gameMode.useItem(game.player, InteractionHand.MAIN_HAND);
+                readingTick = game.player.tickCount + 16;
+                return false;
+            }
+            if (game.player.tickCount > readingTick + 80) {
+                throw new IllegalStateException("Missed the HUD for " + name);
+            }
             return hudDrawn && (!name.endsWith("_warning") || ClientFog.warningProgress() >= 0);
         }
         if (name.startsWith("jade_")) return JadeCapture.rendered(name) && ClientFog.strength() == 0;
@@ -260,15 +276,17 @@ public final class Scenes {
             case "post_reading", "lantern_reading" -> {
                 game.gameMode.useItemOn(game.player, InteractionHand.MAIN_HAND,
                         (BlockHitResult) game.hitResult);
-                // Wait for the field particles from inspecting a ready lantern to disperse.
-                readingTick = game.player.tickCount + 26;
+                readingTick = game.player.tickCount + 8;
             }
             case "hands_reading", "clock_reading" -> {
                 boolean gauge = NAMES[scene].equals("hands_reading");
                 game.gameMode.useItem(game.player, gauge ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
                 readingTick = game.player.tickCount + 20;
             }
-            case "clock_warning", "mist_warning" -> readingTick = game.player.tickCount + 8;
+            case "clock_warning", "mist_warning" -> {
+                checkClock = clockWarning() && !LEGACY_HUD;
+                readingTick = game.player.tickCount + 8;
+            }
             case "clock_tooltip" -> {
                 inventory = new TooltipCapture(game.player.getInventory());
                 game.gui.setScreen(inventory);

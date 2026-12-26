@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 
 import motion
-from report import SCENES
+from report import SCENES, UI_STILLS
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
@@ -212,8 +212,9 @@ def landscape(check, patterns, shot):
     check("setblock 84 70 11 lily_pad", "Changed the block")
     check("tp Capture 84.5 70.1 11.5 32 10", "Teleported")
     shot("water")
-    set_phase(check, patterns, warning_seconds=LATE_WARNING_SECONDS)
     check("tp Capture 72.5 71 3.5 0 6", "Teleported")
+    set_phase(check, patterns, warning_seconds=LATE_WARNING_SECONDS)
+    shot("mist_warning")
     shot("transition")
     set_phase(check, patterns)
     shot("transition_peak")
@@ -315,10 +316,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     with zipfile.ZipFile(mod) as jar:
         patterns = "dev/hekzory/whitehour/MistPattern.class" in jar.namelist()
         hidden_names = not baseline or "dev/hekzory/whitehour/NameVisibility.class" in jar.namelist()
+        legacy_hud = baseline and "dev/hekzory/whitehour/client/ReadingHud.class" not in jar.namelist()
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
             f"-Dcapture.gpu={str(gpu_timing).lower()}",
             f"-Dcapture.plainJade={str(plain).lower()}", f"-Dcapture.baseline={str(baseline).lower()}",
+            f"-Dcapture.legacyHud={str(legacy_hud).lower()}",
             f"-Dcapture.hiddenNames={str(hidden_names).lower()}",
             "-Drenderpearl.vulkan.allowcpudevice=true", f"-Dcapture.frames={frames}", f"-Dcapture.port={port}",
             "-cp", runtime["client"], "net.fabricmc.loader.impl.launch.knot.KnotClient",
@@ -355,9 +358,9 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 check("execute if block 0 70 3 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)
                 check("setblock 3 70 3 whitehour:gauge_post", "Changed the block")
                 check("tp Capture 3.5 70 0.5 0 20", "Teleported")
-                wait_for(process, client / "jade_gauge.png")
+                wait_for(process, client / "post_reading.png")
                 check("tp Capture 0.5 70 0.5 0 20", "Teleported")
-                wait_for(process, client / "jade_lantern.png")
+                wait_for(process, client / "lantern_reading.png")
                 check("time set 11000", "11000")
                 check("tp Capture 0.5 70 6.5 0 8", "Teleported")
                 equip = "item replace entity Capture weapon."
@@ -367,7 +370,14 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 wait_for(process, client / "hands_reading.png")
                 check(equip + "mainhand with whitehour:mist_clock", "Replaced")
                 check(equip + "offhand with whitehour:ward_lantern", "Replaced")
-                wait_for(process, client / "hands_clock.png")
+                wait_for(process, client / "clock_reading.png")
+                # Trigger the real warning while the previous clock reading is still active.
+                check("whitehour phase warning", "warning")
+                if patterns:
+                    check("whitehour pattern normal 0", "normal · seed 0")
+                wait_for(process, client / "clock_warning.png")
+                wait_for(process, client / "lantern_tooltip.png")
+                check("whitehour stop", "White Hour · clear")
                 check("tp Capture 0.5 70 11.5 180 -7", "Teleported")
                 check(equip + "mainhand with whitehour:ward_lantern", "Replaced")
                 wait_for(process, client / "lantern_front.png")
@@ -412,6 +422,9 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
         if scene == "ui":
             results["uiFallback"] = data["fallback"]
         save_scene(client, output, scene)
+    for views in UI_STILLS.values():
+        for name in views:
+            shutil.copyfile(client / f"{name}.png", output / f"{name}.png")
     for route in motion.ROUTES:
         for step in range(motion.frame_count(route)):
             name = f"{route}_{step}.png"

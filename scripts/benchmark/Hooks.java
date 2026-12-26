@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -70,6 +71,42 @@ abstract class SteadyObserver {
     @Inject(method = "disorientation", at = @At("HEAD"), cancellable = true)
     private static void freshAir(CallbackInfoReturnable<Float> result) {
         if (Motion.view() != null) result.setReturnValue(0f);
+    }
+}
+
+// These targets are absent on builds before the contextual HUD.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.client.ReadingHud", remap = false)
+abstract class ObserveHud {
+    // Called only after visibility, Jade suppression and opacity checks.
+    @Inject(method = "anchor", at = @At("HEAD"))
+    private static void visible(Minecraft client, @Coerce Object reading, int width, int height, int w, int h,
+                                CallbackInfoReturnable<?> result) {
+        Scenes.drewHud(reading != null);
+    }
+}
+
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.InstrumentReading", remap = false)
+abstract class FixedCountdown {
+    @Shadow public abstract long deadline();
+
+    // Keep the actual formatter and server deadline. Sample the same remaining time.
+    @ModifyVariable(method = "secondsLeft", at = @At("HEAD"), argsOnly = true)
+    private long sampleTime(long now) {
+        return deadline() - 20L * (Scenes.clockWarning() ? 45 : 405);
+    }
+}
+
+// The client reads its clock before the renderer's fixed game time is applied.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.render.FieldInstruments", remap = false)
+abstract class FixedDial {
+    @ModifyArg(method = "dial", at = @At(value = "INVOKE",
+            target = "Ldev/hekzory/whitehour/FogSnapshot;dial(J)F"), index = 0, require = 0)
+    private static long sampleTime(long now) {
+        var fog = ClientFog.current();
+        return fog.phaseEndsAt() - fog.phaseTicks() / 2;
     }
 }
 

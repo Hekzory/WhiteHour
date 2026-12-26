@@ -29,16 +29,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
 
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "wisp", "passerby", "echo",
-            "jade_gauge", "jade_lantern", "hands_gauge", "hands_reading", "hands_clock", "lantern_front", "lantern_side",
+            "jade_gauge", "post_reading", "jade_lantern", "lantern_reading", "hands_gauge", "hands_reading",
+            "hands_clock", "clock_reading", "clock_warning", "clock_tooltip", "gauge_tooltip", "lantern_tooltip",
+            "lantern_front", "lantern_side",
             "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
-            "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
+            "mist_warning", "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
             "companion_signal", "companion_safe", "shore"};
+    private static final Set<String> HUD = Set.of("hands_reading", "post_reading", "lantern_reading",
+            "clock_reading", "clock_warning", "mist_warning");
     private static final Set<String> STILLS = Set.of(
-            "hands_reading", "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2",
+            "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2",
             "companion_signal", "companion_safe", "shore");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
@@ -52,7 +57,10 @@ public final class Scenes {
     private static Screen settings;
     private static Field age;
     private static int heldAge;
+    private static final boolean LEGACY_HUD = Boolean.getBoolean("capture.legacyHud");
     private static int readingTick;
+    private static boolean hudDrawn;
+    private static TooltipCapture inventory;
     private static boolean portraitReady;
     private static boolean companionReady;
 
@@ -70,7 +78,9 @@ public final class Scenes {
                 return;
             }
             String name = NAMES[scene];
-            if (!ready(game, name)) {
+            boolean ready = ready(game, name);
+            hudDrawn = false;
+            if (!ready) {
                 previous = since = 0;
                 samples.clear();
                 return;
@@ -92,13 +102,14 @@ public final class Scenes {
                 return;
             }
             // Keep the same pose. Sample the answer after its fade-in and before either HUD fades out.
-            if (name.equals("hands_reading")) {
-                if (game.player.tickCount < readingTick) return;
-            } else if (name.startsWith("wind_")) {
-                // Only the shader clock changes after the measured wind view.
+            boolean ui = HUD.contains(name) || name.endsWith("_tooltip");
+            if (HUD.contains(name)) {
+                if (game.player.tickCount < readingTick || ++settled < 3) return;
+            } else if (name.startsWith("wind_") || name.endsWith("_tooltip")) {
+                // Only the shader clock or the selected slot changes.
                 if (++settled < 3) return;
             } else if (++settled < 20 || now - since < warmup * 1_000_000L) return;
-            if (!STILLS.contains(name)) {
+            if (!ui && !STILLS.contains(name)) {
                 if (previous == 0) {
                     RenderTimer.FOG.start();
                     RenderTimer.FRAME.start();
@@ -137,13 +148,32 @@ public final class Scenes {
         }
     }
 
+    public static void drewHud(boolean instrument) {
+        hudDrawn = scene < NAMES.length && instrument != NAMES[scene].equals("mist_warning");
+    }
+
+    static boolean inspectingBlock() {
+        return scene < NAMES.length && (NAMES[scene].equals("post_reading") || NAMES[scene].equals("lantern_reading"));
+    }
+
+    public static boolean clockWarning() {
+        return scene < NAMES.length && NAMES[scene].equals("clock_warning");
+    }
+
     private static boolean ready(Minecraft game, String name) {
         if (name.equals("menu")) return game.gui.screen() instanceof TitleScreen;
         if (name.equals("ui")) return game.gui.screen() == settings;
+        if (name.endsWith("_tooltip")) return inventory != null && game.gui.screen() == inventory;
         if (game.level == null || game.player == null || game.gui.screen() != null) return false;
-        boolean hide = !name.startsWith("jade_") && !name.startsWith("hands_")
+        boolean hide = !HUD.contains(name) && !name.startsWith("jade_") && !name.startsWith("hands_")
                 && !name.startsWith("ward") && !name.startsWith("companion");
         if (game.gui.hud.isHidden() != hide) game.gui.hud.toggle();
+        if (HUD.contains(name)) {
+            if (name.equals("mist_warning") && (!game.player.blockPosition().equals(new BlockPos(72, 71, 3))
+                    || Math.abs(ClientFog.strength() - 0.4875f) > 0.0005f)) return false;
+            if (LEGACY_HUD) return true;
+            return hudDrawn && (!name.endsWith("_warning") || ClientFog.warningProgress() >= 0);
+        }
         if (name.startsWith("jade_")) return JadeCapture.rendered(name) && ClientFog.strength() == 0;
 
         var player = game.player;
@@ -212,6 +242,7 @@ public final class Scenes {
             return;
         }
         age = null;
+        hudDrawn = false;
         switch (NAMES[scene]) {
             case "ui" -> {
                 var parent = game.gui.screen();
@@ -226,10 +257,24 @@ public final class Scenes {
                         new ServerData("Capture", host, ServerData.Type.OTHER), false, null);
             }
             case "wisp" -> Illusions.clear();
-            case "hands_reading" -> {
-                game.gameMode.useItem(game.player, InteractionHand.OFF_HAND);
-                readingTick = game.player.tickCount + 16;
+            case "post_reading", "lantern_reading" -> {
+                game.gameMode.useItemOn(game.player, InteractionHand.MAIN_HAND,
+                        (BlockHitResult) game.hitResult);
+                // Wait for the field particles from inspecting a ready lantern to disperse.
+                readingTick = game.player.tickCount + 26;
             }
+            case "hands_reading", "clock_reading" -> {
+                boolean gauge = NAMES[scene].equals("hands_reading");
+                game.gameMode.useItem(game.player, gauge ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
+                readingTick = game.player.tickCount + 20;
+            }
+            case "clock_warning", "mist_warning" -> readingTick = game.player.tickCount + 8;
+            case "clock_tooltip" -> {
+                inventory = new TooltipCapture(game.player.getInventory());
+                game.gui.setScreen(inventory);
+            }
+            case "gauge_tooltip" -> inventory.select(1);
+            case "lantern_tooltip" -> inventory.select(2);
             case "passerby" -> {
                 Illusions.clear();
                 game.options.fov().set(42);
@@ -245,6 +290,8 @@ public final class Scenes {
             }
             case "shore" -> game.options.fov().set(90);
             case "lantern_front" -> {
+                game.gui.setScreen(null);
+                inventory = null;
                 game.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
                 game.options.fov().set(32);
             }

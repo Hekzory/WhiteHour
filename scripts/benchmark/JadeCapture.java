@@ -18,6 +18,8 @@ public final class JadeCapture implements IWailaPlugin {
 
     @Override
     public void registerClient(IWailaClientRegistration registration) {
+        // Also cover the mod's projected reading when Jade's overlay is toggled off.
+        registration.addBeforeRenderCallback((box, animation, graphics, accessor) -> Scenes.inspectingBlock());
         registration.addAfterRenderCallback((box, animation, graphics, accessor) -> {
             if (!(accessor instanceof BlockAccessor block) || animation.alpha < 0.99f) return;
             boolean gauge = GAUGE.equals(block.getPosition());

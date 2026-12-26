@@ -6,6 +6,7 @@ import os
 import re
 import statistics
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
 
@@ -21,6 +22,17 @@ SCENES = {
     "water": "Waterfront · Open water and cliff overhang", "transition": "Warning and whiteout",
     "wind": "Wind · Three moments",
 }
+
+# Extra untimed views share their parent scene's sheet and pixel counts.
+UI_STILLS = {
+    "hands_clock": {"clock_reading": "Clock reading", "clock_warning": "Clock warning"},
+    "hands_gauge": {"post_reading": "Mist Gauge reading"},
+    "ward": {"lantern_reading": "Ward Lantern reading"},
+    "ui": {"clock_tooltip": "Clock tooltip", "gauge_tooltip": "Mist Gauge tooltip",
+           "lantern_tooltip": "Ward Lantern tooltip"},
+    "transition": {"mist_warning": "Mist warning"},
+}
+ATTACHMENT_LIMIT = 10 * 1024 * 1024
 
 
 def timings(samples):
@@ -60,6 +72,11 @@ def compare_images(base, head):
     """Count all visible RGB differences at native resolution. Amplify only the preview."""
     from PIL import Image, ImageChops
 
+    # Identical captures need one decode for the preview and no channel arithmetic.
+    if base.stat().st_size == head.stat().st_size and base.read_bytes() == head.read_bytes():
+        with Image.open(base, formats=["PNG"]) as before:
+            left = before.convert("RGB")
+        return (left, left, Image.new("RGB", left.size)), 0
     with Image.open(base, formats=["PNG"]) as before, Image.open(head, formats=["PNG"]) as after:
         if before.size != after.size:
             raise ValueError(f"{base.name} has different dimensions across builds")
@@ -71,12 +88,12 @@ def compare_images(base, head):
     heat = Image.merge("RGB", (
         delta.point(lambda v: min(255, v * 8)),
         delta.point(lambda v: min(255, v * 3)),
-        delta.point(lambda v: v),
+        delta,
     ))
     return (left, right, heat), changed
 
 
-def pixels(base, head, output):
+def pixels(base, head, title=None):
     from PIL import Image, ImageDraw, ImageFont
 
     (left, right, heat), changed = compare_images(base, head)
@@ -99,6 +116,8 @@ def pixels(base, head, output):
         ("Before", left), ("After", right), ("Pixel difference", heat),
     )):
         x = margin + (width + margin) * index
+        if title and index == 0:
+            caption = f"{title} / {caption}"
         draw.text((x, bar // 2), caption, fill="#dbeddc", font=font, anchor="lm")
         strip.paste(panel, (x, bar))
     if timeline:
@@ -112,8 +131,7 @@ def pixels(base, head, output):
         label = f"Queued steps   {counts[0]} before, {counts[1]} after\nTiming in game ticks"
         draw.multiline_text((x, y), label, fill="#dbeddc", font=ImageFont.load_default(size=width // 27),
                             spacing=margin, anchor="mm", align="center")
-    strip.save(output)
-    return changed, total
+    return strip, changed, total
 
 
 def motion_strip(folder, route, title, steps, width):
@@ -175,40 +193,44 @@ def motion_summary(jumps):
     return f"Peak brightness jump   {before:.2f} to {after:.2f} / 255   |   Peak motion mismatch   {mismatch:.2%}"
 
 
-def attach_motion(folder):
-    from motion import ROUTES, frame_count
+def save_sheet(strips, output):
+    """Assemble all rows before encoding. Only the GitHub preview may be downscaled."""
     from PIL import Image
 
-    # Historical comparisons have no paths. Reject a partial capture once any frame exists.
-    if not any((folder / side / f"{route}_{i}.png").exists()
-               for route in ROUTES for side in ("base", "head") for i in range(frame_count(route))):
-        return {}
-    players = {}
+    sheet = strips[0]
+    if len(strips) > 1:
+        sheet = Image.new("RGB", (sheet.width, sum(panel.height for panel in strips)))
+        y = 0
+        for panel in strips:
+            sheet.paste(panel, (0, y))
+            y += panel.height
+    sheet.save(output)
+    while output.stat().st_size >= ATTACHMENT_LIMIT:
+        sheet = sheet.resize((sheet.width * 3 // 4, sheet.height * 3 // 4), Image.Resampling.LANCZOS)
+        sheet.save(output)
+
+
+def render_scene(folder, scene, views, routes):
+    from motion import frame_count
+
+    filename = f"{scene}.png"
+    still, changed, total = pixels(folder / "base" / filename, folder / "head" / filename)
+    strips = [still]
+    for name, title in views.items():
+        frame = f"{name}.png"
+        strip, count, area = pixels(folder / "base" / frame, folder / "head" / frame, title)
+        if strip.width != still.width:
+            raise ValueError(f"{frame} has a different width from {filename}")
+        strips.append(strip)
+        changed += count
+        total += area
     stats = {}
-    for scene in SCENES:
-        routes = [(key, title) for key, (parent, title) in ROUTES.items() if parent == scene]
-        if not routes:
-            continue
-        output = folder / "report" / f"{scene}.png"
-        with Image.open(output) as still:
-            strips = [still]
-            players[scene] = []
-            for route, title in routes:
-                strip, stats[route] = motion_strip(folder, route, title, frame_count(route), still.width)
-                strips.append(strip)
-                players[scene].append(player(route, title, stats[route]))
-            joined = Image.new("RGB", (still.width, sum(panel.height for panel in strips)))
-            y = 0
-            for panel in strips:
-                joined.paste(panel, (0, y))
-                y += panel.height
-        joined.save(output)
-        # GitHub limits each attachment. Keep the measurements and raw frames at native resolution.
-        while output.stat().st_size >= 10 * 1024 * 1024:
-            joined = joined.resize((joined.width * 3 // 4, joined.height * 3 // 4), Image.Resampling.LANCZOS)
-            joined.save(output)
-    (folder / "report" / "motion.json").write_text(json.dumps(stats))
-    return players
+    for route, (parent, title) in routes.items():
+        if parent == scene:
+            strip, stats[route] = motion_strip(folder, route, title, frame_count(route), still.width)
+            strips.append(strip)
+    save_sheet(strips, folder / "report" / filename)
+    return (changed, total), stats
 
 
 def load_metrics(folder):
@@ -354,7 +376,7 @@ for (const player of document.querySelectorAll("article")) {
 </script>"""
 
 
-def gallery(caption, data, notes, players):
+def gallery(caption, data, notes, players, ui_stills):
     html = ["""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>White Hour · Frame comparison</title>
@@ -378,7 +400,10 @@ small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden])
     html.extend(f"<p>{escape(note)}</p>" for note in notes)
     for scene, name in SCENES.items():
         html.append(f'<section id="{scene}"><h2>{name}</h2><a href="{scene}.png">'
-                    f'<img src="{scene}.png" alt="{name} before, after and pixel difference"></a>')
+                    f'<img loading="lazy" src="{scene}.png" alt="{name} before, after and pixel difference"></a>')
+        for frame, title in ui_stills.get(scene, {}).items():
+            html.append(f'<p>{escape(title)} · <a href="../base/{frame}.png">Before</a> · '
+                        f'<a href="../head/{frame}.png">After</a></p>')
         html.extend(players.get(scene, []))
         html.append("</section>")
     if players:
@@ -387,15 +412,35 @@ small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden])
 
 
 def generate(folder):
+    from motion import ROUTES, frame_count
+
     output = folder / "report"
     output.mkdir(exist_ok=True)
+    # Older captures can omit a whole group. Once detected, compare every pair in it.
+    has_ui = any((folder / side / f"{frame}.png").exists()
+                 for views in UI_STILLS.values() for frame in views for side in ("base", "head"))
+    has_motion = any((folder / side / f"{route}_{i}.png").exists()
+                     for route in ROUTES for side in ("base", "head") for i in range(frame_count(route)))
+    ui_stills = UI_STILLS if has_ui else {}
+    routes = ROUTES if has_motion else {}
     changes = {}
-    for scene in SCENES:
-        filename = f"{scene}.png"
-        changes[scene] = pixels(folder / "base" / filename, folder / "head" / filename, output / filename)
+    stats = {}
+    players = {}
+    # Each worker owns one sheet and its route frames. Collect in stable scene order.
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        jobs = {scene: pool.submit(render_scene, folder, scene, ui_stills.get(scene, {}), routes)
+                for scene in SCENES}
+        for scene, job in jobs.items():
+            changes[scene], jumps = job.result()
+            if jumps:
+                stats.update(jumps)
+                players[scene] = [player(key, routes[key][1], values) for key, values in jumps.items()]
     (output / "changes.json").write_text(json.dumps(changes))
-    players = attach_motion(folder)
+    if stats:
+        (output / "motion.json").write_text(json.dumps(stats))
     caption, data, notes = summary(folder)
+    if ui_stills:
+        notes.append("Labelled UI views contribute to the pixel counts of their scenes. Only the first view is timed.")
     if players:
         notes.append(
             "Motion strips show matched camera positions from left to right, outside the timed scenes. "
@@ -404,7 +449,7 @@ def generate(folder):
             "builds by at least 24 out of 255. Peaks can reflect intentional changes as well as flicker."
         )
     (output / "report.md").write_text(markdown(caption, data, notes))
-    (output / "index.html").write_text(gallery(caption, data, notes, players))
+    (output / "index.html").write_text(gallery(caption, data, notes, players, ui_stills))
 
 
 if __name__ == "__main__":

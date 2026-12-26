@@ -402,6 +402,9 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                     process.kill()
                     process.wait()
                 print(log.read_text(errors="replace")[-5500:])
+                for crash in sorted((client / "crash-reports").glob("*-client.txt"))[-1:]:
+                    # The exception comes before the long mod and graphics inventory.
+                    print(crash.read_text(errors="replace").split("-- System Details --")[0][:4500])
                 raise
     logs = log.read_text(errors="replace")
     device = re.search(r"Using graphics device: ([^\r\n]+)", logs)

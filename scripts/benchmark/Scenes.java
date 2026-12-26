@@ -101,7 +101,10 @@ public final class Scenes {
                     || name.startsWith("ward") || name.startsWith("companion") ? 4000 : 2000;
             // Software Vulkan may spend most of a wall-clock warm-up compiling
             // the first frame. Let new section meshes reach the GPU before timing.
-            if (previous == 0 && game.level != null && !game.levelRenderer.hasRenderedAllSections()) {
+            // A short HUD answer reuses an already rendered camera. Rebuilding
+            // distant sections during a phase change must not block that answer.
+            if (previous == 0 && game.level != null && !HUD.contains(name)
+                    && !game.levelRenderer.hasRenderedAllSections()) {
                 settled = 0;
                 return;
             }
@@ -160,6 +163,10 @@ public final class Scenes {
         return scene < NAMES.length && (NAMES[scene].equals("post_reading") || NAMES[scene].equals("lantern_reading"));
     }
 
+    public static boolean warning() {
+        return scene < NAMES.length && NAMES[scene].endsWith("_warning");
+    }
+
     public static boolean clockWarning() {
         return scene < NAMES.length && NAMES[scene].equals("clock_warning");
     }
@@ -179,16 +186,17 @@ public final class Scenes {
             if (checkClock) {
                 // A forced phase can correct its deadline on the next server tick.
                 // Read the clock during the warning, after that first update.
-                if (ClientFog.warningProgress() <= 0) return false;
+                if (ClientFog.warningProgress() <= 0 || game.player.tickCount < readingTick) return false;
                 checkClock = false;
                 game.gameMode.useItem(game.player, InteractionHand.MAIN_HAND);
                 readingTick = game.player.tickCount + 16;
                 return false;
             }
-            if (game.player.tickCount > readingTick + 80) {
-                throw new IllegalStateException("Missed the HUD for " + name);
+            if (game.player.tickCount > readingTick + 120) {
+                throw new IllegalStateException("Missed the HUD for " + name + ", drawn=" + hudDrawn
+                        + ", warning=" + ClientFog.warningProgress() + ", settled=" + settled);
             }
-            return hudDrawn && (!name.endsWith("_warning") || ClientFog.warningProgress() >= 0);
+            return hudDrawn && (!warning() || ClientFog.warningProgress() >= 0);
         }
         if (name.startsWith("jade_")) return JadeCapture.rendered(name) && ClientFog.strength() == 0;
 

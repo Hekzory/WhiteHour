@@ -86,6 +86,21 @@ abstract class ObserveHud {
     }
 }
 
+// The first warning may compile shaders on software Vulkan. Keep the
+// real notification at full opacity while waiting for the rendered pose.
+@Pseudo
+@Mixin(targets = "dev.hekzory.whitehour.client.Notices", remap = false)
+abstract class HoldWarning {
+    @Shadow private int tick;
+    @Shadow private int start;
+    @Shadow abstract boolean active();
+
+    @Inject(method = "advance", at = @At("HEAD"), cancellable = true)
+    private void hold(long now, CallbackInfo info) {
+        if (Scenes.warning() && active() && tick - start >= 4) info.cancel();
+    }
+}
+
 @Pseudo
 @Mixin(targets = "dev.hekzory.whitehour.InstrumentReading", remap = false)
 abstract class FixedCountdown {

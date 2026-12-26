@@ -1,5 +1,7 @@
 package dev.hekzory.whitehour.world;
 
+import dev.hekzory.whitehour.InstrumentReading;
+import dev.hekzory.whitehour.InstrumentReading.Source;
 import dev.hekzory.whitehour.WhiteHour;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,6 +17,7 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -28,6 +31,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -172,6 +176,11 @@ public final class WardSystem {
         return WhiteHour.enabled(level) && pos.getY() < WhiteHour.ceiling() && Shelter.enclosed(level, pos);
     }
 
+    public static Source instrument(BlockState state) {
+        if (state.getBlock() instanceof GaugePostBlock) return Source.POST;
+        return state.getBlock() instanceof WardLanternBlock ? Source.LANTERN : null;
+    }
+
     public static boolean surveying(Player player) {
         return player.isAlive() && !player.isSpectator() && player.isHolding(stack ->
                 stack.getItem() instanceof BlockItem item && item.getBlock() instanceof GaugePostBlock);
@@ -283,16 +292,31 @@ public final class WardSystem {
         }
     }
 
-    public static void inspect(ServerPlayer player) {
-        showReading(player, inspection(player.level(), player.getY(), Shelter.check(player, true), warded(player)));
+    public static Component inspect(ServerPlayer player) {
+        var lines = inspection(player.level(), player.getY(), Shelter.check(player, true), warded(player));
+        return ComponentUtils.formatList(lines, Component.literal(" · "));
     }
 
     static void inspectPost(ServerPlayer player, BlockPos pos) {
-        showReading(player, postInspection(player.level(), pos));
+        var lines = postInspection(player.level(), pos);
+        if (lines.size() == 1) {
+            showBlock(player, Source.POST, pos, lines.getFirst(), Component.empty(), 0);
+        } else {
+            var detail = Component.translatable("whitehour.hud.post", lines.get(1), WhiteHour.ceiling());
+            showBlock(player, Source.POST, pos, lines.get(2), detail, 0);
+        }
     }
 
-    static void showReading(ServerPlayer player, List<Component> lines) {
-        player.sendOverlayMessage(ComponentUtils.formatList(lines, Component.literal(" · ")));
+    static void showBlock(ServerPlayer player, Source source, BlockPos pos, Component title, Component detail, long until) {
+        send(player, source, InteractionHand.MAIN_HAND, pos, null, title, detail, until);
+    }
+
+    static void send(ServerPlayer player, Source source, InteractionHand hand, BlockPos pos, BlockPos opening,
+                     Component title, Component detail, long until) {
+        if (ServerPlayNetworking.canSend(player, InstrumentReading.TYPE)) {
+            ServerPlayNetworking.send(player, new InstrumentReading(player.level().dimension().identifier(),
+                    source, hand, pos, opening, title, detail, until));
+        }
     }
 
     static List<Component> postInspection(ServerLevel level, BlockPos pos) {

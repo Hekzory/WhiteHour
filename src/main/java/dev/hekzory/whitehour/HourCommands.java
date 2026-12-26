@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.hekzory.whitehour.world.WardSystem;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
@@ -47,10 +48,7 @@ final class HourCommands {
                         return 0;
                     }
                 }));
-        var inspect = literal("inspect").executes(ctx -> {
-            WardSystem.inspect(ctx.getSource().getPlayerOrException());
-            return 1;
-        });
+        var inspect = literal("inspect").executes(ctx -> inspectPlayer(ctx.getSource()));
         inspect.then(argument("pos", BlockPosArgument.blockPos()).executes(ctx -> {
             var pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos");
             var level = ctx.getSource().getLevel();
@@ -60,10 +58,7 @@ final class HourCommands {
             return 1;
         }));
         for (String part : new String[]{"lantern", "shelter"}) {
-            inspect.then(literal(part).executes(ctx -> {
-                WardSystem.inspect(ctx.getSource().getPlayerOrException());
-                return 1;
-            }));
+            inspect.then(literal(part).executes(ctx -> inspectPlayer(ctx.getSource())));
         }
         root.then(inspect);
         root.then(literal("debug").executes(ctx -> {
@@ -115,6 +110,12 @@ final class HourCommands {
                 : " · " + weather.pattern.getSerializedName() + " · seed " + weather.windSeed;
         source.sendSuccess(() -> Component.literal("White Hour · " + WhiteHour.phase() + " · "
                 + WhiteHour.secondsLeft() + "s · Y " + WhiteHour.ceiling() + pattern), false);
+        return 1;
+    }
+
+    private static int inspectPlayer(CommandSourceStack source) throws CommandSyntaxException {
+        var result = WardSystem.inspect(source.getPlayerOrException());
+        source.sendSuccess(() -> result, false);
         return 1;
     }
 

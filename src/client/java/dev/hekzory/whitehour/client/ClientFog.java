@@ -19,7 +19,9 @@ public final class ClientFog {
     static final class Preferences {
         int quality = 1;
         boolean fogOcclusion = true;
+        boolean allPhaseMessages;
         boolean sounds = true;
+        boolean clockTicking = true;
         boolean roomAcoustics = true;
         float volume = 0.6f;
 
@@ -27,7 +29,9 @@ public final class ClientFog {
             var copy = new Preferences();
             copy.quality = Math.clamp(quality, 0, 2);
             copy.fogOcclusion = fogOcclusion;
+            copy.allPhaseMessages = allPhaseMessages;
             copy.sounds = sounds;
+            copy.clockTicking = clockTicking;
             copy.roomAcoustics = roomAcoustics;
             if (Float.isFinite(volume)) copy.volume = Math.clamp(volume, 0, 1);
             return copy;
@@ -124,7 +128,9 @@ public final class ClientFog {
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
     public static int quality() { return prefs.quality; }
     public static boolean fogOcclusion() { return prefs.fogOcclusion; }
+    public static boolean allPhaseMessages() { return prefs.allPhaseMessages; }
     public static boolean sounds() { return prefs.sounds; }
+    public static boolean clockTicking() { return prefs.clockTicking; }
     public static boolean roomAcoustics() { return prefs.roomAcoustics; }
     public static float volume() { return prefs.volume; }
 }

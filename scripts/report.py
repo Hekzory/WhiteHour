@@ -260,7 +260,8 @@ NOTES = (
     "show larger changes. Jade previews zoom in on the tooltip. "
     "The echo preview adds a timeline of the input and queued steps below the game frame. "
     "Frame times and pixel counts exclude this chart. "
-    "Read stacked views from top to bottom. Only the first view is timed. A wandering light replaces the figure, the observer equips the Mist Gauge, "
+    "Read stacked views from top to bottom. Only the first view is timed. A wandering light replaces the figure, "
+    "the observer checks the offhand gauge, equips it at the ward boundary, "
     "the companion raises a lantern, then gains ward protection, "
     "the lookout rises one block, the warning becomes a whiteout and the wind advances in three steps."
 )

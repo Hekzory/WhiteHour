@@ -28,16 +28,18 @@ import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "wisp", "passerby", "echo",
-            "jade_gauge", "jade_lantern", "hands_gauge", "hands_clock", "lantern_front", "lantern_side",
+            "jade_gauge", "jade_lantern", "hands_gauge", "hands_reading", "hands_clock", "lantern_front", "lantern_side",
             "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
             "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
             "companion_signal", "companion_safe", "shore"};
     private static final Set<String> STILLS = Set.of(
-            "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2", "companion_signal", "companion_safe", "shore");
+            "hands_reading", "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2",
+            "companion_signal", "companion_safe", "shore");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
     private static final int FRAMES = Integer.getInteger("capture.frames", 100);
@@ -50,6 +52,7 @@ public final class Scenes {
     private static Screen settings;
     private static Field age;
     private static int heldAge;
+    private static int readingTick;
     private static boolean portraitReady;
     private static boolean companionReady;
 
@@ -88,7 +91,10 @@ public final class Scenes {
                 settled = 0;
                 return;
             }
-            if (++settled < 20 || now - since < warmup * 1_000_000L) return;
+            // Keep the same pose. Sample the answer after its fade-in and before either HUD fades out.
+            if (name.equals("hands_reading")) {
+                if (game.player.tickCount < readingTick) return;
+            } else if (++settled < 20 || now - since < warmup * 1_000_000L) return;
             if (!STILLS.contains(name)) {
                 if (previous == 0) {
                     RenderTimer.FOG.start();
@@ -140,7 +146,8 @@ public final class Scenes {
             boolean portrait = name.startsWith("lantern_");
             if (player.position().distanceToSqr(0.5, 70, portrait ? 11.5 : 6.5) > 0.01) return false;
             String main = name.equals("hands_clock") ? "mist_clock" : "ward_lantern";
-            String off = name.equals("hands_gauge") || name.equals("lantern_side") ? "gauge_post" : "ward_lantern";
+            String off = name.equals("hands_gauge") || name.equals("hands_reading") || name.equals("lantern_side")
+                    ? "gauge_post" : "ward_lantern";
             return (!portrait || portraitReady)
                     && BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()).toString().equals("whitehour:" + main)
                     && BuiltInRegistries.ITEM.getKey(player.getOffhandItem().getItem()).toString().equals("whitehour:" + off);
@@ -214,6 +221,10 @@ public final class Scenes {
                         new ServerData("Capture", host, ServerData.Type.OTHER), false, null);
             }
             case "wisp" -> Illusions.clear();
+            case "hands_reading" -> {
+                game.gameMode.useItem(game.player, InteractionHand.OFF_HAND);
+                readingTick = game.player.tickCount + 16;
+            }
             case "passerby" -> {
                 Illusions.clear();
                 game.options.fov().set(42);

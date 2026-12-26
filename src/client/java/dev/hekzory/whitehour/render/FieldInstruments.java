@@ -140,6 +140,8 @@ public final class FieldInstruments {
                 && ClientFog.sounds() && ClientFog.volume() > 0) {
             if (previousRemaining > 10 && remaining <= 10 && remaining > 0) {
                 sound(client, CLICK, 1, 0.64f);
+            } else if (!ClientFog.clockTicking()) {
+                ticking = 0;
             } else if (++ticking % 20 == 0) {
                 sound(client, TICK, ticking % 40 == 0 ? 1.08f : 0.94f, 0.20f);
             }

@@ -1,10 +1,10 @@
 package dev.hekzory.whitehour.illusion;
 
 import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.client.ReadingHud;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.network.chat.Component;
 
 /** Only affect map presentation. The user's map data, bindings and preferences stay intact. */
 public final class XaeroMaps {
@@ -34,7 +34,7 @@ public final class XaeroMaps {
             ScreenEvents.afterTick(screen).register(current -> {
                 if (client.gui.screen() != current || !ClientFog.obscureMaps()) return;
                 client.gui.setScreen(null);
-                client.gui.hud.setOverlayMessage(Component.translatable("whitehour.map.obscured"), false);
+                ReadingHud.mapDenied(client);
             });
         });
     }

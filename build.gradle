@@ -44,6 +44,7 @@ dependencies {
     clientCompileOnly('maven.modrinth:AANobbMI:Q5eO2uNw') { transitive = false }
     clientCompileOnly('com.terraformersmc:modmenu:22.0.0-rc.1') { transitive = false }
     clientCompileOnly('dev.isxander:yet-another-config-lib:3.9.12+26.4-fabric') { transitive = false }
+    testImplementation sourceSets.client.output
     testImplementation platform("org.junit:junit-bom:5.14.2")
     testImplementation "org.junit.jupiter:junit-jupiter"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"

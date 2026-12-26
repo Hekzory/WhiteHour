@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour.world;
 
+import dev.hekzory.whitehour.InstrumentReading.Source;
 import dev.hekzory.whitehour.WhiteHour;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -58,8 +59,18 @@ final class WardLantern extends BlockEntity {
 
     void inspect(ServerPlayer player) {
         refresh(player.level());
-        WardSystem.showReading(player, inspection());
-        if (active()) WardSystem.showField(player, getBlockPos());
+        if (active()) {
+            WardSystem.showBlock(player, Source.LANTERN, getBlockPos(),
+                    Component.translatable("whitehour.hud.ready", WhiteHour.config().lanternRadius),
+                    Component.translatable("whitehour.hud.sight"), 0);
+            WardSystem.showField(player, getBlockPos());
+            return;
+        }
+        var lines = inspection();
+        long until = WhiteHour.enabled(player.level()) && WhiteHour.clearWeather() && charge.deadline() >= 0
+                ? player.level().getGameTime() + charge.deadline() - WhiteHour.clearTicks() : 0;
+        WardSystem.showBlock(player, Source.LANTERN, getBlockPos(), lines.getFirst(),
+                lines.size() > 1 ? lines.get(1) : Component.empty(), until);
     }
 
     List<Component> inspection() {
@@ -77,7 +88,7 @@ final class WardLantern extends BlockEntity {
                             ? "whitehour.ward.preparing" : "whitehour.ward.paused"),
                     Component.translatable("whitehour.ward.remaining", remaining));
         }
-        // Keep the action bar short and respect custom or empty support tags.
+        // Respect custom or empty support tags.
         return List.of(Component.translatable("whitehour.ward.inactive"), supportHint(level, hanging()));
     }
 

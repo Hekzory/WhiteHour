@@ -30,9 +30,18 @@ final class ClientSettingsScreen {
                 .controller(option -> CyclingListControllerBuilder.create(option).values(0, 1, 2)
                         .formatValue(value -> Component.translatable(PREFIX + "quality." + value)))
                 .build();
+        var phases = option("allPhaseMessages", defaults.allPhaseMessages, () -> draft.allPhaseMessages,
+                value -> draft.allPhaseMessages = value)
+                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
+                .build();
         var volume = option("volume", defaults.volume, () -> draft.volume, value -> draft.volume = value)
                 .controller(option -> FloatSliderControllerBuilder.create(option).range(0f, 1f).step(0.01f)
                         .formatValue(value -> Component.literal(Math.round(value * 100) + "%")))
+                .available(draft.sounds)
+                .build();
+        var ticking = option("clockTicking", defaults.clockTicking, () -> draft.clockTicking,
+                value -> draft.clockTicking = value)
+                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
                 .available(draft.sounds)
                 .build();
         var acoustics = option("roomAcoustics", defaults.roomAcoustics, () -> draft.roomAcoustics,
@@ -44,6 +53,7 @@ final class ClientSettingsScreen {
                 .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
                 .addListener((option, event) -> {
                     volume.setAvailable(option.pendingValue());
+                    ticking.setAvailable(option.pendingValue());
                     acoustics.setAvailable(option.pendingValue());
                 })
                 .build();
@@ -57,7 +67,7 @@ final class ClientSettingsScreen {
         }
         return YetAnotherConfigLib.createBuilder()
                 .title(Component.translatable(PREFIX + "title"))
-                .category(category.option(sounds).option(volume).option(acoustics).build())
+                .category(category.option(phases).option(sounds).option(volume).option(ticking).option(acoustics).build())
                 .save(() -> {
                     try {
                         ClientFog.save(draft);

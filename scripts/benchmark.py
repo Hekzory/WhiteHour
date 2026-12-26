@@ -395,7 +395,18 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 companion(directory, runtime, jars, port, check, patterns, shot)
                 elapsed("companion")
                 shore(check, patterns, shot)
-                motion.capture(client, check, shot, partial(set_phase, check, patterns))
+                route_start = time.monotonic()
+
+                def motion_shot(scene):
+                    nonlocal route_start
+                    shot(scene)
+                    route, _, step = scene.rpartition("_")
+                    if int(step) + 1 == motion.frame_count(route):
+                        now = time.monotonic()
+                        print(f"Motion {side} · {route} including setup: {now - route_start:.2f}s", flush=True)
+                        route_start = now
+
+                motion.capture(client, check, motion_shot, partial(set_phase, check, patterns))
                 elapsed("shore and motion")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")

@@ -51,6 +51,7 @@ public final class Scenes {
     private static final List<Double> samples = new ArrayList<>();
     private static int scene;
     private static int settled;
+    private static int readyTick;
     private static long since, previous;
     private static boolean saving, fallback;
     private static volatile boolean saved;
@@ -90,6 +91,7 @@ public final class Scenes {
             if (since == 0) {
                 settled = 0;
                 since = now;
+                readyTick = game.player == null ? 0 : game.player.tickCount;
                 // The ready lantern also spawns a ring of dust with random lifetimes
                 // longer than the HUD. Clear it before the next rendered frame.
                 if (name.equals("lantern_reading")) game.particleEngine.clearParticles();
@@ -112,9 +114,16 @@ public final class Scenes {
             boolean ui = HUD.contains(name) || name.endsWith("_tooltip");
             if (HUD.contains(name)) {
                 if (game.player.tickCount < readingTick || ++settled < 3) return;
-            } else if (name.startsWith("wind_") || name.endsWith("_tooltip")) {
-                // Only the shader clock or the selected slot changes.
-                if (++settled < 3) return;
+            } else if (name.endsWith("_tooltip") || (STILLS.contains(name) && !name.equals("ward_gauge"))) {
+                // Extra views have no timed samples. Wait for the camera's
+                // terrain refresh or light update after the state check.
+                // The gauge still needs the normal item name fade.
+                int ticks = switch (name) {
+                    case "ceiling_high", "shore" -> 8;
+                    case "wisp", "companion_signal", "companion_safe", "transition_peak" -> 2;
+                    default -> 0; // Only the shader clock or the selected slot changes.
+                };
+                if (++settled < 3 || game.player.tickCount - readyTick < ticks) return;
             } else if (++settled < 20 || now - since < warmup * 1_000_000L) return;
             if (!ui && !STILLS.contains(name)) {
                 if (previous == 0) {
@@ -215,10 +224,14 @@ public final class Scenes {
         // Confirm both the camera and the received server state before timing.
         BlockPos at = player.blockPosition();
         if (name.equals("transition") || name.equals("shore")) {
-            BlockPos pose = name.equals("shore") ? new BlockPos(84, 70, 11) : new BlockPos(72, 71, 3);
+            boolean shore = name.equals("shore");
+            if (shore && !game.level.hasChunk(4, 1)) return false;
+            BlockPos pose = shore ? new BlockPos(84, 70, 11) : new BlockPos(72, 71, 3);
             return at.equals(pose) && ClientFog.exposure() == 0
-                    && Math.abs(ClientFog.strength() - 0.4875f) < 0.01f;
+                    && Math.abs(ClientFog.strength() - 0.4875f) < (shore ? 0.0005f : 0.01f);
         }
+        if ((name.equals("transition_peak") || name.equals("companion_safe"))
+                && ClientFog.strength() < Math.nextDown(1f)) return false;
         if (ClientFog.strength() < 0.99) return false;
         if (name.equals("bridge")) return at.equals(new BlockPos(72, 71, 0)) && game.level.hasChunk(4, 2);
         if (name.equals("water")) return at.equals(new BlockPos(84, 70, 11));

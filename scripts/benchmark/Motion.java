@@ -78,7 +78,11 @@ public final class Motion {
             return;
         }
         if (since == 0) since = System.nanoTime();
-        if (++settled < 6 || System.nanoTime() - since < 500_000_000L) return;
+        if (pose.name.startsWith("warning_")) {
+            // The camera stays on the road. Only the deadline and its
+            // smoothed client strength change between successive stops.
+            if (++settled < 2) return;
+        } else if (++settled < 6 || System.nanoTime() - since < 500_000_000L) return;
         if (pose.path == null) {
             capture(game, pose.name, true);
             return;
@@ -98,7 +102,7 @@ public final class Motion {
 
     private static boolean environmentReady(Minecraft game) {
         if (pose.warning > 0 && (Math.abs(ClientFog.warningProgress() - pose.warning) > 0.001f
-                || Math.abs(ClientFog.strength() - 0.65f * pose.warning) > 0.005f)) return false;
+                || Math.abs(ClientFog.strength() - 0.65f * ClientFog.warningProgress()) > 0.00015f)) return false;
         if (pose.continuous) return ClientFog.strength() >= Math.nextDown(1f)
                 && ClientFog.exposure() > 0 && ClientFog.lanterns().isEmpty() && ClientFog.windSeed() == 0;
         // The server refreshes nearby lights once per second. Wait for the

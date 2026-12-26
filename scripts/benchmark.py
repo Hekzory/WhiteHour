@@ -103,6 +103,7 @@ def install(directory, jars):
 # comparison vertically without counting pauses between poses.
 SEQUENCES = {
     "event": ("wisp",),
+    "hands_gauge": ("hands_reading",),
     "ward": ("ward_gauge",),
     "ceiling": ("ceiling_high",),
     "water": ("shore",),
@@ -346,6 +347,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 check(equip + "mainhand with whitehour:ward_lantern", "Replaced")
                 check(equip + "offhand with whitehour:gauge_post", "Replaced")
                 wait_for(process, client / "hands_gauge.png")
+                wait_for(process, client / "hands_reading.png")
                 check(equip + "mainhand with whitehour:mist_clock", "Replaced")
                 check(equip + "offhand with whitehour:ward_lantern", "Replaced")
                 wait_for(process, client / "hands_clock.png")

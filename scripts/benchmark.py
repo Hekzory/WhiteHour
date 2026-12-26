@@ -241,7 +241,7 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
     # This player must be tracked by the server and rendered with a real
     # player nameplate. A mannequin would bypass both checks.
     helper = directory / "walker"
-    install(helper, jars)
+    install(helper, [*jars, BUILD / "benchmark/walker.jar"])
     (helper / "options.txt").write_text(OPTIONS.replace("maxFps:260", "maxFps:10").replace(
         "renderDistance:6", "renderDistance:2"))
     args = [runtime["java"], "-Xmx1500m", "--enable-native-access=ALL-UNNAMED",
@@ -262,6 +262,8 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             check("execute if entity @a[name=Walker]", "Test passed", retry=True, timeout=180)
             check("tp Walker 1.5 70 16.5 180 0", "Teleported")
             check("item replace entity Walker weapon.mainhand with whitehour:ward_lantern", "Replaced")
+            # A server-side join can precede the end of the helper's loading screen.
+            wait_for(process, helper / "walker.ready")
             check("time set 13500", "13500")
             set_phase(check, patterns)
             check("tp Capture 0.5 70 9.5 0 5", "Teleported")

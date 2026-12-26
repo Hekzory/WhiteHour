@@ -18,9 +18,11 @@ class ShelterTest {
 
     @Test void gaugeDistinguishesOpenGroundDoorGraceAndASeparateBreach() {
         assertEquals("whitehour.ward.sealed", new Shelter.Survey(SEALED, null, 0, false).messageKey());
-        assertEquals("whitehour.gauge.doorGrace", new Shelter.Survey(DOOR, water, 5, false).messageKey());
+        var closing = new Shelter.Survey(DOOR, water, 5, false);
+        assertEquals("whitehour.gauge.door", closing.messageKey());
+        assertEquals(5, closing.graceTicks());
         assertEquals("whitehour.gauge.door", new Shelter.Survey(DOOR, water, 0, false).messageKey());
-        assertEquals("whitehour.gauge.hatchGrace", new Shelter.Survey(DOOR, water, 5, true).messageKey());
+        assertEquals("whitehour.gauge.hatch", new Shelter.Survey(DOOR, water, 5, true).messageKey());
         assertEquals("whitehour.gauge.hatch", new Shelter.Survey(DOOR, water, 0, true).messageKey());
         assertEquals("whitehour.gauge.breach", new Shelter.Survey(OPEN, water, 0, false).messageKey());
         assertEquals("whitehour.ward.exposed", new Shelter.Survey(OPEN, null, 0, false).messageKey());

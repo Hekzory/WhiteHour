@@ -7,7 +7,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
@@ -24,6 +23,7 @@ public final class WhiteHour implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(FogSnapshot.TYPE, FogSnapshot.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(IllusionCue.TYPE, IllusionCue.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(GaugePulse.TYPE, GaugePulse.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(InstrumentReading.TYPE, InstrumentReading.CODEC);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Exposure.join(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> Exposure.forget(handler.player));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> reload());
@@ -66,7 +66,6 @@ public final class WhiteHour implements ModInitializer {
         if (weather.phase == Phase.WARNING || weather.phase == Phase.RETREAT) WardSystem.warn(server);
         for (var player : server.getPlayerList().getPlayers()) {
             Exposure.update(player, elapsed);
-            if (enabled(player.level())) player.sendOverlayMessage(Component.translatable("whitehour.phase." + phase()));
         }
     }
 
@@ -85,12 +84,7 @@ public final class WhiteHour implements ModInitializer {
     public static int denseBelow() { return weather == null ? config.denseBelow : weather.denseBelow; }
     public static String phase() { return weather.phase.id(); }
     public static int secondsLeft() { return (weather.remaining + 19) / 20; }
-    public static int secondsUntilFog() {
-        return switch (weather.phase) {
-            case CLEAR -> secondsLeft() + config.warningSeconds;
-            case WARNING -> secondsLeft();
-            case WHITEOUT -> 0;
-            case RETREAT -> secondsLeft() + config.clearSeconds + config.warningSeconds;
-        };
+    public static int clockTicks() {
+        return weather.remaining + (weather.phase == Phase.CLEAR ? Phase.WARNING.ticks(config) : 0);
     }
 }

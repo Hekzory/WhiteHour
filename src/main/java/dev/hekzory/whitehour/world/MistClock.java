@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour.world;
 
+import dev.hekzory.whitehour.InstrumentReading.Source;
 import dev.hekzory.whitehour.WhiteHour;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,16 +18,10 @@ final class MistClock extends Item {
     @Override
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
         if (player instanceof ServerPlayer server) {
-            if (WhiteHour.enabled(level)) {
-                String phase = WhiteHour.phase();
-                int remaining = switch (phase) {
-                    case "clear", "warning" -> WhiteHour.secondsUntilFog();
-                    default -> WhiteHour.secondsLeft();
-                };
-                server.sendOverlayMessage(Component.translatable("whitehour.clock." + phase, remaining / 60, remaining % 60));
-            } else {
-                server.sendOverlayMessage(Component.translatable("whitehour.ward.outside"));
-            }
+            boolean enabled = WhiteHour.enabled(level);
+            String key = enabled ? "whitehour.clock." + WhiteHour.phase() : "whitehour.ward.outside";
+            WardSystem.send(server, Source.CLOCK, hand, player.blockPosition(), null,
+                    Component.translatable(key), Component.empty(), enabled ? level.getGameTime() + WhiteHour.clockTicks() : 0);
         }
         return InteractionResult.SUCCESS;
     }

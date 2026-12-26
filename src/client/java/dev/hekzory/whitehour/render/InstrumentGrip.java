@@ -30,8 +30,12 @@ public record InstrumentGrip(float outward, float height, float depth) {
         };
     }
 
-    static boolean clock(ItemStack stack) {
+    public static boolean clock(ItemStack stack) {
         return forItem(stack) == CLOCK;
+    }
+
+    public static boolean gauge(ItemStack stack) {
+        return forItem(stack) == GAUGE;
     }
 
     public void sway(PoseStack pose, AABB bounds, HumanoidArm arm, float partialTick, float lift) {

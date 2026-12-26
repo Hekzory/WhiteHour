@@ -90,11 +90,11 @@ final class Shelter {
         return !shape.isEmpty() && feet >= pos.getY() + shape.max(Direction.Axis.Y);
     }
 
-    record Survey(AirSearch.Route route, BlockPos opening, int graceSeconds, boolean hatch) {
+    record Survey(AirSearch.Route route, BlockPos opening, int graceTicks, boolean hatch) {
         String messageKey() {
             return switch (route) {
                 case SEALED -> "whitehour.ward.sealed";
-                case DOOR -> (hatch ? "whitehour.gauge.hatch" : "whitehour.gauge.door") + (graceSeconds > 0 ? "Grace" : "");
+                case DOOR -> hatch ? "whitehour.gauge.hatch" : "whitehour.gauge.door";
                 case OPEN -> opening == null ? "whitehour.ward.exposed" : "whitehour.gauge.breach";
             };
         }
@@ -109,7 +109,7 @@ final class Shelter {
                 && player.level().getBlockState(entry.opening).is(BlockTags.TRAPDOORS);
         int grace = entry.route == AirSearch.Route.DOOR
                 ? entry.door.remaining(WhiteHour.activeTicks(), WhiteHour.config().doorGraceSeconds * 20) : 0;
-        return new Survey(entry.route, entry.opening, (grace + 19) / 20, hatch);
+        return new Survey(entry.route, entry.opening, grace, hatch);
     }
 
     // Water blocks the search, but wading through it with dry eyes does not seal a room.

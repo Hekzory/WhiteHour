@@ -1,8 +1,8 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.GaugePulse;
+import dev.hekzory.whitehour.InstrumentReading.Source;
 import dev.hekzory.whitehour.WhiteHour;
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -37,29 +37,30 @@ final class GaugePostItem extends BlockItem {
 
     private static void survey(ServerPlayer player, InteractionHand hand) {
         if (!WhiteHour.enabled(player.level())) {
-            player.sendOverlayMessage(Component.translatable("whitehour.ward.outside"));
+            WardSystem.send(player, Source.GAUGE, hand, player.blockPosition(), null,
+                    Component.translatable("whitehour.ward.outside"), Component.empty(), 0);
             return;
         }
         var result = Shelter.survey(player);
-        var lines = new ArrayList<Component>(3);
-        if (WhiteHour.clearWeather()) lines.add(Component.translatable("whitehour.gauge.clear"));
-        if (result == null) lines.add(Component.translatable("whitehour.ward.high"));
-        else if (result.graceSeconds() > 0) lines.add(Component.translatable(result.messageKey(), result.graceSeconds()));
-        else lines.add(Component.translatable(result.messageKey()));
-        lines.add(Component.translatable(WardSystem.warded(player)
-                ? "whitehour.ward.protected" : "whitehour.ward.unprotected"));
-        WardSystem.showReading(player, lines);
-
-        if (result == null) return;
-        if (result.opening() != null) {
-            draft(player, Vec3.atCenterOf(result.opening()));
-        } else if (result.route() == AirSearch.Route.SEALED && ServerPlayNetworking.canSend(player, GaugePulse.TYPE)) {
+        var title = Component.translatable(result == null ? "whitehour.ward.high" : result.messageKey());
+        Component ward = Component.translatable(WardSystem.warded(player)
+                ? "whitehour.ward.protected" : "whitehour.ward.unprotected");
+        long until = result != null && result.graceTicks() > 0 ? player.level().getGameTime() + result.graceTicks() : 0;
+        if (WhiteHour.clearWeather() && until == 0) {
+            ward = Component.translatable("whitehour.gauge.clear").append(" · ").append(ward);
+        }
+        var opening = result == null ? null : result.opening();
+        if (opening != null && !visible(player, Vec3.atCenterOf(opening))) opening = null;
+        WardSystem.send(player, Source.GAUGE, hand, player.blockPosition(), opening, title, ward, until);
+        if (opening != null) {
+            draft(player, Vec3.atCenterOf(opening));
+        } else if (result != null && result.route() == AirSearch.Route.SEALED
+                && ServerPlayNetworking.canSend(player, GaugePulse.TYPE)) {
             ServerPlayNetworking.send(player, new GaugePulse(hand == InteractionHand.OFF_HAND));
         }
     }
 
     private static void draft(ServerPlayer player, Vec3 inlet) {
-        if (!visible(player, inlet)) return;
         Vec3 inward = player.getEyePosition().subtract(inlet);
         if (inward.lengthSqr() < 0.5) return;
         Vec3 end = inlet.add(inward.normalize().scale(Math.min(0.75, inward.length() * 0.4)));

@@ -65,6 +65,12 @@ def stage(check, patterns):
     check("gamerule minecraft:spawn_mobs false", "false")
     check("time set 12600", "12600")
     check("weather clear", "clear")
+    with check.batch() as place:
+        build_road(place)
+    set_phase(check, patterns)
+
+
+def build_road(check):
     check("setblock 0 102 0 stone", "Changed the block")
     check("fill -2 69 -8 2 69 64 gravel", "Successfully filled")
     check("fill -2 69 -8 2 69 -6 oak_planks", "Successfully filled")
@@ -82,7 +88,6 @@ def stage(check, patterns):
     for z in (4, 17, 30):
         check(f"fill 4 70 {z} 4 72 {z} spruce_fence", "Successfully filled")
         check(f"setblock 4 73 {z} lantern", "Changed the block")
-    set_phase(check, patterns)
 
 
 def wait_for(client, marker, seconds=180):
@@ -90,7 +95,7 @@ def wait_for(client, marker, seconds=180):
     while not marker.is_file():
         if client.poll() is not None or time.monotonic() > deadline:
             raise RuntimeError(f"Capture failed waiting for {marker.name}")
-        time.sleep(0.2)
+        time.sleep(0.025)
 
 
 def install(directory, jars):
@@ -146,13 +151,14 @@ def landscape(check, patterns, shot):
     check("setblock 3 70 3 air", "Changed the block")
     check("forceload add 49 -16 95 64", "Marked")
     check("execute if loaded 95 69 64", "Test passed", retry=True)
-    check("fill 51 68 -8 92 69 56 water", "Successfully filled")
-    check("fill 69 70 -8 75 70 56 spruce_planks", "Successfully filled")
-    for x in (69, 75):
-        check(f"fill {x} 71 -8 {x} 71 56 spruce_fence", "Successfully filled")
-        for z in range(6, 55, 12):
-            check(f"fill {x} 69 {z} {x} 72 {z} stripped_spruce_log", "Successfully filled")
-            check(f"setblock {x} 73 {z} lantern", "Changed the block")
+    with check.batch() as place:
+        place("fill 51 68 -8 92 69 56 water", "Successfully filled")
+        place("fill 69 70 -8 75 70 56 spruce_planks", "Successfully filled")
+        for x in (69, 75):
+            place(f"fill {x} 71 -8 {x} 71 56 spruce_fence", "Successfully filled")
+            for z in range(6, 55, 12):
+                place(f"fill {x} 69 {z} {x} 72 {z} stripped_spruce_log", "Successfully filled")
+                place(f"setblock {x} 73 {z} lantern", "Changed the block")
     check("time set 17000", "17000")
     set_phase(check, patterns)
     check("tp Capture 72.5 71 0.5 0 5", "Teleported")
@@ -278,6 +284,15 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
 
 
 def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gpu_timing=False):
+    side = "base" if baseline else "head"
+    start = last = time.monotonic()
+
+    def elapsed(label):
+        nonlocal last
+        now = time.monotonic()
+        print(f"Capture {side} · {label}: {now - last:.1f}s ({now - start:.1f}s total)", flush=True)
+        last = now
+
     client, world = directory / "client", directory / "server"
     jars = [mod, runtime["api"], runtime["jade"]]
     install(world, jars)
@@ -313,10 +328,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     log = directory / "client.log"
     with server(world, runtime["server"], java=runtime["java"]) as check:
         stage(check, patterns)
+        elapsed("server and road")
         with log.open("wb") as stream:
             process = subprocess.Popen(args, cwd=client, stdout=stream, stderr=subprocess.STDOUT)
             try:
                 wait_for(process, client / "ui.png", 180)
+                elapsed("client, menu and settings")
                 check("execute if entity @a[name=Capture]", "Test passed", retry=True)
                 check("tp Capture 0.5 103 0.5 28 17", "Teleported")
                 wait_for(process, client / "fog.png")
@@ -360,10 +377,14 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 def shot(scene):
                     wait_for(process, client / f"{scene}.png")
 
+                elapsed("encounters and instruments")
                 landscape(check, patterns, shot)
+                elapsed("landscape")
                 companion(directory, runtime, jars, port, check, patterns, shot)
+                elapsed("companion")
                 shore(check, patterns, shot)
                 motion.capture(client, check, shot, partial(set_phase, check, patterns))
+                elapsed("shore and motion")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -397,6 +418,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
             shutil.copyfile(client / name, output / name)
     shutil.copyfile(client / "echo-trace.json", output / "echo-trace.json")
     (output / "metrics.json").write_text(json.dumps(results, indent=2))
+    elapsed("shutdown and export")
 
 
 def environment():

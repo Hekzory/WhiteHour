@@ -94,6 +94,9 @@ public final class Scenes {
             // Keep the same pose. Sample the answer after its fade-in and before either HUD fades out.
             if (name.equals("hands_reading")) {
                 if (game.player.tickCount < readingTick) return;
+            } else if (name.startsWith("wind_")) {
+                // Only the shader clock changes after the measured wind view.
+                if (++settled < 3) return;
             } else if (++settled < 20 || now - since < warmup * 1_000_000L) return;
             if (!STILLS.contains(name)) {
                 if (previous == 0) {
@@ -110,7 +113,9 @@ public final class Scenes {
             saving = true;
             Screenshot.takeScreenshot(game.gameRenderer.mainRenderTarget(), image -> {
                 try (image) {
-                    image.writeToFile(Path.of(name + ".png"));
+                    var part = Path.of(name + ".png.part");
+                    image.writeToFile(part);
+                    Files.move(part, Path.of(name + ".png"));
                     saved = true;
                 } catch (IOException error) {
                     throw new UncheckedIOException(error);

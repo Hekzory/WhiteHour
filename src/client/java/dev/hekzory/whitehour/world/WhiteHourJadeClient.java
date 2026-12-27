@@ -1,6 +1,8 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.NameVisibility;
+import dev.hekzory.whitehour.client.ClientFog;
+import dev.hekzory.whitehour.client.Hint;
 import dev.hekzory.whitehour.client.JadeReadings;
 import java.lang.ref.WeakReference;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
@@ -57,6 +59,8 @@ public final class WhiteHourJadeClient implements IWailaPlugin, IBlockComponentP
     @Override
     public void appendTooltip(ITooltip tooltip, BlockAccessor accessor, IPluginConfig config) {
         if (!accessor.isServerConnected()) return;
+        var hint = accessor.getBlock() instanceof WardLanternBlock ? Hint.JADE_LANTERN : Hint.JADE_POST;
+        if (!ClientFog.show(hint)) return;
         var data = accessor.getServerData().get(getUid().toString());
         if (data == null) return;
         accessor.decodeFromNbt(WhiteHourJade.LINES, data).ifPresent(lines -> {

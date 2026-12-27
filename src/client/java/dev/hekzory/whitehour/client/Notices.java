@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.client;
 import dev.hekzory.whitehour.InstrumentReading;
 import dev.hekzory.whitehour.InstrumentReading.Source;
 import dev.hekzory.whitehour.Phase;
+import java.util.function.Predicate;
 import net.minecraft.network.chat.Component;
 
 /** A manual check takes priority. A warning can share the same clock reading. */
@@ -15,6 +16,7 @@ final class Notices {
     private static final Component ADVICE = Component.translatable("whitehour.hud.shelter");
     private static final Lines WARNING = new Lines(Component.translatable("whitehour.phase.warning"), ADVICE);
 
+    private final Predicate<Hint> enabled;
     private int tick;
     private int start;
     private int end;
@@ -23,6 +25,10 @@ final class Notices {
     private InstrumentReading reading;
     private Lines message;
     private boolean map;
+
+    Notices(Predicate<Hint> enabled) {
+        this.enabled = enabled;
+    }
 
     InstrumentReading reading() { return reading; }
     boolean map() { return map; }
@@ -46,25 +52,26 @@ final class Notices {
         if (reading != null && reading.source() == Source.CLOCK) hide();
     }
 
-    boolean phase(Phase phase, long phaseEndsAt, boolean all) {
-        warningEnd = phase == Phase.WARNING ? tick + PHASE_TICKS : 0;
+    boolean phase(Phase phase, long phaseEndsAt) {
+        boolean announce = enabled.test(Hint.phase(phase));
+        warningEnd = announce && phase == Phase.WARNING ? tick + PHASE_TICKS : 0;
         if (reading != null && reading.source() == Source.CLOCK && phase == Phase.WARNING) {
             // An operator can start the warning before the previous countdown finishes.
             reading = new InstrumentReading(reading.dimension(), Source.CLOCK, reading.hand(), reading.position(),
                     null, Component.translatable("whitehour.clock.warning"), Component.empty(), phaseEndsAt);
-            return true;
+            return announce;
         }
         // A survey can say "Clear" and a charging lantern can pause at this boundary.
         hide();
+        if (!announce) return false;
         if (phase == Phase.WARNING) return true;
-        if (!all) return false;
         end = tick + PHASE_TICKS;
         message = new Lines(Component.translatable("whitehour.phase." + phase.id()), Component.empty());
         return true;
     }
 
     boolean mapDenied() {
-        if (tick < nextMap) return false;
+        if (!enabled.test(Hint.MAP) || tick < nextMap) return false;
         hide();
         nextMap = tick + MAP_COOLDOWN;
         start = tick;
@@ -74,13 +81,16 @@ final class Notices {
         return true;
     }
 
-    void inspect(InstrumentReading value) {
+    boolean inspect(InstrumentReading value) {
+        // A disabled inspection must not displace an enabled warning.
+        if (!enabled.test(Hint.reading(value.source()))) return false;
         if (reading == null || reading.source() != value.source() || reading.hand() != value.hand()
                 || !reading.position().equals(value.position())) start = tick;
         end = tick + READING_TICKS;
         reading = value;
         message = null;
         map = false;
+        return true;
     }
 
     float opacity(long now, float partial) {

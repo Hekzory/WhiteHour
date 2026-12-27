@@ -49,21 +49,23 @@ Their tooltips follow your key bindings.
 * The **White Hour Clock** ticks in your hand and clicks just before a phase change.
   Its needle sweeps through four sectors, from cream (clear) through gold (warning)
   and dark blue (dense mist) to light blue (clearing). The dial also works in your
-  hotbar and in item frames. Use the clock to lift it and read the time remaining.
-* Press Use once for a brief reading beside your hand or the block you inspect.
+  hotbar and in item frames. Use the clock to lift it. Enable **Clock in hand**
+  in the Hints tab to see the exact time remaining.
+* Press Use once for a brief reading beside your hand or the block you inspect
+  when its hint is enabled.
   In third person or when space is tight, the reading moves to the corner. Holding
   Use still places blocks normally. Check the inventory tooltips for controls.
   Phase changes leave the action bar free. By default only approaching mist
-  triggers a message. If you're checking the clock, it includes the warning.
+  triggers a message. An open clock reading includes the warning.
 * Stand a **Ward Lantern** on stone bricks, deepslate bricks, chiseled stone bricks or
   chiseled deepslate. It can also hang directly under either chiseled block.
   A lantern on a chain is decorative. Data packs can change the support lists
   with `#whitehour:lantern_bases` and `#whitehour:lantern_mounts`. The tooltip shows
   examples from the current world.
-  Charging takes one minute of clear weather. Inspect the lantern to check its
-  range, time remaining or why charging has stopped. A ready lantern protects
-  a 12-block radius. Opaque walls block the field. Moving the lantern or removing
-  its support resets it. There is no fuel cost.
+  Charging takes one minute of clear weather. Check the lantern's range, charging
+  time or support in Jade, or enable **Inspect a lantern** in the Hints tab.
+  A ready lantern protects a 12-block radius. Opaque walls block the field.
+  Moving the lantern or removing its support resets it. There is no fuel cost.
   The mist curls gently around the field. As you step inside, the wind dies away
   and you may hear the wick crackle.
 * Hold a **Mist Gauge** in either hand to trace the outer boundary of nearby active
@@ -198,10 +200,27 @@ Use full dimension IDs such as `minecraft:overworld`. An empty list disables the
 | File | Options |
 | --- | --- |
 | `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `obscureXaeroMaps` and `obscurePlayerNames` |
-| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), terrain `fogOcclusion`, `allPhaseMessages` (off by default), mist `sounds`, `volume` (0 to 1), `clockTicking` and `roomAcoustics` (both on by default) |
+| `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), terrain `fogOcclusion`, `hints` (see below), mist `sounds`, `volume` (0 to 1), `clockTicking` and `roomAcoustics` (both on by default) |
 
-Turn on `allPhaseMessages` to see every phase change. Turn off `clockTicking` to
-mute the regular ticks while keeping the warning click when sounds are enabled.
+In **Mods → White Hour → Hints**, choose which messages to see. Each switch
+corresponds to a boolean inside the `hints` object in `client.json`.
+
+| Group | Keys | Default |
+| --- | --- | --- |
+| Mist cycle | `warning` (approaching mist), `whiteout` (start), `retreat`, `clear` | Only `warning` on |
+| In hand | `clock`, `gauge` | Only `gauge` on |
+| Inspect a block | `lantern`, `post` | Only `post` on |
+| Jade readings on hover | `jadeLantern`, `jadePost` | Both on when Jade is installed |
+| Other | `map` (blocked map) | On |
+
+With the defaults, turn off `warning` and turn on `whiteout` to keep the early
+bell and see a message only when dense mist begins. Older files with `allPhaseMessages` enabled
+keep all four announcements unless individually overridden. Jade and manual
+inspection are independent. When both are on, matching readings appear only once.
+Hiding a hint also skips its narration. Inventory tips always remain available.
+Bells, instrument movement, ward boundaries and access to the map are unchanged.
+Turn off `clockTicking` to mute regular ticks while keeping the warning click
+when sounds are enabled.
 
 `visibilityBlocks` (12–96, default 50) sets the reference distance for dense mist.
 During a full whiteout, low outdoor sightlines fade to complete opacity from
@@ -350,7 +369,8 @@ frame shows the offhand gauge reading before the hands swap. Nine more untimed
 views cover the clock countdown, an offhand clock beside a left-aligned Jade
 tooltip, a warning during a clock reading, a standalone
 warning, both placed instruments with the Jade overlay hidden, and the inventory
-tooltips for all three items. The capture mod uses the server's inspection replies
+tooltips for all three items. Both comparison clients explicitly enable the
+clock and lantern readings. The capture mod uses the server's inspection replies
 and phase changes, samples fixed countdown values, and opens a client-only chest
 for the tooltips. These views count toward the pixel differences on their parent
 sheets. They are also available as individual PNGs.

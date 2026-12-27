@@ -24,6 +24,7 @@ public final class ServerConfig {
     public int preparationSeconds = 60;
     public int doorGraceSeconds = 5;
     public int penetrationDepth = 12;
+    public boolean cartographerDrawings = false;
     public boolean obscureXaeroMaps = true;
     public boolean obscurePlayerNames = true;
 

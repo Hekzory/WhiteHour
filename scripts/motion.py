@@ -52,7 +52,7 @@ def road(client, check, shot):
     shot(f"road_{len(ROAD) - 1}")
 
 
-def capture(client, check, shot, set_phase):
+def capture(client, check, shot, set_phase, *, last=True):
     def sweep(route, y, views, *, anchor=0, warning=0, last=False):
         # A horizontal sequence keeps the real player's eye height. The capture
         # mod handles the camera, client ticks, visibility and all PNG writes.
@@ -206,4 +206,4 @@ def capture(client, check, shot, set_phase):
     for i in range(3):
         check(f"fill 24 70 {14+i} 30 {70+i} {14+i} spruce_stairs[facing=south]", "Successfully filled")
     check("fill 24 70 17 30 72 22 spruce_planks", "Successfully filled")
-    sweep("stairs", 70, [(27.5, 0.5, 0, -4)] * STEPS, last=True)
+    sweep("stairs", 70, [(27.5, 0.5, 0, -4)] * STEPS, last=last)

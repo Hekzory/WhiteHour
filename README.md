@@ -11,8 +11,8 @@ and dedicated worlds. Back up your world before installing or upgrading.
 
 ## Living with the mist
 
-In Creative, open the **White Hour** tab for all three instruments, four lantern
-supports and a bell. The instruments also remain in their usual vanilla tabs.
+In Creative, open the **White Hour** tab for all three instruments, their drawings,
+tablets and carvings, four lantern supports and a bell. The instruments also remain in their usual vanilla tabs.
 Their tooltips follow your key bindings.
 
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
@@ -183,6 +183,30 @@ first scheduled visual encounter of the wave, starting at 60% disorientation.
 It replaces that encounter. Unsuitable terrain can still keep it from appearing.
 Reconnecting or restarting the world preserves the result, including a miss.
 
+## Learning the recipes
+
+Use a drawing or tablet in the air, or use a carving where you find it. One click
+teaches you one recipe. You keep the find and can pass it to another player.
+The tooltip tells you if you already know the recipe, even while the find is in a chest.
+Once you know a carving, use it again with paper in your main hand to make a drawing
+for a friend. Reading is free. Making a copy costs one sheet if it fits in your inventory.
+
+| Recipe | Carvings | Drawings | Tablets |
+| --- | --- | --- | --- |
+| Ward Lantern | Village lantern workshops, guard posts, deep cave niches | Weaponsmiths, toolsmiths, mineshaft chest minecarts | Trail ruins |
+| Mist Gauge | Stone marks in the lowlands | Abandoned camps, fishing huts, igloo basements | Desert wells |
+| White Hour Clock | Mosaics on high ground | Shipwreck map chests, cartographers, pillager outposts | Warm and cold ocean ruins |
+
+Collect a lantern, white dye or a clock to see a search hint in the Adventure
+advancements. You can use a gifted instrument immediately. Crafting it in your
+inventory or at a crafting table requires the recipe in your own book. Recipes already
+in the book stay unlocked. Once anyone learns a recipe, vanilla crafters can make
+that instrument in every dimension of the same world.
+
+Server owners can enable `cartographerDrawings` in `server.json` (off by default).
+Master cartographers then offer each drawing for a book and a base price of eight
+emeralds. After `/whitehour reload`, reopen the trade screen to see the change.
+
 ## Configuration
 
 Files are created under `config/whitehour/`. Existing files retain administrator and player
@@ -199,7 +223,7 @@ Use full dimension IDs such as `minecraft:overworld`. An empty list disables the
 
 | File | Options |
 | --- | --- |
-| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `obscureXaeroMaps` and `obscurePlayerNames` |
+| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `cartographerDrawings`, `obscureXaeroMaps` and `obscurePlayerNames` |
 | `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), terrain `fogOcclusion`, `hints` (see below), mist `sounds`, `volume` (0 to 1), `clockTicking` and `roomAcoustics` (both on by default) |
 
 In **Mods → White Hour → Hints**, choose which messages to see. Each switch
@@ -336,7 +360,7 @@ Use `bell` to hear a false chime. Use `/whitehour phase retreat` and then
 Use JDK 25. Run `./gradlew build` for the JARs and unit tests, or `./gradlew runClient`
 for a development client. After accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA),
 run `MINECRAFT_EULA=true python3 scripts/smoke.py` to boot the packaged mod twice in a temporary
-Fabric world and check shelter, lanterns and saved state.
+Fabric world and check structure templates, shelter, lanterns and saved state.
 
 For a quick check of the comparison report scripts, run this from the repository root
 with Python 3.11+ and Pillow 10.1+ built with FreeType:
@@ -412,12 +436,19 @@ A tree line comes into view beneath a tower as the camera approaches from
 renders to catch stale terrain lists. A continuous road shot adds 61 frames with the wind frozen. The
 camera moves four blocks forward, four sideways and turns 30 degrees. Play it
 at 20 fps in the report or compare seven checkpoints in the PR. Each revision
-contributes 192 frames in total. The strips show both
+contributes 192 frames before the discovery gallery. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions
 changes by at least 24 out of 255. Camera motion can raise either value. These
 samples help locate visual changes and do not enter the performance measurements.
+
+Starting with alpha.23, another 15 untimed frames show the five workshop variants,
+the workshop interior, four other structures, the finds in hand and in a chest,
+and three tooltips. The camera visits the structures with the player at one fixed
+position. The client uses a drawing and waits for the matching tablet to show the
+learned recipe. The report shows the new frames on their own when the base predates
+discovery. When both versions support them, it counts pixel changes separately.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

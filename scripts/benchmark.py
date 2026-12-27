@@ -13,8 +13,9 @@ import zipfile
 from functools import partial
 from pathlib import Path
 
+import discovery
 import motion
-from report import SCENES, UI_STILLS
+from report import DISCOVERY_STILLS, SCENES, UI_STILLS
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
@@ -286,6 +287,15 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             process.wait()
 
 
+def capture_finds(client, check, shot):
+    equip = "item replace entity Capture weapon."
+    check(equip + "mainhand with whitehour:lantern_drawing", "Replaced")
+    check(equip + "offhand with whitehour:clock_tablet", "Replaced")
+    for name in ("discovery_hands", "discovery_items", "discovery_unread", "discovery_known", "discovery_copy"):
+        motion.request(client, name=name, last=name == "discovery_copy")
+        shot(name)
+
+
 def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gpu_timing=False):
     side = "base" if baseline else "head"
     start = last = time.monotonic()
@@ -321,6 +331,8 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
         patterns = "dev/hekzory/whitehour/MistPattern.class" in jar.namelist()
         hidden_names = not baseline or "dev/hekzory/whitehour/NameVisibility.class" in jar.namelist()
         legacy_hud = baseline and "dev/hekzory/whitehour/client/ReadingHud.class" not in jar.namelist()
+        # The candidate must always pass the new scenes. Only pre-discovery baselines skip them.
+        finds = not baseline or "dev/hekzory/whitehour/knowledge/Discovery.class" in jar.namelist()
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
             f"-Dcapture.gpu={str(gpu_timing).lower()}",
@@ -410,8 +422,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                         print(f"Motion {side} · {route} including setup: {now - route_start:.2f}s", flush=True)
                         route_start = now
 
-                motion.capture(client, check, motion_shot, partial(set_phase, check, patterns))
+                motion.capture(client, check, motion_shot, partial(set_phase, check, patterns), last=not finds)
                 elapsed("shore and motion")
+                if finds:
+                    discovery.capture(client, check, shot)
+                    capture_finds(client, check, shot)
+                    elapsed("discovery")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
             except BaseException:
@@ -428,7 +444,10 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     if "Using graphics backend Vulkan," not in logs or not device:
         raise RuntimeError("Expected Vulkan, refusing to compare a fallback renderer")
     output.mkdir(parents=True, exist_ok=True)
-    results = {"renderer": "Vulkan " + device[1], "scenes": {}}
+    results = {"renderer": "Vulkan " + device[1], "scenes": {}, "discovery": finds}
+    if finds:
+        for name in DISCOVERY_STILLS:
+            shutil.copyfile(client / f"{name}.png", output / f"{name}.png")
     for scene in SCENES:
         data = json.loads((client / f"{scene}.json").read_text())
         if len(data["samples"]) != frames:

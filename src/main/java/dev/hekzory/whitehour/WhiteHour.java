@@ -1,6 +1,9 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.knowledge.Discovery;
+import dev.hekzory.whitehour.knowledge.RecipeKnowledge;
 import dev.hekzory.whitehour.world.WardSystem;
+import dev.hekzory.whitehour.worldgen.DiscoveryStructures;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -19,6 +22,9 @@ public final class WhiteHour implements ModInitializer {
     @Override
     public void onInitialize() {
         WardSystem.init();
+        Discovery.init();
+        RecipeKnowledge.init();
+        DiscoveryStructures.init();
         NameVisibility.init();
         PayloadTypeRegistry.clientboundPlay().register(FogSnapshot.TYPE, FogSnapshot.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(IllusionCue.TYPE, IllusionCue.CODEC);

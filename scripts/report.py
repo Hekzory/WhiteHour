@@ -33,6 +33,30 @@ UI_STILLS = {
            "lantern_tooltip": "Ward Lantern tooltip"},
     "transition": {"mist_warning": "Mist warning"},
 }
+# These views have no frame samples. Keep their pixel counts separate from the timed scenes.
+DISCOVERY_STILLS = {
+    "workshop_plains": "Lantern workshop in a plains village",
+    "workshop_taiga": "Lantern workshop in a taiga village",
+    "workshop_desert": "Lantern workshop in a desert village",
+    "workshop_savanna": "Lantern workshop in a savanna village",
+    "workshop_snowy": "Lantern workshop in a snowy village",
+    "workshop_inside": "Inside the lantern workshop",
+    "outpost": "Lantern outpost", "niche": "Lantern niche",
+    "marks": "Gauge markings", "mosaic": "Clock mosaic",
+    "discovery_items": "Drawings, tablets and inscriptions",
+    "discovery_hands": "Drawing and tablet in hand",
+    "discovery_unread": "Lantern drawing before reading",
+    "discovery_known": "Lantern tablet after learning the recipe",
+    "discovery_copy": "Copying an inscription",
+}
+# Keep the same attachment names for the PR publisher running on the base revision.
+DISCOVERY_SHEETS = {
+    "lantern_front": ("workshop_plains", "workshop_taiga", "workshop_desert"),
+    "lantern_side": ("workshop_savanna", "workshop_snowy", "workshop_inside"),
+    "ward": ("outpost", "niche", "discovery_copy"),
+    "hands_clock": ("marks", "mosaic", "discovery_hands"),
+    "ui": ("discovery_items", "discovery_unread", "discovery_known"),
+}
 ATTACHMENT_LIMIT = 10 * 1024 * 1024
 
 
@@ -94,36 +118,42 @@ def compare_images(base, head):
     return (left, right, heat), changed
 
 
-def pixels(base, head, title=None):
-    from PIL import Image, ImageDraw, ImageFont
-
+def pixels(base, head, title=None, diff=None):
     (left, right, heat), changed = compare_images(base, head)
     width, height = left.size
     total = width * height
+    if diff:
+        heat.save(diff)
     if base.stem.startswith("jade_"):
         # GUI scale 2 holds the tooltip at the top centre even in a 1080p run.
         # Zoom the preview only. Keep the originals and count the full frame.
         width, height = min(width, 480), min(height, 144)
         x = (left.width - width) // 2
         left, right, heat = (panel.crop((x, 0, x + width, height)) for panel in (left, right, heat))
+    captions = (f"{title} / Before" if title else "Before", "After", "Pixel difference")
+    timeline = (base, head) if base.stem == "echo" else ()
+    return labelled_strip(captions, (left, right, heat), timeline), changed, total
+
+
+def labelled_strip(captions, panels, timeline=()):
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = panels[0].size
     margin = max(4, width // 125)
     bar = max(22, width // 20)
     font = ImageFont.load_default(size=bar // 2)
-    timeline = base.stem == "echo"
     extra = width // 5 if timeline else 0
     strip = Image.new("RGB", (width * 3 + margin * 4, height + bar + margin + extra), "#101c22")
     draw = ImageDraw.Draw(strip)
-    for index, (caption, panel) in enumerate((
-        ("Before", left), ("After", right), ("Pixel difference", heat),
-    )):
+    for index, (caption, panel) in enumerate(zip(captions, panels, strict=True)):
+        if panel.size != (width, height):
+            raise ValueError(f"{caption} has different dimensions from other views on its row")
         x = margin + (width + margin) * index
-        if title and index == 0:
-            caption = f"{title} / {caption}"
         draw.text((x, bar // 2), caption, fill="#dbeddc", font=font, anchor="lm")
         strip.paste(panel, (x, bar))
     if timeline:
         counts = []
-        for index, frame in enumerate((base, head)):
+        for index, frame in enumerate(timeline):
             panel, count = echo_timeline(frame.with_name("echo-trace.json"), width)
             counts.append(count)
             strip.paste(panel, (margin + index * (width + margin), bar + height))
@@ -132,7 +162,7 @@ def pixels(base, head, title=None):
         label = f"Queued steps   {counts[0]} before, {counts[1]} after\nTiming in game ticks"
         draw.multiline_text((x, y), label, fill="#dbeddc", font=ImageFont.load_default(size=width // 27),
                             spacing=margin, anchor="mm", align="center")
-    return strip, changed, total
+    return strip
 
 
 def motion_strip(folder, route, title, steps, width):
@@ -211,7 +241,19 @@ def save_sheet(strips, output):
         sheet.save(output)
 
 
-def render_scene(folder, scene, views, routes):
+def new_discovery_strip(folder, frames):
+    """Show three different head captures when the base has no discovery content."""
+    from PIL import Image
+
+    panels = []
+    for frame in frames:
+        with Image.open(folder / "head" / f"{frame}.png", formats=["PNG"]) as image:
+            panels.append(image.convert("RGB"))
+    captions = [f"New · Head only / {DISCOVERY_STILLS[frame]}" for frame in frames]
+    return labelled_strip(captions, panels)
+
+
+def render_scene(folder, scene, views, routes, base, head):
     from motion import frame_count
 
     filename = f"{scene}.png"
@@ -220,8 +262,6 @@ def render_scene(folder, scene, views, routes):
     for name, title in views.items():
         frame = f"{name}.png"
         strip, count, area = pixels(folder / "base" / frame, folder / "head" / frame, title)
-        if strip.width != still.width:
-            raise ValueError(f"{frame} has a different width from {filename}")
         strips.append(strip)
         changed += count
         total += area
@@ -230,8 +270,22 @@ def render_scene(folder, scene, views, routes):
         if parent == scene:
             strip, stats[route] = motion_strip(folder, route, title, frame_count(route), still.width)
             strips.append(strip)
+    counts = {scene: (changed, total)}
+    if head.get("discovery") and scene in DISCOVERY_SHEETS:
+        frames = DISCOVERY_SHEETS[scene]
+        if base.get("discovery"):
+            for name in frames:
+                frame = f"{name}.png"
+                strip, count, area = pixels(folder / "base" / frame, folder / "head" / frame,
+                                            DISCOVERY_STILLS[name], folder / "report" / frame)
+                counts[name] = (count, area)
+                strips.append(strip)
+        else:
+            strips.append(new_discovery_strip(folder, frames))
+    if any(strip.width != still.width for strip in strips):
+        raise ValueError(f"A view on {filename} has a different width from the main capture")
     save_sheet(strips, folder / "report" / filename)
-    return (changed, total), stats
+    return counts, stats
 
 
 def load_metrics(folder):
@@ -243,23 +297,27 @@ def load_metrics(folder):
         renderer = raw["renderer"]
         if not isinstance(renderer, str) or not re.fullmatch(r"[a-zA-Z0-9., /_():+-]{1,160}", renderer):
             raise ValueError(f"Invalid {side} renderer")
-        if type(raw.get("uiFallback", False)) is not bool:
-            raise ValueError("uiFallback must be a boolean")
+        for flag in ("uiFallback", "discovery"):
+            if type(raw.get(flag, False)) is not bool:
+                raise ValueError(f"{flag} must be a boolean")
         builds.append(raw)
     if builds[0]["renderer"] != builds[1]["renderer"]:
         raise ValueError("Both builds must use the same renderer")
     return builds
 
 
-def rows(folder, changes):
-    base, head = load_metrics(folder)
+def pixel_count(changes, scene):
+    changed, total = changes[scene]
+    if type(changed) is not int or type(total) is not int or not (0 <= changed <= total and 0 < total <= 100_000_000):
+        raise ValueError(f"Invalid pixel counts for {scene}")
+    return f"{changed:,} ({changed / total:.2%})"
+
+
+def rows(base, head, changes):
     output = []
     for scene, name in SCENES.items():
         before, after = (build["scenes"][scene] for build in (base, head))
         left, right = timings(before), timings(after)
-        changed, total = changes[scene]
-        if type(changed) is not int or type(total) is not int or not (0 <= changed <= total and 0 < total <= 100_000_000):
-            raise ValueError(f"Invalid pixel counts for {scene}")
         fallback = scene == "ui" and any(build.get("uiFallback") for build in (base, head))
 
         def compare(a, b, fallback=fallback):
@@ -271,9 +329,9 @@ def rows(folder, changes):
             f"{len(before)} → {len(after)}",
             *compare(left[0], right[0]),
             *compare(left[1], right[1]),
-            f"{changed:,} ({changed / total:.2%})",
+            pixel_count(changes, scene),
         ))
-    return base["renderer"], output
+    return output
 
 
 HEADINGS = ("Scene", "Frames", "Median (ms)", "Δ", "p95 (ms)", "Δ", "Changed pixels")
@@ -291,25 +349,38 @@ NOTES = (
 FALLBACK = "* Mod Menu's mod list replaces missing White Hour settings. Timing deltas are omitted for this scene."
 
 
-def summary(folder):
+def summary(folder, builds=None):
     """Build Markdown from typed data, including in the privileged publisher."""
     changes = json.loads((folder / "report" / "changes.json").read_text())
-    renderer, data = rows(folder, changes)
-    base, head = (os.environ[key] for key in ("BASE_SHA", "HEAD_SHA"))
-    if not all(re.fullmatch(r"[0-9a-f]{7,40}", ref) for ref in (base, head)):
+    base, head = builds or load_metrics(folder)
+    data = rows(base, head, changes)
+    discovery = {}
+    if head.get("discovery"):
+        discovery = {frame: pixel_count(changes, frame) if base.get("discovery") else None
+                     for frame in DISCOVERY_STILLS}
+    before, after = (os.environ[key] for key in ("BASE_SHA", "HEAD_SHA"))
+    if not all(re.fullmatch(r"[0-9a-f]{7,40}", ref) for ref in (before, after)):
         raise ValueError("Expected hexadecimal base and head commit IDs")
-    caption = f"Base {base[:8]} → PR {head[:8]} · {renderer}"
+    caption = f"Base {before[:8]} → PR {after[:8]} · {base['renderer']}"
     notes = [NOTES]
     if any(row[0].endswith("*") for row in data):
         notes.append(FALLBACK)
-    return caption, data, notes
+    return caption, data, notes, discovery
 
 
-def markdown(caption, data, notes):
+def markdown(caption, data, notes, discovery):
     lines = ["## White Hour · Frame comparison", "", caption, ""]
     for row in (HEADINGS, ["---"] + ["---:"] * (len(HEADINGS) - 1), *data):
         lines.append("| " + " | ".join(row) + " |")
-    return "\n".join(lines) + "\n\n" + "\n\n".join(notes) + "\n"
+    lines.extend(["", "\n\n".join(notes)])
+    if discovery:
+        column = "Changed pixels" if any(discovery.values()) else "Capture"
+        lines.extend(["", "### Discovery", "", f"| Untimed view | Preview on | {column} |", "| --- | --- | ---: |"])
+        for scene, frames in DISCOVERY_SHEETS.items():
+            for frame in frames:
+                result = discovery[frame] or "New · Head only"
+                lines.append(f"| {DISCOVERY_STILLS[frame]} | {SCENES[scene]} | {result} |")
+    return "\n".join(lines) + "\n"
 
 
 def player(route, title, jumps):
@@ -377,7 +448,7 @@ for (const player of document.querySelectorAll("article")) {
 </script>"""
 
 
-def gallery(caption, data, notes, players, ui_stills):
+def gallery(caption, data, notes, players, ui_stills, discovery):
     html = ["""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>White Hour · Frame comparison</title>
@@ -399,6 +470,8 @@ small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden])
         html.append("<tr>" + "".join(f"<{tag}>{escape(val)}</{tag}>" for val in row) + "</tr>")
     html.append("</table></div>")
     html.extend(f"<p>{escape(note)}</p>" for note in notes)
+    if discovery:
+        html.append('<p><a href="#discovery">Discovery · Untimed views</a></p>')
     for scene, name in SCENES.items():
         html.append(f'<section id="{scene}"><h2>{name}</h2><a href="{scene}.png">'
                     f'<img loading="lazy" src="{scene}.png" alt="{name} before, after and pixel difference"></a>')
@@ -406,6 +479,22 @@ small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden])
             html.append(f'<p>{escape(title)} · <a href="../base/{frame}.png">Before</a> · '
                         f'<a href="../head/{frame}.png">After</a></p>')
         html.extend(players.get(scene, []))
+        html.append("</section>")
+    if discovery:
+        html.append('<section id="discovery"><h2>Discovery</h2><p>Untimed views. Open an image at full size.</p>')
+        for frame, count in discovery.items():
+            title = escape(DISCOVERY_STILLS[frame])
+            if count is None:
+                path = f"../head/{frame}.png"
+                html.append(f'<h3>{title} · New · Head only</h3><a href="{path}">'
+                            f'<img loading="lazy" src="{path}" alt="{title}"></a>')
+            else:
+                html.append(f'<h3>{title} · {count} changed pixels</h3><div class="pose">')
+                for label, directory in (("Before", "../base/"), ("After", "../head/"), ("Pixel difference", "")):
+                    path = f"{directory}{frame}.png"
+                    html.append(f'<a href="{path}">{label}<img loading="lazy" src="{path}" '
+                                f'alt="{title}, {label}"></a>')
+                html.append("</div>")
         html.append("</section>")
     if players:
         html.append(CONTROLS)
@@ -417,6 +506,7 @@ def generate(folder):
 
     output = folder / "report"
     output.mkdir(exist_ok=True)
+    builds = load_metrics(folder)
     # Older captures can omit a whole group. Once detected, compare every pair in it.
     has_ui = any((folder / side / f"{frame}.png").exists()
                  for views in UI_STILLS.values() for frame in views for side in ("base", "head"))
@@ -433,17 +523,18 @@ def generate(folder):
     players = {}
     # Each worker owns one sheet and its route frames. Collect in stable scene order.
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-        jobs = {scene: pool.submit(render_scene, folder, scene, ui_stills.get(scene, {}), routes)
+        jobs = {scene: pool.submit(render_scene, folder, scene, ui_stills.get(scene, {}), routes, *builds)
                 for scene in SCENES}
         for scene, job in jobs.items():
-            changes[scene], jumps = job.result()
+            counts, jumps = job.result()
+            changes.update(counts)
             if jumps:
                 stats.update(jumps)
                 players[scene] = [player(key, routes[key][1], values) for key, values in jumps.items()]
     (output / "changes.json").write_text(json.dumps(changes))
     if stats:
         (output / "motion.json").write_text(json.dumps(stats))
-    caption, data, notes = summary(folder)
+    caption, data, notes, discovery = summary(folder, builds)
     if ui_stills:
         notes.append("Labelled UI views contribute to the pixel counts of their scenes. Only the first view is timed.")
     if players:
@@ -453,8 +544,8 @@ def generate(folder):
             "Motion mismatch gives the share of pixels where that step's signed luma change differs between "
             "builds by at least 24 out of 255. Peaks can reflect intentional changes as well as flicker."
         )
-    (output / "report.md").write_text(markdown(caption, data, notes))
-    (output / "index.html").write_text(gallery(caption, data, notes, players, ui_stills))
+    (output / "report.md").write_text(markdown(caption, data, notes, discovery))
+    (output / "index.html").write_text(gallery(caption, data, notes, players, ui_stills, discovery))
 
 
 if __name__ == "__main__":

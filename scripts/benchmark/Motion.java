@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityTypes;
 
@@ -17,7 +18,8 @@ public final class Motion {
     private static final Path REQUEST = Path.of("pose.json");
     public record View(double x, double y, double z, float yaw, float pitch) {}
     private record Pose(String name, double x, double y, double z, float yaw, float pitch,
-                        boolean boat, double hullY, float warning, boolean last, boolean continuous, View[] path) {}
+                        boolean boat, double hullY, float warning, boolean last, boolean continuous, View[] path,
+                        View camera, int[] marker, String instrument) {}
     private static Pose pose;
     private static View boatView;
     private static int frame = -1;
@@ -34,11 +36,16 @@ public final class Motion {
     private Motion() {}
 
     public static View view() {
+        if (pose != null && pose.camera != null) return pose.camera;
         return frame < 0 ? boatView : pose.path[frame];
     }
 
     public static boolean continuous() {
         return frame >= 0 && pose.continuous;
+    }
+
+    static boolean atCarving() {
+        return pose != null && pose.camera != null;
     }
 
     static void frame(Minecraft game) throws IOException, ReflectiveOperationException {
@@ -56,6 +63,11 @@ public final class Motion {
             Files.delete(REQUEST);
             remaining.set(pose.path == null ? 1 : pose.path.length);
             if (pose.name.equals("stairs")) game.options.fov().set(38);
+            if (pose.camera != null) {
+                game.options.fov().set(70);
+                // Keep random torch smoke out of the workshop interior.
+                game.particleEngine.clearParticles();
+            }
             settled = 0;
             since = 0;
             requested = System.nanoTime();
@@ -67,7 +79,16 @@ public final class Motion {
                     + ", pitch " + p.getXRot() + ", vehicle " + p.getVehicle()) + ", camera " + view()
                     + ", strength " + ClientFog.strength() + ", warning " + ClientFog.warningProgress());
         }
-        if (p == null || game.level == null || game.gui.screen() != null) return;
+        if (p == null || game.level == null) return;
+        if (pose.name.startsWith("discovery_")) {
+            if (!TooltipCapture.discoveryReady(game, pose.name)) {
+                settled = 0;
+                return;
+            }
+            if (++settled >= 4) capture(game, pose.name, true);
+            return;
+        }
+        if (game.gui.screen() != null) return;
         if (frame >= 0) {
             renderView(game);
             return;
@@ -126,6 +147,18 @@ public final class Motion {
     }
 
     private static boolean environmentReady(Minecraft game) {
+        if (pose.camera != null) {
+            // The player stays at one anchor. Wait for the actual carving and the new camera
+            // to reach the renderer, even when a distant section initially has no mesh.
+            var marker = new BlockPos(pose.marker[0], pose.marker[1], pose.marker[2]);
+            var block = game.level.getBlockState(marker).getBlock();
+            var camera = game.gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
+            return BuiltInRegistries.BLOCK.getKey(block).toString().equals("whitehour:" + pose.instrument + "_inscription")
+                    && camera.pos.distanceToSqr(pose.camera.x, pose.camera.y, pose.camera.z) < 1e-8
+                    && Math.abs(Mth.wrapDegrees(camera.yRot - pose.camera.yaw)) < 0.01f
+                    && Math.abs(camera.xRot - pose.camera.pitch) < 0.01f
+                    && ClientFog.strength() == 0;
+        }
         if (pose.warning > 0 && (Math.abs(ClientFog.warningProgress() - pose.warning) > 0.001f
                 || Math.abs(ClientFog.strength() - 0.65f * ClientFog.warningProgress()) > 0.00015f)) return false;
         if (pose.continuous) return ClientFog.strength() >= Math.nextDown(1f)

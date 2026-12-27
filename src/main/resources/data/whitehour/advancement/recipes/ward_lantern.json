@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:recipes/root",
+  "parent": "minecraft:adventure/root",
   "criteria": {
     "ingredient": {
       "conditions": {
@@ -24,9 +24,18 @@
       "known"
     ]
   ],
-  "rewards": {
-    "recipes": [
-      "whitehour:ward_lantern"
-    ]
+  "display": {
+    "icon": {
+      "id": "whitehour:lantern_drawing"
+    },
+    "title": {
+      "translate": "advancement.whitehour.lantern"
+    },
+    "description": {
+      "translate": "advancement.whitehour.lantern.desc"
+    },
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": true
   }
 }

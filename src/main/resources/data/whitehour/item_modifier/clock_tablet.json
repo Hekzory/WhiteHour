@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:filtered",
+  "item_filter": {
+    "items": [
+      "minecraft:coal",
+      "minecraft:wheat"
+    ]
+  },
+  "on_pass": {
+    "type": "minecraft:set_item",
+    "item": "whitehour:clock_tablet",
+    "condition": {
+      "type": "minecraft:random_chance",
+      "chance": 0.0375
+    }
+  }
+}

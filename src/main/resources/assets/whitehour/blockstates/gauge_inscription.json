@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "whitehour:block/gauge_inscription"
+    }
+  }
+}

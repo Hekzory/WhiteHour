@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.render.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.hekzory.whitehour.knowledge.Discovery;
 import dev.hekzory.whitehour.render.InstrumentGrip;
 import dev.hekzory.whitehour.world.WardSystem;
 import net.minecraft.client.Minecraft;
@@ -42,7 +43,8 @@ abstract class InstrumentUseMixin {
                     + "Lnet/minecraft/world/InteractionResult;"))
     private void whitehour$skipRepeatedReading(CallbackInfo ci, @Local ItemStack heldItem) {
         if (whitehour$repeating && !player.isSpectator()
-                && (InstrumentGrip.clock(heldItem) || InstrumentGrip.gauge(heldItem))) ci.cancel();
+                && (InstrumentGrip.clock(heldItem) || InstrumentGrip.gauge(heldItem)
+                    || heldItem.getItem() instanceof Discovery.RecordItem)) ci.cancel();
     }
 
     @Inject(method = "startUseItem", cancellable = true, at = @At(value = "INVOKE",
@@ -54,6 +56,7 @@ abstract class InstrumentUseMixin {
         if (!whitehour$repeating || hand != InteractionHand.MAIN_HAND || player.isSpectator()) return;
         // Match vanilla's bypass of useWithoutItem when sneaking with an item in either hand.
         if (player.isSecondaryUseActive() && (!player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty())) return;
-        if (WardSystem.instrument(player.level().getBlockState(hit.getBlockPos())) != null) ci.cancel();
+        var state = player.level().getBlockState(hit.getBlockPos());
+        if (WardSystem.instrument(state) != null || state.getBlock() instanceof Discovery.Inscription) ci.cancel();
     }
 }

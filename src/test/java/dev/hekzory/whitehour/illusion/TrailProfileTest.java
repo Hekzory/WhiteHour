@@ -58,6 +58,23 @@ class TrailProfileTest {
         assertNull(trail);
     }
 
+    @Test void overlappingStepsAcrossANarrowDipCannotLaunchTheFigure() {
+        var middle = new Vec3(0.05, 70, 0.06);
+        var travel = new Vec3(Math.sqrt(8), 0, Math.sqrt(8));
+        TrailProfile.Ground corner = (x, z, prev) -> x < 1 && z >= 1 ? 69 : 70;
+        var forward = TrailProfile.trace(middle, travel, false, corner);
+        var reverse = TrailProfile.trace(middle, travel.reverse(), false, corner);
+        assertNotNull(forward);
+        assertNotNull(reverse);
+        for (int i = 0; i <= 1000; i++) {
+            double t = i / 1000.0;
+            Vec3 feet = forward.at(t);
+            assertEquals(feet.y, reverse.at(1 - t).y, 1e-10);
+            assertTrue(feet.y <= 70 && feet.y > 69.99);
+            assertTrue(feet.y >= corner.height(feet.x, feet.z, 70));
+        }
+    }
+
     @Test void flatTrailsAndStationaryFiguresRetainTheirPositions() {
         var middle = new Vec3(-0.15, 70.5, 4.5);
         var travel = new Vec3(0, 0, 2.58);

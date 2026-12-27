@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.render;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -43,13 +44,30 @@ record ColdPane(Vec3 face, boolean acrossX, int width, int height) {
                 if (WardSystem.reaches(level, pos, eye)) result.add(new ColdPane(face, acrossX, 1, 1));
                 break;
             }
-            if (result.size() == LIMIT) break;
         }
+        return mergeAndLimit(result, eye);
+    }
+
+    static List<ColdPane> mergeAndLimit(List<ColdPane> result, Vec3 eye) {
         // Merge complete rows first, then equal rows on top of each other.
         // Never span a missing pane, a corner or a change in glass thickness.
         merge(result, true);
         merge(result, false);
+        // The shader budget counts rectangles. Rank by the closest part of
+        // each rectangle, even if its lower corner is several blocks away.
+        if (result.size() > LIMIT) {
+            result.sort(Comparator.comparingDouble(pane -> pane.distanceToSqr(eye)));
+            return List.copyOf(result.subList(0, LIMIT));
+        }
         return List.copyOf(result);
+    }
+
+    private double distanceToSqr(Vec3 eye) {
+        double dx = eye.x - face.x, dy = eye.y - face.y, dz = eye.z - face.z;
+        if (acrossX) dx -= Math.clamp(dx, -0.5, width - 0.5);
+        else dz -= Math.clamp(dz, -0.5, width - 0.5);
+        dy -= Math.clamp(dy, -0.5, height - 0.5);
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static void merge(List<ColdPane> panes, boolean horizontal) {

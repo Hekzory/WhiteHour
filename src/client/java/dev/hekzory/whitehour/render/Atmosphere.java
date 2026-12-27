@@ -56,7 +56,8 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows
         if (world != level) clear();
         var wards = ClientFog.lanterns();
         boolean survey = !wards.isEmpty() && client.player != null && WardSystem.surveying(client.player);
-        boolean mist = ClientFog.strength() > 0 || ClientFog.afterglow() > 0;
+        var wave = ClientFog.motion();
+        boolean mist = wave.strength() > 0 || ClientFog.afterglow() > 0;
         if (level == null || client.player == null || (!mist && !survey)) {
             if (world != null) clear();
             return;
@@ -81,7 +82,7 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows
         var terrain = RoofMap.capture(level, BlockPos.containing(eye), last == null ? null : last.terrain, ++refresh % 8 == 0);
         var priorRoom = last == null || last.terrain == null ? null : last.room;
         var room = RoomMist.tick(level, eye, priorRoom);
-        var lights = LocalLights.capture(level, eye);
+        var lights = LocalLights.capture(level, eye, LocalLights.Sources.forWave(wave));
         HearthParticles.tick(client);
         float forest = 0, coast = 0;
         if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null) {

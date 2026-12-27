@@ -18,9 +18,9 @@ final class WardShadows {
     private static ClientLevel world;
     private static List<BlockPos> sources = List.of();
     private static Cube[] cubes;
+    private static long[] checked;
     private static int range;
     private static long lastTick;
-    private static int cursor;
     record Snapshot(byte[] depths, int[] supports) {}
     private static final Snapshot EMPTY = new Snapshot(null, new int[0]);
     private static Snapshot snapshot;
@@ -31,6 +31,7 @@ final class WardShadows {
         world = null;
         sources = List.of();
         cubes = null;
+        checked = null;
         snapshot = null;
     }
 
@@ -42,36 +43,55 @@ final class WardShadows {
         }
         if (lights.size() > MAX_LIGHTS) lights = lights.subList(0, MAX_LIGHTS);
         long tick = level.getGameTime();
-        boolean sameWorld = level == world && radius == range;
-        boolean changed;
-        if (!sameWorld || !lights.equals(sources)) {
-            // Moving behind one lamp must not force a full rebuild of all its neighbours.
+        boolean reuse = level == world && radius == range && tick >= lastTick;
+        boolean changed = !reuse || !lights.equals(sources);
+        if (changed) {
             Cube[] next = new Cube[lights.size()];
+            long[] times = new long[next.length];
+            boolean retained = false;
             for (int i = 0; i < next.length; i++) {
                 BlockPos pos = lights.get(i);
-                int old = sameWorld ? sources.indexOf(pos) : -1;
-                next[i] = old < 0 ? new Cube(pos, radius * 1.25) : cubes[old];
-                next[i].refresh(level);
+                int old = reuse ? sources.indexOf(pos) : -1;
+                if (old < 0) {
+                    next[i] = new Cube(pos, radius * 1.25);
+                    next[i].refresh(level);
+                    times[i] = tick;
+                } else {
+                    next[i] = cubes[old];
+                    times[i] = checked[old];
+                    retained = true;
+                }
             }
+            if (!retained) lastTick = tick;
             world = level;
             range = radius;
             cubes = next;
+            checked = times;
             sources = List.copyOf(lights);
-            cursor = 0;
-            changed = true;
-        } else {
-            // Refresh a stationary lamp every four ticks. A group costs at most one cube per tick.
-            if (tick >= lastTick && tick - lastTick < Math.max(1, 4 / sources.size())) return snapshot;
-            changed = cubes[cursor].refresh(level);
-            cursor = (cursor + 1) % sources.size();
         }
-        lastTick = tick;
+        int due = oldestDue(checked, lastTick, tick);
+        if (due >= 0) {
+            changed |= cubes[due].refresh(level);
+            checked[due] = lastTick = tick;
+        }
         if (changed) {
             int[] supports = new int[cubes.length];
             for (int i = 0; i < cubes.length; i++) supports[i] = cubes[i].samples.supportDirection();
             snapshot = new Snapshot(pack(), supports);
         }
         return snapshot;
+    }
+
+    // Preserve the ordinary cadence even with a new neighbour every tick.
+    // At most seven older lamps can precede any retained source.
+    static int oldestDue(long[] checked, long lastTick, long tick) {
+        if (tick <= lastTick) return -1;
+        int oldest = 0;
+        for (int i = 1; i < checked.length; i++) {
+            if (checked[i] < checked[oldest]) oldest = i;
+        }
+        // Shrinking the group must not add another four ticks to an old lamp's wait.
+        return tick - lastTick >= 4 / checked.length || tick - checked[oldest] >= 4 ? oldest : -1;
     }
 
     // One texture fetch for a bilinear shadow comparison, including on GL 3.3.

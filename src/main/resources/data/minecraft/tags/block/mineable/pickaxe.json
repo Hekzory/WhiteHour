@@ -1,4 +1,9 @@
 {
   "replace": false,
-  "values": ["whitehour:ward_lantern"]
+  "values": [
+    "whitehour:ward_lantern",
+    "whitehour:lantern_inscription",
+    "whitehour:gauge_inscription",
+    "whitehour:clock_inscription"
+  ]
 }

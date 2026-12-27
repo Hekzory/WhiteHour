@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:filtered",
+  "item_filter": {
+    "items": [
+      "minecraft:brick",
+      "minecraft:stick"
+    ]
+  },
+  "on_pass": {
+    "type": "minecraft:set_item",
+    "item": "whitehour:gauge_tablet",
+    "condition": {
+      "type": "minecraft:random_chance",
+      "chance": 0.6
+    }
+  }
+}

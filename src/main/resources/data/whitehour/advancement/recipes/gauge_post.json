@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:recipes/root",
+  "parent": "minecraft:adventure/root",
   "criteria": {
     "ingredient": {
       "conditions": {
@@ -24,9 +24,18 @@
       "known"
     ]
   ],
-  "rewards": {
-    "recipes": [
-      "whitehour:gauge_post"
-    ]
+  "display": {
+    "icon": {
+      "id": "whitehour:gauge_drawing"
+    },
+    "title": {
+      "translate": "advancement.whitehour.gauge"
+    },
+    "description": {
+      "translate": "advancement.whitehour.gauge.desc"
+    },
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": true
   }
 }

@@ -1,5 +1,5 @@
 {
-  "parent": "minecraft:recipes/root",
+  "parent": "minecraft:adventure/root",
   "criteria": {
     "ingredient": {
       "conditions": {
@@ -24,9 +24,18 @@
       "known"
     ]
   ],
-  "rewards": {
-    "recipes": [
-      "whitehour:mist_clock"
-    ]
+  "display": {
+    "icon": {
+      "id": "whitehour:clock_drawing"
+    },
+    "title": {
+      "translate": "advancement.whitehour.clock"
+    },
+    "description": {
+      "translate": "advancement.whitehour.clock.desc"
+    },
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": true
   }
 }

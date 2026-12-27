@@ -346,8 +346,9 @@ shows Jade's standard block tooltip. The report enlarges the tooltip area for re
 and counts changed pixels across the full frame.
 
 First-person views pair the lantern with the gauge and clock. An extra untimed
-frame shows the offhand gauge reading before the hands swap. Eight more untimed
-views cover the clock countdown, a warning during that reading, a standalone
+frame shows the offhand gauge reading before the hands swap. Nine more untimed
+views cover the clock countdown, an offhand clock beside a left-aligned Jade
+tooltip, a warning during a clock reading, a standalone
 warning, both placed instruments with the Jade overlay hidden, and the inventory
 tooltips for all three items. The capture mod uses the server's inspection replies
 and phase changes, samples fixed countdown values, and opens a client-only chest
@@ -375,7 +376,7 @@ The waterfront comparison pairs open water with
 a daytime view under a cliff during the warning, when low mist is strongest.
 Only the first view in each stack contributes timings.
 
-After those 40 captures, the harness samples 14 routes at six stops each, including
+After those 41 captures, the harness samples 14 routes at six stops each, including
 a boat under a bridge, an approaching bank, door and window views and an uphill
 encounter. At noon it tilts from a snowy clearing to the sky and climbs from
 Y 96 to Y 128 to show the top of the bank against the horizon.
@@ -391,7 +392,7 @@ A tree line comes into view beneath a tower as the camera approaches from
 renders to catch stale terrain lists. A continuous road shot adds 61 frames with the wind frozen. The
 camera moves four blocks forward, four sideways and turns 30 degrees. Play it
 at 20 fps in the report or compare seven checkpoints in the PR. Each revision
-contributes 191 frames in total. The strips show both
+contributes 192 frames in total. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions

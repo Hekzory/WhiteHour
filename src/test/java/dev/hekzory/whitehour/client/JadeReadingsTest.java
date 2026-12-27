@@ -73,6 +73,14 @@ class JadeReadingsTest {
         assertEquals(new ReadingLayout(182, 8, -1, -1), JadeReadings.place(null, 320, 240, 130, 42, false));
     }
 
+    @Test void useTheLastAvailableRowIfThereIsNoRoomForPadding() {
+        for (int bottom : new int[]{120, 125}) {
+            JadeReadings.drawn(null, 0, 0, 320, bottom);
+            JadeReadings.beginFrame();
+            assertEquals(new ReadingLayout(8, 120, -1, -1), JadeReadings.place(null, 320, 240, 130, 42, false));
+        }
+    }
+
     @Test void changingWorldsForgetsBothFrames() {
         JadeReadings.drawn(LAMP, 80, 0, 240, 52);
         JadeReadings.beginFrame();

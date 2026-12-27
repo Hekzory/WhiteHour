@@ -35,9 +35,12 @@ public final class JadeReadings {
         int below = (int) Math.ceil(visible.bottom) + 4;
         int above = (int) Math.floor(visible.top) - h - 4;
         int right = width - corner.x() - w;
-        for (int x : new int[]{corner.x(), right}) {
-            for (int y : new int[]{corner.y(), below, above}) {
-                if (x < corner.x() || y < corner.y() || y + h > height - 78) continue;
+        int lastRow = height - 78 - h;
+        // Prefer the usual padding. If neither side fits, try the very last safe row.
+        for (int side = 0; side < 4; side++) {
+            int x = side % 2 == 0 ? corner.x() : right;
+            for (int y : side < 2 ? new int[]{corner.y(), below, above} : new int[]{lastRow}) {
+                if (x < corner.x() || y < corner.y() || y > lastRow) continue;
                 if (x < width / 2 + 12 && x + w > width / 2 - 12
                         && y < height / 2 + 12 && y + h > height / 2 - 12) continue;
                 float area = overlap(x, y, w, h);

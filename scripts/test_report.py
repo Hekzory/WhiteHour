@@ -119,6 +119,17 @@ class ComparisonTests(unittest.TestCase):
         writes, _ = self.publish([[]])
         self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
 
+    def test_offhand_jade_comparison_requires_both_views_but_accepts_older_pairs(self):
+        self.write_ui_stills()
+        (self.folder / "head" / "compact_reading.png").unlink()
+        with self.assertRaises(FileNotFoundError):
+            report.generate(self.folder)
+        (self.folder / "base" / "compact_reading.png").unlink()
+        report.generate(self.folder)
+        html = (self.output / "index.html").read_text()
+        self.assertIn("clock_reading.png", html)
+        self.assertNotIn("compact_reading.png", html)
+
     def test_partial_or_mismatched_ui_views_are_rejected(self):
         path = self.folder / "head" / "clock_tooltip.png"
         Image.new("RGB", (192, 96)).save(path)

@@ -1,0 +1,18 @@
+{
+  "placement": {
+    "type": "minecraft:random_spread",
+    "salt": 2396339,
+    "spacing": 56,
+    "separation": 18,
+    "exclusion_zone": {
+      "other_set": "minecraft:villages",
+      "chunk_count": 4
+    }
+  },
+  "structures": [
+    {
+      "structure": "whitehour:outpost",
+      "weight": 1
+    }
+  ]
+}

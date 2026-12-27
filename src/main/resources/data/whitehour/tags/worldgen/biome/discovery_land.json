@@ -1,0 +1,16 @@
+{
+  "values": [
+    "#minecraft:is_badlands",
+    "#minecraft:is_forest",
+    "#minecraft:is_hill",
+    "#minecraft:is_jungle",
+    "#minecraft:is_mountain",
+    "#minecraft:is_savanna",
+    "#minecraft:is_taiga",
+    "minecraft:desert",
+    "minecraft:ice_spikes",
+    "minecraft:plains",
+    "minecraft:snowy_plains",
+    "minecraft:sunflower_plains"
+  ]
+}

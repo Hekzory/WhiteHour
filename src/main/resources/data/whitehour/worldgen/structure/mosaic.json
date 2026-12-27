@@ -1,0 +1,8 @@
+{
+  "type": "whitehour:discovery",
+  "site": "mosaic",
+  "biomes": "#whitehour:discovery_land",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "beard_thin"
+}

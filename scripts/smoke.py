@@ -135,6 +135,20 @@ def exercise(directory, classpath):
         check("whitehour reload", "White Hour · clear")
         check("forceload add 8 8", "Marked chunk")
         check("execute if loaded 8 70 8", "Test passed", retry=True)
+        # Exercise actual template placement and block registration in the loaded chunk.
+        sites = [
+            ("outpost", "lantern", 7, 2, 5),
+            ("niche", "lantern", 3, 2, 3),
+            ("marks", "gauge", 4, 2, 6),
+            ("mosaic", "clock", 4, 2, 4),
+        ]
+        for village in ("plains", "snowy", "taiga", "desert", "savanna"):
+            sites.append((f"workshop/{village}", "lantern", 3, 1, 3))
+        with check.batch() as enqueue:
+            for index, (site, instrument, x, y, z) in enumerate(sites):
+                floor = 120 + 12 * index
+                enqueue(f"place template whitehour:{site} 0 {floor} 0", "Loaded template")
+                enqueue(f"execute if block {x} {floor + y} {z} whitehour:{instrument}_inscription", "Test passed")
         check("setblock 4 69 4 stone_bricks", "Changed the block")
         check("setblock 4 70 4 whitehour:ward_lantern", "Changed the block")
         check("execute if block 4 70 4 whitehour:ward_lantern[stage=2]", "Test passed", retry=True)

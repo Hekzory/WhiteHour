@@ -24,6 +24,7 @@
   },
   "mixins": [
     "whitehour.knowledge.mixins.json",
+    "whitehour.worldgen.mixins.json",
     {"config": "whitehour.acoustics.mixins.json", "environment": "client"},
     {"config": "whitehour.memories.mixins.json", "environment": "client"},
     {"config": "whitehour.illusion.mixins.json", "environment": "client"},

@@ -11,8 +11,8 @@ and dedicated worlds. Back up your world before installing or upgrading.
 
 ## Living with the mist
 
-In Creative, open the **White Hour** tab for all three instruments, four lantern
-supports and a bell. The instruments also remain in their usual vanilla tabs.
+In Creative, open the **White Hour** tab for all three instruments, their drawings,
+tablets and carvings, four lantern supports and a bell. The instruments also remain in their usual vanilla tabs.
 Their tooltips follow your key bindings.
 
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
@@ -183,6 +183,30 @@ first scheduled visual encounter of the wave, starting at 60% disorientation.
 It replaces that encounter. Unsuitable terrain can still keep it from appearing.
 Reconnecting or restarting the world preserves the result, including a miss.
 
+## Learning the recipes
+
+Use a drawing or tablet in the air, or use a carving where you find it. One click
+teaches you one recipe. You keep the find and can pass it to another player.
+The tooltip tells you if you already know the recipe, even while the find is in a chest.
+Once you know a carving, use it again with paper in your main hand to make a drawing
+for a friend. Reading is free. Making a copy costs one sheet if it fits in your inventory.
+
+| Recipe | Carvings | Drawings | Tablets |
+| --- | --- | --- | --- |
+| Ward Lantern | Village lantern workshops, guard posts, deep cave niches | Weaponsmiths, toolsmiths, mineshaft chest minecarts | Trail ruins |
+| Mist Gauge | Stone marks in the lowlands | Abandoned camps, fishing huts, igloo basements | Desert wells |
+| White Hour Clock | Mosaics on high ground | Shipwreck map chests, cartographers, pillager outposts | Warm and cold ocean ruins |
+
+Collect a lantern, white dye or a clock to see a search hint in the Adventure
+advancements. You can use a gifted instrument immediately. Crafting it in your
+inventory or at a crafting table requires the recipe in your own book. Recipes already
+in the book stay unlocked. Once anyone learns a recipe, vanilla crafters can make
+that instrument in every dimension of the same world.
+
+Server owners can enable `cartographerDrawings` in `server.json` (off by default).
+Master cartographers then offer each drawing for a book and a base price of eight
+emeralds. After `/whitehour reload`, reopen the trade screen to see the change.
+
 ## Configuration
 
 Files are created under `config/whitehour/`. Existing files retain administrator and player
@@ -199,7 +223,7 @@ Use full dimension IDs such as `minecraft:overworld`. An empty list disables the
 
 | File | Options |
 | --- | --- |
-| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `obscureXaeroMaps` and `obscurePlayerNames` |
+| `server.json` | Phase durations, dimensions, density heights, `visibilityBlocks`, `intervalSeconds`, `silhouettes`, recovery rates, preparation time, lantern radius, door grace, penetration depth, `cartographerDrawings`, `obscureXaeroMaps` and `obscurePlayerNames` |
 | `client.json` | Lighting `quality` (0 low, 1 balanced, 2 high), terrain `fogOcclusion`, `hints` (see below), mist `sounds`, `volume` (0 to 1), `clockTicking` and `roomAcoustics` (both on by default) |
 
 In **Mods → White Hour → Hints**, choose which messages to see. Each switch

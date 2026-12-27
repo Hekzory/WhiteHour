@@ -1,0 +1,18 @@
+{
+  "placement": {
+    "type": "minecraft:random_spread",
+    "salt": 2396340,
+    "spacing": 28,
+    "separation": 9,
+    "exclusion_zone": {
+      "other_set": "minecraft:mineshafts",
+      "chunk_count": 1
+    }
+  },
+  "structures": [
+    {
+      "structure": "whitehour:niche",
+      "weight": 1
+    }
+  ]
+}

@@ -360,7 +360,7 @@ Use `bell` to hear a false chime. Use `/whitehour phase retreat` and then
 Use JDK 25. Run `./gradlew build` for the JARs and unit tests, or `./gradlew runClient`
 for a development client. After accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA),
 run `MINECRAFT_EULA=true python3 scripts/smoke.py` to boot the packaged mod twice in a temporary
-Fabric world and check shelter, lanterns and saved state.
+Fabric world and check structure templates, shelter, lanterns and saved state.
 
 For a quick check of the comparison report scripts, run this from the repository root
 with Python 3.11+ and Pillow 10.1+ built with FreeType:
@@ -436,12 +436,19 @@ A tree line comes into view beneath a tower as the camera approaches from
 renders to catch stale terrain lists. A continuous road shot adds 61 frames with the wind frozen. The
 camera moves four blocks forward, four sideways and turns 30 degrees. Play it
 at 20 fps in the report or compare seven checkpoints in the PR. Each revision
-contributes 192 frames in total. The strips show both
+contributes 192 frames before the discovery gallery. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions
 changes by at least 24 out of 255. Camera motion can raise either value. These
 samples help locate visual changes and do not enter the performance measurements.
+
+Starting with alpha.23, another 15 untimed frames show the five workshop variants,
+the workshop interior, four other structures, the finds in hand and in a chest,
+and three tooltips. The camera visits the structures with the player at one fixed
+position. The client uses a drawing and waits for the matching tablet to show the
+learned recipe. The report shows the new frames on their own when the base predates
+discovery. When both versions support them, it counts pixel changes separately.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at

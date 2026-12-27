@@ -82,6 +82,7 @@ public final class CaptureEffects {
     }
 
     public static boolean collect(Particle particle) {
+        if (Motion.atCarving()) return true;
         if (random == null) return false;
         group.add(particle);
         return true;

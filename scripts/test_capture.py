@@ -55,6 +55,22 @@ class CommandTests(unittest.TestCase):
 
 class MarkerTests(unittest.TestCase):
     @patch("motion.request")
+    def test_discovery_follows_the_last_sweep_and_closes_after_the_copy_hint(self, request):
+        check, shot = Mock(), Mock()
+        motion.capture(None, check, shot, Mock(), last=False)
+        self.assertEqual(request.call_args.kwargs["name"], "stairs")
+        self.assertFalse(request.call_args.kwargs["last"])
+        request.reset_mock()
+        shot.reset_mock()
+        benchmark.capture_finds(None, check, shot)
+        names = [item.kwargs["name"] for item in request.call_args_list]
+        self.assertEqual(names, ["discovery_hands", "discovery_items", "discovery_unread",
+                                 "discovery_known", "discovery_copy"])
+        self.assertEqual([item.args[0] for item in shot.call_args_list], names)
+        self.assertEqual([item.kwargs["last"] for item in request.call_args_list], [False] * 4 + [True])
+        self.assertCountEqual([*benchmark.discovery.SCENES, *names], benchmark.DISCOVERY_STILLS)
+
+    @patch("motion.request")
     def test_boat_poses_follow_distinct_mounted_hulls_at_rest(self, request):
         check, shot = Mock(), Mock()
         motion.capture(None, check, shot, Mock())

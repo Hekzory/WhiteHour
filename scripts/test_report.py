@@ -143,6 +143,106 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different width"):
             report.generate(self.folder)
 
+    def write_discovery_stills(self, paired=False):
+        for side in ("base", "head"):
+            path = self.folder / side / "metrics.json"
+            enabled = paired or side == "head"
+            path.write_text(json.dumps(json.loads(path.read_text()) | {"discovery": enabled}))
+            if enabled:
+                for index, frame in enumerate(report.DISCOVERY_STILLS, 1):
+                    image = Image.new("RGB", (192, 96))
+                    if side == "head":
+                        image.putpixel((1, 1), (0, 0, index))
+                    image.save(path.parent / f"{frame}.png")
+
+    def test_discovery_head_only_has_three_new_views_per_sheet_and_no_fake_diffs(self):
+        self.write_ui_stills()
+        report.generate(self.folder)
+        previous = (self.output / "changes.json").read_bytes()
+        self.write_discovery_stills()
+        report.generate(self.folder)
+        self.assertEqual(previous, (self.output / "changes.json").read_bytes())
+        html = (self.output / "index.html").read_text()
+        md = (self.output / "report.md").read_text()
+        self.assertIn('id="discovery"', html)
+        self.assertIn("### Discovery", md)
+        self.assertEqual(md.count("New · Head only"), 15)
+        colors = {name: index for index, name in enumerate(report.DISCOVERY_STILLS, 1)}
+        attached = []
+        for scene, frames in report.DISCOVERY_SHEETS.items():
+            self.assertEqual(len(frames), 3)
+            attached.extend(frames)
+            with Image.open(self.output / f"{scene}.png") as sheet:
+                for index, frame in enumerate(frames):
+                    self.assertEqual(sheet.getpixel((5 + index * 196, sheet.height - 99)), (0, 0, colors[frame]))
+                    self.assertIn(f'href="../head/{frame}.png"', html)
+                    self.assertNotIn(f'../base/{frame}.png', html)
+                    self.assertFalse((self.output / f"{frame}.png").exists())
+                    self.assertIn(report.DISCOVERY_STILLS[frame], md)
+        self.assertCountEqual(attached, report.DISCOVERY_STILLS)
+        writes, _ = self.publish([[]])
+        self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
+        self.assertIn("New · Head only", writes[0][2])
+
+    def test_discovery_pairs_get_individual_native_counts_and_full_size_diffs_without_timings(self):
+        self.write_discovery_stills(paired=True)
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        html = (self.output / "index.html").read_text()
+        md = (self.output / "report.md").read_text().split("### Discovery")[1]
+        self.assertNotIn("New", md)
+        self.assertNotIn("ms)", md)
+        for scene, frames in report.DISCOVERY_SHEETS.items():
+            self.assertEqual(changes[scene], [0, 192 * 96])
+            with Image.open(self.output / f"{scene}.png") as sheet:
+                self.assertEqual(sheet.height, 4 * (96 + 22 + 4))
+            for frame in frames:
+                self.assertEqual(changes[frame], [1, 192 * 96])
+                self.assertIn(report.DISCOVERY_STILLS[frame], md)
+                for directory in ("../base/", "../head/", ""):
+                    self.assertIn(f'href="{directory}{frame}.png"', html)
+                with Image.open(self.output / f"{frame}.png") as diff:
+                    self.assertEqual(diff.size, (192, 96))
+                    self.assertEqual(diff.getbbox(), (1, 1, 2, 2))
+        self.assertEqual(md.count("1 (0.01%)"), len(report.DISCOVERY_STILLS))
+        writes, _ = self.publish([[]])
+        self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
+
+    def test_discovery_requires_all_promised_captures_at_matching_sizes(self):
+        self.write_discovery_stills()
+        path = self.folder / "head/discovery_known.png"
+        path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            report.generate(self.folder)
+        Image.new("RGB", (96, 48)).save(path)
+        with self.assertRaisesRegex(ValueError, "different dimensions"):
+            report.generate(self.folder)
+        self.write_discovery_stills(paired=True)
+        path = self.folder / "base/workshop_inside.png"
+        path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            report.generate(self.folder)
+        Image.new("RGB", (96, 48)).save(path)
+        with self.assertRaisesRegex(ValueError, "different dimensions"):
+            report.generate(self.folder)
+
+    def test_discovery_downscales_only_the_attachment(self):
+        noise = Image.effect_noise((192, 96), 64)
+        for paired in (False, True):
+            self.write_discovery_stills(paired)
+            shot = self.folder / "head/marks.png"
+            Image.merge("RGB", (noise, noise, Image.new("L", noise.size, 255))).save(shot)
+            original = shot.read_bytes()
+            with patch.object(report, "ATTACHMENT_LIMIT", 16 * 1024):
+                report.generate(self.folder)
+                self.assertLess((self.output / "hands_clock.png").stat().st_size, report.ATTACHMENT_LIMIT)
+            self.assertEqual(shot.read_bytes(), original)
+            if paired:
+                changes = json.loads((self.output / "changes.json").read_text())
+                self.assertEqual(changes["marks"], [192 * 96, 192 * 96])
+                with Image.open(self.output / "marks.png") as diff:
+                    self.assertEqual(diff.size, noise.size)
+
     def test_attachment_limit_also_applies_to_still_only_sheets(self):
         noise = Image.effect_noise((192, 96), 64)
         Image.merge("RGB", (Image.new("L", noise.size, 255), noise, noise)).save(self.folder / "head/menu.png")
@@ -157,7 +257,8 @@ class ComparisonTests(unittest.TestCase):
     def test_bad_inputs_are_not_comparable(self):
         path = self.folder / "head" / "metrics.json"
         valid = json.loads(path.read_text())
-        for patch_data in ({"renderer": "Other GPU"}, {"renderer": "foo\n@user"}, {"scenes": {}}, {"uiFallback": 1}):
+        for patch_data in ({"renderer": "Other GPU"}, {"renderer": "foo\n@user"}, {"scenes": {}},
+                           {"uiFallback": 1}, {"discovery": "false"}):
             path.write_text(json.dumps(valid | patch_data))
             with self.assertRaises(ValueError):
                 report.load_metrics(self.folder)

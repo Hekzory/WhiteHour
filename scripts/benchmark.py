@@ -301,7 +301,9 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     install(world, jars)
     install(client, [*jars, *runtime["ui"], BUILD / "benchmark/capture.jar"])
     (client / "options.txt").write_text(OPTIONS)
-    (client / "config").mkdir()
+    (client / "config/whitehour").mkdir(parents=True)
+    # Keep opt-in readings visible in the clock and lantern comparison frames.
+    (client / "config/whitehour/client.json").write_text('{"hints":{"clock":true,"lantern":true}}\n')
     (client / "config/modmenu.json").write_text('{"update_checker":false,"button_update_badge":false}')
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

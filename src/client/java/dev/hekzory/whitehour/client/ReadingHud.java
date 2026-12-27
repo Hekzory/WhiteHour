@@ -26,7 +26,7 @@ import net.minecraft.world.phys.Vec3;
 /** A short answer beside a hand or a visible target, independent of the vanilla action bar. */
 public final class ReadingHud {
     private static final boolean MINIMAP = FabricLoader.getInstance().isModLoaded("xaerominimap");
-    private static Notices notices = new Notices();
+    private static Notices notices = new Notices(ClientFog::show);
 
     private ReadingHud() {}
 
@@ -35,8 +35,7 @@ public final class ReadingHud {
         ClientPlayNetworking.registerGlobalReceiver(InstrumentReading.TYPE, (reading, context) -> {
             var client = context.client();
             if (!valid(client, reading) || reading.expired(client.level.getGameTime())) return;
-            notices.inspect(reading);
-            narrate(client);
+            if (notices.inspect(reading)) narrate(client);
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level == null || client.isPaused()) return;
@@ -49,7 +48,7 @@ public final class ReadingHud {
     }
 
     static void clear() {
-        notices = new Notices();
+        notices = new Notices(ClientFog::show);
         JadeReadings.clear();
     }
 
@@ -58,7 +57,7 @@ public final class ReadingHud {
                 || (previous.phaseTicks() == 0) != (next.phaseTicks() == 0)) {
             clear();
         } else if (previous.phase() != next.phase()) {
-            if (notices.phase(next.phase(), next.phaseEndsAt(), ClientFog.allPhaseMessages())) {
+            if (notices.phase(next.phase(), next.phaseEndsAt())) {
                 narrate(Minecraft.getInstance());
             }
         } else if (previous.phaseEndsAt() != next.phaseEndsAt()) {

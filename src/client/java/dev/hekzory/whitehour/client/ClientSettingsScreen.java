@@ -5,6 +5,7 @@ import dev.hekzory.whitehour.render.TerrainSections;
 import dev.isxander.yacl3.api.ConfigCategory;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionDescription;
+import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.YetAnotherConfigLib;
 import dev.isxander.yacl3.api.controller.BooleanControllerBuilder;
 import dev.isxander.yacl3.api.controller.CyclingListControllerBuilder;
@@ -12,6 +13,7 @@ import dev.isxander.yacl3.api.controller.FloatSliderControllerBuilder;
 import java.io.IOException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.Screen;
@@ -29,10 +31,6 @@ final class ClientSettingsScreen {
         var quality = option("quality", defaults.quality, () -> draft.quality, value -> draft.quality = value)
                 .controller(option -> CyclingListControllerBuilder.create(option).values(0, 1, 2)
                         .formatValue(value -> Component.translatable(PREFIX + "quality." + value)))
-                .build();
-        var phases = option("allPhaseMessages", defaults.allPhaseMessages, () -> draft.allPhaseMessages,
-                value -> draft.allPhaseMessages = value)
-                .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter())
                 .build();
         var volume = option("volume", defaults.volume, () -> draft.volume, value -> draft.volume = value)
                 .controller(option -> FloatSliderControllerBuilder.create(option).range(0f, 1f).step(0.01f)
@@ -65,9 +63,17 @@ final class ClientSettingsScreen {
                     value -> draft.fogOcclusion = value)
                     .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter()).build());
         }
+        var hints = ConfigCategory.createBuilder().name(Component.translatable(PREFIX + "hints"))
+                .group(group(draft, "phases", Hint.WARNING, Hint.WHITEOUT, Hint.RETREAT, Hint.CLEAR))
+                .group(group(draft, "readings", Hint.CLOCK, Hint.GAUGE, Hint.LANTERN, Hint.POST))
+                .group(group(draft, "other", Hint.MAP));
+        if (FabricLoader.getInstance().isModLoaded("jade")) {
+            hints.group(group(draft, "jade", Hint.JADE_LANTERN, Hint.JADE_POST));
+        }
         return YetAnotherConfigLib.createBuilder()
                 .title(Component.translatable(PREFIX + "title"))
-                .category(category.option(phases).option(sounds).option(volume).option(ticking).option(acoustics).build())
+                .category(category.option(sounds).option(volume).option(ticking).option(acoustics).build())
+                .category(hints.build())
                 .save(() -> {
                     try {
                         ClientFog.save(draft);
@@ -80,6 +86,16 @@ final class ClientSettingsScreen {
                     }
                 })
                 .build().generateScreen(parent);
+    }
+
+    private static OptionGroup group(ClientFog.Preferences draft, String name, Hint... hints) {
+        var group = OptionGroup.createBuilder().name(Component.translatable(PREFIX + "hints." + name));
+        for (var hint : hints) {
+            group.option(option("hints." + hint.key, hint.defaultValue(false), () -> draft.show(hint),
+                    value -> draft.hints.put(hint.key, value))
+                    .controller(option -> BooleanControllerBuilder.create(option).onOffFormatter()).build());
+        }
+        return group.build();
     }
 
     private static <T> Option.Builder<T> option(String key, T initial, Supplier<T> read, Consumer<T> set) {

@@ -2,61 +2,41 @@
   "parent": "whitehour:item/ward_lantern",
   "elements": [
     {
-      "from": [7.025, 4.65, 5.2],
-      "to": [8.975, 6.25, 10.8],
+      "from": [7, 4.1, 4.96],
+      "to": [9, 6, 11.04],
       "faces": {
-        "south": { "uv": [14.4375, 5.4375, 14.5, 5.5], "texture": "#body", "tintindex": 0 },
-        "north": { "uv": [14.4375, 5.4375, 14.5, 5.5], "texture": "#body", "tintindex": 0 }
+        "north": { "uv": [1.25, 4.25, 1.75, 4.75], "texture": "#body", "tintindex": 0 },
+        "south": { "uv": [1.25, 4.25, 1.75, 4.75], "texture": "#body", "tintindex": 0 }
       },
       "light_emission": 15,
       "shade_direction_override": "up"
     },
     {
-      "from": [5.2, 4.65, 7.025],
-      "to": [10.8, 6.25, 8.975],
+      "from": [4.96, 4.1, 7],
+      "to": [11.04, 6, 9],
       "faces": {
-        "east": { "uv": [14.4375, 5.4375, 14.5, 5.5], "texture": "#body", "tintindex": 0 },
-        "west": { "uv": [14.4375, 5.4375, 14.5, 5.5], "texture": "#body", "tintindex": 0 }
+        "east": { "uv": [1.25, 4.25, 1.75, 4.75], "texture": "#body", "tintindex": 0 },
+        "west": { "uv": [1.25, 4.25, 1.75, 4.75], "texture": "#body", "tintindex": 0 }
       },
       "light_emission": 15,
       "shade_direction_override": "up"
     },
     {
-      "from": [7.44, 5, 5.18],
-      "to": [8.56, 6.1, 10.82],
+      "from": [7.5, 6, 4.96],
+      "to": [8.5, 7.04, 11.04],
       "faces": {
-        "south": { "uv": [15.4375, 5.4375, 15.5, 5.5], "texture": "#body", "tintindex": 0 },
-        "north": { "uv": [15.4375, 5.4375, 15.5, 5.5], "texture": "#body", "tintindex": 0 }
+        "north": { "uv": [6.25, 6, 6.75, 6.25], "texture": "#body", "tintindex": 0 },
+        "south": { "uv": [6.25, 6, 6.75, 6.25], "texture": "#body", "tintindex": 0 }
       },
       "light_emission": 15,
       "shade_direction_override": "up"
     },
     {
-      "from": [5.18, 5, 7.44],
-      "to": [10.82, 6.1, 8.56],
+      "from": [4.96, 6, 7.5],
+      "to": [11.04, 7.04, 8.5],
       "faces": {
-        "east": { "uv": [15.4375, 5.4375, 15.5, 5.5], "texture": "#body", "tintindex": 0 },
-        "west": { "uv": [15.4375, 5.4375, 15.5, 5.5], "texture": "#body", "tintindex": 0 }
-      },
-      "light_emission": 15,
-      "shade_direction_override": "up"
-    },
-    {
-      "from": [7.525, 6.25, 5.19],
-      "to": [8.475, 7.35, 10.81],
-      "faces": {
-        "south": { "uv": [0.4375, 6.4375, 0.5, 6.5], "texture": "#body", "tintindex": 0 },
-        "north": { "uv": [0.4375, 6.4375, 0.5, 6.5], "texture": "#body", "tintindex": 0 }
-      },
-      "light_emission": 15,
-      "shade_direction_override": "up"
-    },
-    {
-      "from": [5.19, 6.25, 7.525],
-      "to": [10.81, 7.35, 8.475],
-      "faces": {
-        "east": { "uv": [0.4375, 6.4375, 0.5, 6.5], "texture": "#body", "tintindex": 0 },
-        "west": { "uv": [0.4375, 6.4375, 0.5, 6.5], "texture": "#body", "tintindex": 0 }
+        "east": { "uv": [6.25, 6, 6.75, 6.25], "texture": "#body", "tintindex": 0 },
+        "west": { "uv": [6.25, 6, 6.75, 6.25], "texture": "#body", "tintindex": 0 }
       },
       "light_emission": 15,
       "shade_direction_override": "up"

@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NoticesTest {
-    private final Notices hud = new Notices();
+    private final ClientFog.Preferences prefs = new ClientFog.Preferences();
+    private final Notices hud = new Notices(prefs::show);
 
     private static InstrumentReading read(Source source, long end) {
         return new InstrumentReading(Identifier.withDefaultNamespace("overworld"), source,
@@ -24,10 +25,12 @@ class NoticesTest {
     }
 
     @Test void announceOnlyTheWarningByDefaultAndFadeOnce() {
+        var all = new Notices(hint -> true);
         for (var phase : Phase.values()) {
-            assertEquals(phase == Phase.WARNING, hud.phase(phase, 2400, false));
-            assertTrue(hud.phase(phase, 2400, true));
+            assertEquals(phase == Phase.WARNING, hud.phase(phase, 2400));
+            assertTrue(all.phase(phase, 2400));
         }
+        hud.phase(Phase.WARNING, 2400);
         assertEquals(0, hud.opacity(0, 0));
         advance(2);
         assertEquals(1, hud.opacity(2, 0));
@@ -38,10 +41,11 @@ class NoticesTest {
     }
 
     @Test void clockCombinesWithTheWarningInEitherOrder() {
+        prefs.hints.put("clock", true);
         var clock = read(Source.CLOCK, 2400);
         hud.inspect(clock);
         assertEquals("02:00", hud.lines(0).detail().getString());
-        hud.phase(Phase.WARNING, 2400, false);
+        hud.phase(Phase.WARNING, 2400);
         assertTrue(hud.lines(1).title().getString().contains("02:00"));
         advance(20);
         hud.inspect(clock);
@@ -53,10 +57,48 @@ class NoticesTest {
         assertFalse(hud.active());
     }
 
+    @Test void onlyWhiteoutCanBeEnabledWithoutOtherMessagesTakingItsPlace() {
+        var startOnly = new Notices(hint -> hint == Hint.WHITEOUT);
+        for (var phase : Phase.values()) {
+            assertEquals(phase == Phase.WHITEOUT, startOnly.phase(phase, 2400));
+            assertEquals(phase == Phase.WHITEOUT, startOnly.active());
+            if (phase != Phase.WHITEOUT) continue;
+            var message = startOnly.lines(0);
+            for (var source : Source.values()) assertFalse(startOnly.inspect(read(source, 0)));
+            assertFalse(startOnly.mapDenied());
+            assertEquals(message, startOnly.lines(0));
+        }
+    }
+
+    @Test void aMutedWarningStillCorrectsTheClockWithoutAddingAdvice() {
+        var clockOnly = new Notices(hint -> hint == Hint.CLOCK);
+        assertTrue(clockOnly.inspect(read(Source.CLOCK, 79200)));
+        assertFalse(clockOnly.phase(Phase.WARNING, 2400));
+        assertEquals("02:00", clockOnly.lines(0).detail().getString());
+        for (int i = 0; i < 48; i++) clockOnly.advance(i);
+        assertFalse(clockOnly.active());
+    }
+
+    @Test void jadeAndManualReadingsAreIndependent() {
+        assertFalse(hud.inspect(read(Source.LANTERN, 0)));
+        assertFalse(hud.active());
+        assertTrue(hud.inspect(read(Source.POST, 0)));
+        var lantern = new Notices(hint -> hint == Hint.LANTERN || hint == Hint.JADE_POST);
+        assertTrue(lantern.inspect(read(Source.LANTERN, 0)));
+        assertFalse(lantern.inspect(read(Source.POST, 0)));
+        assertEquals(Source.LANTERN, lantern.reading().source());
+        var gauge = new Notices(hint -> hint == Hint.GAUGE || hint == Hint.JADE_LANTERN);
+        assertFalse(gauge.inspect(read(Source.LANTERN, 0)));
+        assertTrue(gauge.inspect(read(Source.GAUGE, 0)));
+        assertFalse(gauge.inspect(read(Source.CLOCK, 1200)));
+        assertEquals(Source.GAUGE, gauge.reading().source());
+    }
+
     @Test void aForcedWarningCorrectsTheClockAndOutlivesTheReading() {
+        prefs.hints.put("clock", true);
         hud.inspect(read(Source.CLOCK, 79200));
         advance(47);
-        hud.phase(Phase.WARNING, 2447, false);
+        hud.phase(Phase.WARNING, 2447);
         assertTrue(hud.lines(47).title().getString().contains("02:00"));
         advance(1);
         assertNull(hud.reading());
@@ -70,9 +112,11 @@ class NoticesTest {
 
     @Test void aWarningReplacesStaleWeatherAndCanResumeAfterAnInspection() {
         hud.inspect(read(Source.GAUGE, 0));
-        assertTrue(hud.phase(Phase.WARNING, 2400, false));
+        assertTrue(hud.phase(Phase.WARNING, 2400));
         assertNull(hud.reading());
         var warning = hud.lines(0);
+        assertFalse(hud.inspect(read(Source.CLOCK, 2400)));
+        assertEquals(warning, hud.lines(0));
         hud.inspect(read(Source.POST, 0));
         advance(48);
         assertEquals(warning, hud.lines(48));

@@ -7,7 +7,9 @@ import dev.hekzory.whitehour.Phase;
 import dev.hekzory.whitehour.render.WaveMotion;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -19,17 +21,25 @@ public final class ClientFog {
     static final class Preferences {
         int quality = 1;
         boolean fogOcclusion = true;
-        boolean allPhaseMessages;
+        // Before alpha.22 only the warning could be shown separately.
+        private Boolean allPhaseMessages;
+        Map<String, Boolean> hints = new LinkedHashMap<>();
         boolean sounds = true;
         boolean clockTicking = true;
         boolean roomAcoustics = true;
         float volume = 0.6f;
 
+        boolean show(Hint hint) {
+            Boolean value = hints == null ? null : hints.get(hint.key);
+            return value != null ? value : hint.defaultValue(Boolean.TRUE.equals(allPhaseMessages));
+        }
+
         Preferences copy() {
             var copy = new Preferences();
             copy.quality = Math.clamp(quality, 0, 2);
             copy.fogOcclusion = fogOcclusion;
-            copy.allPhaseMessages = allPhaseMessages;
+            if (hints != null) copy.hints.putAll(hints);
+            for (var hint : Hint.values()) copy.hints.put(hint.key, show(hint));
             copy.sounds = sounds;
             copy.clockTicking = clockTicking;
             copy.roomAcoustics = roomAcoustics;
@@ -45,7 +55,7 @@ public final class ClientFog {
     private ClientFog() {}
 
     static void init() {
-        var result = ConfigFile.readClient(new Preferences());
+        var result = ConfigFile.readClient(new Preferences().copy());
         prefs = result.settings().copy();
         if (result.backup() == null && !result.unavailable()) return;
         String path = "config/whitehour/" + (result.backup() == null ? "client.json" : result.backup().getFileName());
@@ -61,6 +71,7 @@ public final class ClientFog {
         // The screen can stay open after saving. Keep subsequent edits separate from live settings.
         Preferences next = draft.copy();
         ConfigFile.write("client.json", next);
+        if (!prefs.hints.equals(next.hints)) ReadingHud.clear();
         prefs = next;
     }
 
@@ -128,7 +139,7 @@ public final class ClientFog {
     public static List<BlockPos> lanterns() { return current() == null ? List.of() : last.lanterns(); }
     public static int quality() { return prefs.quality; }
     public static boolean fogOcclusion() { return prefs.fogOcclusion; }
-    public static boolean allPhaseMessages() { return prefs.allPhaseMessages; }
+    public static boolean show(Hint hint) { return prefs.show(hint); }
     public static boolean sounds() { return prefs.sounds; }
     public static boolean clockTicking() { return prefs.clockTicking; }
     public static boolean roomAcoustics() { return prefs.roomAcoustics; }

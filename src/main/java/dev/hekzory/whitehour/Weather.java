@@ -26,6 +26,7 @@ final class Weather extends SavedData {
             Codec.LONG.fieldOf("clear_ticks").forGetter(w -> w.clearTicks),
             Codec.LONG.optionalFieldOf("cleared_at", -1L).forGetter(w -> w.clearedAt),
             Codec.intRange(0, RISE_TICKS).optionalFieldOf("rise_ticks", -1).forGetter(w -> w.riseTicks),
+            Codec.intRange(1, RISE_TICKS).optionalFieldOf("rise_duration", 0).forGetter(w -> w.riseDuration),
             Codec.BOOL.optionalFieldOf("animals_warned", false).forGetter(w -> w.animalsWarned),
             Codec.INT.fieldOf("ceiling").forGetter(w -> w.ceiling),
             Codec.INT.fieldOf("dense_below").forGetter(w -> w.denseBelow),
@@ -46,33 +47,38 @@ final class Weather extends SavedData {
     int windSeed;
     int remaining;
     int duration;
-    private float transitionStart;
+    float transitionStart;
     long activeTicks;
     long clearTicks;
     private long clearedAt;
     private int riseTicks;
+    private int riseDuration;
     private boolean animalsWarned;
     // The map belongs to this wave only. Clearing it also expires offline players' effects.
     final Map<UUID, Traveller> players;
 
     Weather(ServerConfig config) {
-        this("clear", Phase.CLEAR.ticks(config), Phase.CLEAR.ticks(config), 0, 0, 0, -1, 0, false,
+        this("clear", Phase.CLEAR.ticks(config), Phase.CLEAR.ticks(config), 0, 0, 0, -1, 0, 0, false,
                 config.ceiling, config.denseBelow, MistPattern.NORMAL, 0, Map.of());
     }
 
     private Weather(String phase, int remaining, int duration, float transitionStart, long activeTicks,
-                    long clearTicks, long clearedAt, int riseTicks, boolean animalsWarned, int ceiling,
+                    long clearTicks, long clearedAt, int riseTicks, int riseDuration, boolean animalsWarned, int ceiling,
                     int denseBelow, MistPattern pattern, int windSeed, Map<UUID, Traveller> players) {
         this.phase = Phase.valueOf(phase.toUpperCase(java.util.Locale.ROOT));
         this.remaining = remaining;
-        this.duration = duration > 0 ? duration : this.phase.ticks(WhiteHour.config());
+        int original = duration > 0 ? duration : this.phase.ticks(WhiteHour.config());
+        // Older saves could extend the deadline past the end of the dial's original sector.
+        this.duration = Math.max(remaining, original);
         this.transitionStart = transitionStart;
         this.activeTicks = activeTicks;
         this.clearTicks = clearTicks;
         this.clearedAt = clearedAt;
         // Older saves only have the deadline. Recover their ramp once, even if the configured duration shrank.
         this.riseTicks = this.phase != Phase.WHITEOUT ? 0 : riseTicks >= 0 ? riseTicks
-                : Math.clamp(this.duration - remaining, 0, RISE_TICKS);
+                : Math.clamp(original - remaining, 0, RISE_TICKS);
+        this.riseDuration = this.phase != Phase.WHITEOUT ? 0 : riseDuration > 0 ? riseDuration
+                : Math.min(RISE_TICKS, original - 1);
         this.animalsWarned = animalsWarned;
         this.ceiling = ceiling;
         this.denseBelow = denseBelow;
@@ -109,6 +115,7 @@ final class Weather extends SavedData {
         duration = remaining = phase.ticks(config);
         transitionStart = 0;
         riseTicks = 0;
+        riseDuration = phase == Phase.WHITEOUT ? Math.min(RISE_TICKS, duration - 1) : 0;
         if (phase == Phase.CLEAR || phase == Phase.WARNING) players.clear();
         setDirty();
     }
@@ -122,10 +129,9 @@ final class Weather extends SavedData {
 
     void setSecondsLeft(int seconds) {
         int ticks = seconds * 20;
-        // Shortening the phase skips ahead. Extending it must never rewind the fog.
-        if ((phase == Phase.WARNING || phase == Phase.RETREAT) && ticks > remaining) {
-            // Stretch only the unfinished part of the transition, including on repeated extensions.
-            transitionStart = progress();
+        // Stretch the unfinished part of the dial's sector. Dew and the whiteout ramp keep their own clocks.
+        if (ticks > remaining) {
+            transitionStart = 1 - transitionLeft();
             duration = ticks;
         }
         if (phase == Phase.WHITEOUT && ticks < remaining) {
@@ -146,7 +152,7 @@ final class Weather extends SavedData {
     }
 
     private float transitionLeft() {
-        return (1 - transitionStart) * Math.min(1, (float) remaining / duration);
+        return InstrumentReadings.sectorLeft(transitionStart, duration, remaining);
     }
 
     float strength() {
@@ -154,7 +160,7 @@ final class Weather extends SavedData {
             case CLEAR -> 0;
             case WARNING -> progress() * 0.65f;
             // Even a one-second whiteout reaches full density on its last visible tick.
-            case WHITEOUT -> 0.65f + 0.35f * Math.min(1, (float) riseTicks / Math.min(RISE_TICKS, duration - 1));
+            case WHITEOUT -> 0.65f + 0.35f * Math.min(1, (float) riseTicks / riseDuration);
             case RETREAT -> transitionLeft();
         };
     }

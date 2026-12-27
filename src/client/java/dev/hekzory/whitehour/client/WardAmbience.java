@@ -58,18 +58,21 @@ final class WardAmbience {
         if (retry > 0) retry--;
 
         int radius = ClientFog.lanternRadius();
+        var fog = ClientFog.current();
+        boolean warded = fog != null && fog.warded();
+        MistAmbience.tick(client, warning, warded);
+        // A hidden lantern can shelter the listener without supplying a visible source for the wick.
         Vec3 body = player.getBoundingBox().getCenter();
         Vec3 eye = player.getEyePosition();
         Vec3 lamp = null;
         double nearest = (radius + 4) * (radius + 4);
         for (var pos : ClientFog.lanterns()) {
             double distance = pos.distToCenterSqr(body);
-            if (distance >= nearest || !WardSystem.reaches(level, pos, eye)) continue;
+            if (distance >= nearest || warded != (distance <= radius * radius) || !WardSystem.reaches(level, pos, eye)) continue;
             nearest = distance;
             lamp = Vec3.atCenterOf(pos);
         }
         double edge = Math.sqrt(nearest) - radius;
-        MistAmbience.tick(client, warning, edge <= 0);
         // Deep inside any overlapping field there is no audible boundary.
         if (gain <= 0 || lamp == null || edge < -4) {
             silence(client);

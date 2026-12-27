@@ -11,9 +11,17 @@ public final class InstrumentReadings {
 
     /** Clockwise from twelve. One quadrant per phase, even on a world with a long clear period. */
     public static float dial(Phase phase, int duration, long remaining) {
+        return dial(phase, duration, remaining, 0);
+    }
+
+    static float dial(Phase phase, int duration, long remaining, float start) {
         if (duration <= 0) return 0;
-        float elapsed = 1 - Math.clamp((float) remaining / duration, 0, 1);
+        float elapsed = 1 - sectorLeft(start, duration, remaining);
         return (phase.ordinal() + elapsed) * 0.25f;
+    }
+
+    static float sectorLeft(float start, int duration, long remaining) {
+        return (1 - start) * Math.clamp((float) remaining / duration, 0, 1);
     }
 
     /** A damped hinge resists changes of direction without moving the handle out of the palm. */

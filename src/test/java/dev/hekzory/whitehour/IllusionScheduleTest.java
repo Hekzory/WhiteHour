@@ -193,6 +193,34 @@ class IllusionScheduleTest {
         assertFalse(seen.contains("waiting") || seen.contains("rustle") || seen.contains("creak"));
     }
 
+    @Test void skipSoundSurveyIfOnlyTheShortWalkOrSilenceCanPlay() {
+        config.intervalSeconds = 5;
+        var rng = new Random(9);
+        int[] scans = {0};
+        for (int now = 0; now <= 165; now += 5) {
+            String cue = schedule.tick(config, MistPattern.DEEP, rng, now, 5, Vec3.ZERO, true, 0.30f, visual -> {
+                scans[0]++;
+                return Set.of(IllusionSite.GRASS);
+            });
+            if (now == 100) assertEquals("rustle", cue);
+            else if (now == 165) assertEquals("silence", cue);
+            else assertNull(cue);
+        }
+        assertEquals(1, scans[0]);
+    }
+
+    @Test void otherSoundsCanStillUseOneSharedSurveyDuringRustleCooldown() {
+        assertNull(tick(0, 0, 0.3f));
+        assertEquals("rustle", tick(100, 0, 0.3f));
+        int[] scans = {0};
+        assertNotNull(schedule.tick(config, MistPattern.NORMAL, random, 1400, 5, new Vec3(0, 70, 0), true,
+                0.40f, visual -> {
+                    scans[0]++;
+                    return Set.of(IllusionSite.STONE, IllusionSite.GATE);
+                }));
+        assertEquals(1, scans[0]);
+    }
+
     @Test void preferStrongLocalCluesAndLeaveSilenceIfThereIsNoMatch() {
         var empty = EnumSet.noneOf(IllusionSite.class);
         assertNull(schedule.tick(config, MistPattern.NORMAL, random, 0, 5, Vec3.ZERO, true, 0.3f, v -> empty));

@@ -4,6 +4,7 @@ import dev.hekzory.whitehour.NameVisibility;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
@@ -104,7 +105,8 @@ final class NearbyActions {
         };
     }
 
-    List<ActionMemory.Beat> choose(int now, ActionMemory own, boolean preferWitness) {
-        return history.choose(now, own, preferWitness);
+    ActionMemory.Replay replay(int now, ActionMemory own, boolean preferWitness,
+                               Predicate<List<ActionMemory.Beat>> queue) {
+        return history.replay(now, own, preferWitness, queue);
     }
 }

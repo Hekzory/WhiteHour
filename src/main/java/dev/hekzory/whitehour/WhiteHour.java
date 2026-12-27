@@ -50,7 +50,8 @@ public final class WhiteHour implements ModInitializer {
     }
 
     private static void tick(MinecraftServer server) {
-        if (weather == null) return;
+        // Fabric still calls this hook while frozen. Vanilla runs game elements on each /tick step.
+        if (weather == null || !server.tickRateManager().runsNormally()) return;
         var players = server.getPlayerList().getPlayers();
         boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);

@@ -1,7 +1,6 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.WhiteHour;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -16,6 +15,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -41,7 +41,7 @@ final class Instruments {
     private Instruments() {}
 
     private static SoundEvent bell(String name) {
-        return SoundEvent.createFixedRangeEvent(Identifier.fromNamespaceAndPath(WhiteHour.ID, name), 32);
+        return SoundEvent.createFixedRangeEvent(Identifier.fromNamespaceAndPath(WhiteHour.ID, name), BellPattern.RANGE);
     }
 
     static void init(Block lamp) {
@@ -104,19 +104,17 @@ final class Instruments {
 
     // Re-evaluate the nearest loaded bell on every stroke. Removed bells stay silent.
     private static void ring(MinecraftServer server, SoundEvent chime) {
+        var sound = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(chime);
         for (ServerLevel level : server.getAllLevels()) {
             if (!WhiteHour.enabled(level)) continue;
             var bells = BELLS.get(level);
             if (bells == null) continue;
-            Set<BlockPos> heard = new HashSet<>();
             for (ServerPlayer player : level.players()) {
-                BlockPos at = player.blockPosition();
-                bells.stream().filter(pos -> pos.distSqr(at) <= 32 * 32)
-                        .min(Comparator.comparingDouble(at::distSqr)).ifPresent(heard::add);
-            }
-            // Sound the nearest bells once without triggering village raid behaviour.
-            for (BlockPos pos : heard) {
-                level.playSound(null, pos, chime, SoundSource.BLOCKS, 0.72F, 1F);
+                var pos = BellPattern.nearest(bells, player.position());
+                if (pos == null) continue;
+                // Broadcasting both bells would double every stroke in overlapping villages.
+                player.connection.send(new ClientboundSoundPacket(sound, SoundSource.BLOCKS,
+                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 0.72F, 1F, level.getRandom().nextLong()));
             }
         }
     }

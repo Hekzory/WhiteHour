@@ -138,6 +138,19 @@ final class Shelter {
         return search.route(new Room(level, pos, WhiteHour.ceiling()));
     }
 
+    /** The client can invalidate a visible survey marker without repeating the room search. */
+    static AirSearch.Cell passage(BlockState block, LevelChunk chunk, BlockPos pos) {
+        if (block.isAir()) return AirSearch.Cell.AIR;
+        if (block.is(DOORS)) {
+            return block.getValueOrElse(BlockStateProperties.OPEN, false)
+                    ? AirSearch.Cell.OPEN_DOOR : AirSearch.Cell.CLOSED;
+        }
+        if (!block.is(PERMEABLE) && (block.is(SEALED)
+                || block.getBlock() instanceof StainedGlassPaneBlock || !block.getFluidState().isEmpty()
+                || block.isCollisionShapeFullBlock(chunk, pos))) return AirSearch.Cell.CLOSED;
+        return AirSearch.Cell.AIR;
+    }
+
     private static final class Room implements AirSearch.Room {
         private final ServerLevel level;
         private final BlockPos origin;
@@ -168,19 +181,12 @@ final class Shelter {
             if (chunk == null) return AirSearch.Cell.CLOSED;
 
             BlockState block = chunk.getBlockState(pos);
-            if (!block.isAir()) {
-                if (block == lastWall) return AirSearch.Cell.CLOSED;
-                if (block.is(DOORS)) {
-                    return block.getValueOrElse(BlockStateProperties.OPEN, false)
-                            ? AirSearch.Cell.OPEN_DOOR : AirSearch.Cell.CLOSED;
-                }
-                if (!block.is(PERMEABLE) && (block.is(SEALED)
-                        || block.getBlock() instanceof StainedGlassPaneBlock || !block.getFluidState().isEmpty()
-                        || block.isCollisionShapeFullBlock(chunk, pos))) {
-                    // Repeated wall material is common. Only reuse static shapes within this search.
-                    if (!block.getBlock().hasDynamicShape()) lastWall = block;
-                    return AirSearch.Cell.CLOSED;
-                }
+            if (block == lastWall) return AirSearch.Cell.CLOSED;
+            var cell = passage(block, chunk, pos);
+            if (cell != AirSearch.Cell.AIR) {
+                // Repeated wall material is common. Only reuse static shapes within this search.
+                if (cell == AirSearch.Cell.CLOSED && !block.getBlock().hasDynamicShape()) lastWall = block;
+                return cell;
             }
             // Glass roofs block motion but need not block skylight. Tree canopies should let fog in.
             int roof = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);

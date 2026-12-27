@@ -19,7 +19,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -89,8 +88,7 @@ public final class ReadingHud {
         var stack = player.getItemInHand(reading.hand());
         return reading.source() == Source.CLOCK ? InstrumentGrip.clock(stack)
                 : InstrumentGrip.gauge(stack) && player.blockPosition().equals(reading.position())
-                && (reading.opening() == null || client.level.getBlockState(reading.opening())
-                        .getValueOrElse(BlockStateProperties.OPEN, true));
+                && (reading.opening() == null || WardSystem.allowsMist(client.level, reading.opening()));
     }
 
     private static void draw(GuiGraphicsExtractor graphics) {
@@ -117,10 +115,10 @@ public final class ReadingHud {
         int inset = reading == null ? 21 : 6;
         int w = textWidth + inset + 6;
         int h = (top.size() + sub.size()) * (font.lineHeight + 1) + 7;
-        var layout = anchor(client, reading, width, height, w, h);
-        boolean corner = layout == null;
-        if (corner) layout = ReadingLayout.corner(height, h, MINIMAP && !ClientFog.obscureMaps());
-        int x = layout.x(), y = corner ? JadeReadings.avoid(x, layout.y(), w, h, height) : layout.y();
+        var layout = JadeReadings.place(anchor(client, reading, width, height, w, h), width, height, w, h,
+                MINIMAP && !ClientFog.obscureMaps());
+        boolean corner = layout.pinX() < 0;
+        int x = layout.x(), y = layout.y();
         int accent = color(notices.map() || reading != null && reading.source() == Source.POST
                 ? 0xafe9e8 : 0xffd281, opacity);
         int light = color(0xfff8e7, opacity);

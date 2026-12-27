@@ -177,6 +177,11 @@ public final class WardSystem {
         return WhiteHour.enabled(level) && pos.getY() < WhiteHour.ceiling() && Shelter.enclosed(level, pos);
     }
 
+    public static boolean allowsMist(Level level, BlockPos pos) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk != null && Shelter.passage(chunk.getBlockState(pos), chunk, pos) != AirSearch.Cell.CLOSED;
+    }
+
     public static Source instrument(BlockState state) {
         if (state.getBlock() instanceof GaugePostBlock) return Source.POST;
         return state.getBlock() instanceof WardLanternBlock ? Source.LANTERN : null;

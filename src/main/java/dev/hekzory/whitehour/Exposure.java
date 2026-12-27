@@ -72,7 +72,7 @@ final class Exposure {
         Vec3 eye = enabled && strength == 0 && WardSystem.surveying(player) ? player.getEyePosition() : null;
         boolean moved = eye != null && !eye.equals(SURVEY_EYES.put(id, eye));
         if (eye == null) SURVEY_EYES.remove(id);
-        boolean refreshLights = changedLevel || moved || activeTicks() % 20 == 0
+        boolean refreshLights = inspect || changedLevel || moved || activeTicks() % 20 == 0
                 || previous.phase() != weather.phase || (previous.strength() > 0) != (strength > 0)
                 || (previous.exposure() > 0) != (danger > 0);
         var lights = strength == 0 && eye == null ? List.<BlockPos>of()
@@ -86,13 +86,18 @@ final class Exposure {
                 enabled ? player.level().getGameTime() + weather.remaining : 0, enabled ? weather.duration : 0,
                 enabled ? weather.transitionStart : 0, enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress() : 0,
                 weather.pattern, weather.windSeed);
-        if (!value.equals(previous) || activeTicks() % 100 == 0) {
+        if (!value.equals(previous) || (elapsed > 0 && activeTicks() % 100 == 0)) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return null;
             ServerPlayNetworking.send(player, value);
             SENT.put(id, value);
         }
         if (changedLevel || weather.phase != Phase.WHITEOUT || !alive) SCHEDULES.remove(id);
         return value;
+    }
+
+    static void refreshFrozen(ServerPlayer player) {
+        // Bypass time-based caches without ticking or resetting an encounter.
+        sample(player, 0, true);
     }
 
     static void update(ServerPlayer player, int elapsed) {

@@ -136,6 +136,7 @@ public final class FieldInstruments {
         boolean clock = player.isHolding(InstrumentGrip::clock);
         if (clock && fog != null && fog.phaseTicks() > 0 && player.isAlive() && !player.isSpectator()
                 && ClientFog.sounds() && ClientFog.volume() > 0) {
+            if (!level.tickRateManager().runsNormally()) return;
             if (previousRemaining > 10 && remaining <= 10 && remaining > 0) {
                 sound(client, CLICK, 1, 0.64f);
             } else if (!ClientFog.clockTicking()) {

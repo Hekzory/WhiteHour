@@ -363,9 +363,11 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 wait_for(process, client / "post_reading.png")
                 check("tp Capture 0.5 70 0.5 0 20", "Teleported")
                 wait_for(process, client / "lantern_reading.png")
+                equip = "item replace entity Capture weapon."
+                check(equip + "offhand with whitehour:mist_clock", "Replaced")
+                wait_for(process, client / "compact_reading.png")
                 check("time set 11000", "11000")
                 check("tp Capture 0.5 70 6.5 0 8", "Teleported")
-                equip = "item replace entity Capture weapon."
                 check(equip + "mainhand with whitehour:ward_lantern", "Replaced")
                 check(equip + "offhand with whitehour:gauge_post", "Replaced")
                 wait_for(process, client / "hands_gauge.png")

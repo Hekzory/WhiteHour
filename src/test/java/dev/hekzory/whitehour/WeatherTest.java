@@ -1,7 +1,9 @@
 package dev.hekzory.whitehour;
 
 import com.mojang.serialization.JsonOps;
+import java.util.List;
 import java.util.UUID;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,15 +79,65 @@ class WeatherTest {
         weather.enter(Phase.WHITEOUT, config);
         var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
         json.remove("rise_ticks");
+        json.remove("rise_duration");
         json.remove("duration");
         json.remove("transition_start");
         json.addProperty("remaining", 800 * 20);
         var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
         assertEquals(0.65f, copy.strength());
+        assertEquals(800 * 20, copy.duration);
         for (int i = 0; i < 400; i++) copy.tick(config, true);
         assertEquals(1, copy.strength());
         json.addProperty("remaining", 510 * 20);
         assertEquals(1, Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().strength());
+    }
+
+    @Test void legacyExtendedShortWhiteoutsKeepTheirOriginalRise() {
+        config.whiteoutSeconds = 1;
+        weather.enter(Phase.WHITEOUT, config);
+        for (int i = 0; i < 10; i++) weather.tick(config, true);
+        var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
+        saved.remove("rise_duration");
+        saved.addProperty("remaining", 800 * 20);
+        var copy = Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
+        assertEquals(weather.strength(), copy.strength());
+        float before = dial(copy);
+        for (int i = 0; i < 9; i++) copy.tick(config, true);
+        assertEquals(1, copy.strength());
+        assertTrue(dial(copy) > before);
+    }
+
+    private float dial(Weather wave) {
+        var fog = new FogSnapshot(Identifier.withDefaultNamespace("overworld"), wave.ceiling, wave.denseBelow,
+                50, wave.strength(), 0, 0, false, false, true, 12, List.of(), null,
+                wave.activeTicks + wave.remaining, wave.duration, wave.transitionStart,
+                wave.phase, wave.progress(), wave.pattern, wave.windSeed);
+        return fog.dial(wave.activeTicks);
+    }
+
+    @Test void extendingTheDialPreservesItsPositionIndependentlyOfWeather() {
+        config.clearSeconds = config.whiteoutSeconds = 720;
+        for (Phase phase : new Phase[]{Phase.CLEAR, Phase.WHITEOUT}) {
+            weather.enter(phase, config);
+            weather.setSecondsLeft(360);
+            float start = phase.ordinal() * 0.25f;
+            float strength = weather.strength();
+            assertEquals(start + 0.125f, dial(weather));
+            weather.setSecondsLeft(1440);
+            assertEquals(start + 0.125f, dial(weather));
+            for (int i = 0; i < 720 * 20; i++) weather.tick(config, true);
+            assertEquals(start + 0.1875f, dial(weather));
+            weather.setSecondsLeft(86400);
+            var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow();
+            var copy = Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow();
+            assertEquals(start + 0.1875f, dial(copy));
+            copy.setSecondsLeft(43200);
+            assertEquals(start + 0.21875f, dial(copy));
+            assertEquals(strength, copy.strength());
+            copy.setSecondsLeft(1);
+            for (int i = 0; i < 20; i++) copy.tick(config, true);
+            assertEquals(start + 0.25f, dial(copy));
+        }
     }
 
     @Test void transitionsKeepTheirPositionAcrossExtensionsReloadsAndRestarts() {
@@ -123,6 +175,8 @@ class WeatherTest {
             assertTrue(strength >= 0.825f && strength <= 1);
             weather.setSecondsLeft(seconds + 1);
             assertEquals(strength, weather.strength());
+            var saved = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow();
+            assertEquals(strength, Weather.CODEC.parse(JsonOps.INSTANCE, saved).getOrThrow().strength());
             while (weather.remaining > 1) weather.tick(config, true);
             assertEquals(1, weather.strength());
             assertTrue(weather.tick(config, true));
@@ -182,6 +236,10 @@ class WeatherTest {
         assertTrue(weather.tick(config, true));
         assertEquals(1, weather.progress());
         for (int i = 0; i < 1200; i++) weather.tick(config, true);
+        assertEquals(0.5f, weather.progress());
+        float before = dial(weather);
+        weather.setSecondsLeft(86400);
+        assertEquals(before, dial(weather));
         assertEquals(0.5f, weather.progress());
         var json = Weather.CODEC.encodeStart(JsonOps.INSTANCE, weather).getOrThrow().getAsJsonObject();
         var copy = Weather.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();

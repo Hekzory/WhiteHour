@@ -3,6 +3,7 @@ package dev.hekzory.whitehour;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
@@ -25,6 +26,7 @@ public final class NameVisibility {
                 builder -> builder.syncWith(ByteBufCodecs.BOOL, AttachmentSyncPredicate.allButTarget()));
         // A new player entity can briefly reveal its position before the next five-tick check.
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, player, alive) -> Exposure.update(player, 0));
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, from, to) -> Exposure.update(player, 0));
     }
 
     static void update(ServerPlayer target, float exposure) {

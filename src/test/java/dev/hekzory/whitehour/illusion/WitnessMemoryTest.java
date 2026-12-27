@@ -25,16 +25,33 @@ class WitnessMemoryTest {
         seen.remember(tick + 12, actor, GATE_POS.add(1, 0, 0), STEP, true);
     }
 
+    private List<ActionMemory.Beat> choose(int now, ActionMemory personal, boolean preferWitness) {
+        var result = new java.util.ArrayList<ActionMemory.Beat>();
+        seen.replay(now, personal, preferWitness, result::addAll);
+        return result;
+    }
+
+    @Test void failedPlacementSpendsNeitherThePhraseNorTheWitnessCooldown() {
+        gateAndStep(10, 2);
+        seen.remember(85, 8, GATE_POS, ARROW, false);
+        seen.remember(90, 8, GATE_POS, STEP, true);
+        assertEquals(ActionMemory.Replay.BLOCKED, seen.replay(300, own, true, beats -> false));
+        assertEquals(ARROW, choose(301, own, true).getFirst().sound());
+        assertTrue(choose(2700, own, true).isEmpty());
+        assertEquals(GATE, choose(2701, own, true).getFirst().sound());
+        assertTrue(choose(5200, own, true).isEmpty());
+    }
+
     @Test void simultaneousPerformersCannotSpliceTheirActionsTogether() {
         seen.remember(10, 4, GATE_POS, GATE, false);
         seen.remember(12, 9, GATE_POS, ARROW, false);
         seen.remember(16, 9, GATE_POS, STEP, true);
         seen.remember(19, 4, GATE_POS.add(2, 0, 0), STEP, true);
-        assertTrue(seen.choose(218, own, true).isEmpty());
+        assertTrue(choose(218, own, true).isEmpty());
         assertEquals(List.of(
                 new ActionMemory.Beat(0, Vec3.ZERO, GATE, false),
-                new ActionMemory.Beat(9, new Vec3(2, 0, 0), STEP, true)), seen.choose(219, own, false));
-        assertTrue(seen.choose(3000, own, false).isEmpty());
+                new ActionMemory.Beat(9, new Vec3(2, 0, 0), STEP, true)), choose(219, own, false));
+        assertTrue(choose(3000, own, false).isEmpty());
     }
 
     @Test void walkingCannotStartAPhraseAndPerformerIsReleasedAfterAPause() {
@@ -45,7 +62,7 @@ class WitnessMemoryTest {
         seen.advance(71);
         assertFalse(seen.collecting());
         gateAndStep(80, 8);
-        assertEquals(GATE, seen.choose(300, own, true).getFirst().sound());
+        assertEquals(GATE, choose(300, own, true).getFirst().sound());
     }
 
     @Test void onlyWitnessedPhrasesHaveAnExtraTwoMinuteCooldown() {
@@ -53,28 +70,28 @@ class WitnessMemoryTest {
         gateAndStep(85, 8);
         own.remember(85, GATE_POS, ARROW, false);
         own.remember(90, GATE_POS, STEP, true);
-        assertEquals(GATE, seen.choose(300, own, true).getFirst().sound());
-        assertEquals(ARROW, seen.choose(301, own, true).getFirst().sound());
-        assertTrue(seen.choose(2699, own, false).isEmpty());
-        assertEquals(GATE, seen.choose(2700, own, true).getFirst().sound());
+        assertEquals(GATE, choose(300, own, true).getFirst().sound());
+        assertEquals(ARROW, choose(301, own, true).getFirst().sound());
+        assertTrue(choose(2699, own, false).isEmpty());
+        assertEquals(GATE, choose(2700, own, true).getFirst().sound());
     }
 
     @Test void ordinarySelectionPrefersOwnActionsAndCanFallBackToAWitnessedPhrase() {
         own.remember(1, GATE_POS, ARROW, false);
         own.remember(2, GATE_POS, STEP, true);
         gateAndStep(10, 2);
-        assertEquals(ARROW, seen.choose(300, own, false).getFirst().sound());
-        assertEquals(GATE, seen.choose(301, own, false).getFirst().sound());
+        assertEquals(ARROW, choose(300, own, false).getFirst().sound());
+        assertEquals(GATE, choose(301, own, false).getFirst().sound());
     }
 
     @Test void staleAndClearedHistoryCannotBeReplayed() {
         gateAndStep(1, 1);
-        assertTrue(seen.choose(6001, own, true).isEmpty());
+        assertTrue(choose(6001, own, true).isEmpty());
         gateAndStep(6100, 2);
         seen.advance(6200);
         gateAndStep(6210, 3);
         seen.clear();
         assertFalse(seen.collecting());
-        assertTrue(seen.choose(6500, own, true).isEmpty());
+        assertTrue(choose(6500, own, true).isEmpty());
     }
 }

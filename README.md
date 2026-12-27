@@ -18,7 +18,8 @@ Their tooltips follow your key bindings.
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
   by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.
   Empty servers pause the cycle. Sleeping and daylight commands leave it alone.
-* Listen for three spaced strikes from a nearby village bell. The light turns cool,
+* Listen for three spaced strikes from the nearest village bell. Each player hears
+  one bell per strike, even when several are in range. The light turns cool,
   the first bank travels inland from low ground and the wind falls quiet just before the wave.
   One long strike marks the start of clearing. A short, broken chime can be an illusion.
   In the last 15 seconds of a normal warning, you may hear a horse snort, a wolf
@@ -82,6 +83,7 @@ Their tooltips follow your key bindings.
   within reach to read the same information as a manual inspection. The server checks
   your line of sight. Reading the tooltip does not activate the instrument.
   While Jade shows the reading, inspecting that block skips the duplicate text.
+  Other readings move out of the tooltip's way when space allows.
   Inspecting a charged lantern still reveals the edge of its field.
 * On exposed ground, disorientation builds over about four minutes. Take shelter to
   recover. Both buildup and recovery pause while you wait to respawn.
@@ -189,8 +191,9 @@ still require a valid file.
 
 Reloading the dimension list updates loaded lanterns. A supported lantern keeps its
 charge deadline while its dimension is disabled. New phase lengths apply at the next
-start of each phase. Extending a warning or retreat with `/whitehour time` stretches
-the remaining transition from its current strength.
+start of each phase. Extending a phase with `/whitehour time` slows the clock needle
+for the rest of that sector. Warnings and retreats continue from their current strength.
+Use full dimension IDs such as `minecraft:overworld`. An empty list disables the mist everywhere.
 
 | File | Options |
 | --- | --- |
@@ -228,7 +231,9 @@ The same rules apply in single-player through the integrated server.
 
 **Upgrading**
 
-Update the server and all clients together. Alpha.19 adds a packet
+Update the server and all clients together. Alpha.21 sends each player their ward
+protection and clock progress, and adds a packet for the lantern boundary.
+Existing saves keep their phase and time remaining. Alpha.19 adds a packet
 for instrument readings. Fabric checks versions before joining and may label an
 older installation as missing. Alpha.13
 adds a packet for the handheld gauge. Existing standing lanterns retain their charge
@@ -268,6 +273,8 @@ Try these commands in a disposable world. A test cue requires exposed ground dur
 Walking figures can follow slopes, slabs and stairs. The invisible passerby needs
 level ground for its trail. Use `/whitehour integrations` for the server settings.
 Extending a dense wave with `/whitehour time` preserves its current buildup.
+`/tick freeze` pauses the wave, charging and disorientation. `/tick step` advances them
+with the world.
 
 ```text
 /whitehour status
@@ -339,8 +346,9 @@ shows Jade's standard block tooltip. The report enlarges the tooltip area for re
 and counts changed pixels across the full frame.
 
 First-person views pair the lantern with the gauge and clock. An extra untimed
-frame shows the offhand gauge reading before the hands swap. Eight more untimed
-views cover the clock countdown, a warning during that reading, a standalone
+frame shows the offhand gauge reading before the hands swap. Nine more untimed
+views cover the clock countdown, an offhand clock beside a left-aligned Jade
+tooltip, a warning during a clock reading, a standalone
 warning, both placed instruments with the Jade overlay hidden, and the inventory
 tooltips for all three items. The capture mod uses the server's inspection replies
 and phase changes, samples fixed countdown values, and opens a client-only chest
@@ -368,7 +376,7 @@ The waterfront comparison pairs open water with
 a daytime view under a cliff during the warning, when low mist is strongest.
 Only the first view in each stack contributes timings.
 
-After those 40 captures, the harness samples 14 routes at six stops each, including
+After those 41 captures, the harness samples 14 routes at six stops each, including
 a boat under a bridge, an approaching bank, door and window views and an uphill
 encounter. At noon it tilts from a snowy clearing to the sky and climbs from
 Y 96 to Y 128 to show the top of the bank against the horizon.
@@ -376,13 +384,15 @@ The capture mod moves the camera independently of the player along the cliff,
 shore turn, dew, tree line, windows, snow and uphill encounter routes. Each
 stop checks the rendered view and clock before saving. The warning sequence
 keeps one observer while the server advances the phase. Ward, shelter, boat
-and altitude checks still move the player at every stop.
+and altitude checks still move the player at every stop. The boat shots wait for
+the rider and hull to settle on the water. For the boat and hearth shots the capture
+mod replays particle emissions with fixed seeds and ages.
 A tree line comes into view beneath a tower as the camera approaches from
 74 blocks away. A separate six-frame dive crosses the crest twice in consecutive
 renders to catch stale terrain lists. A continuous road shot adds 61 frames with the wind frozen. The
 camera moves four blocks forward, four sideways and turns 30 degrees. Play it
 at 20 fps in the report or compare seven checkpoints in the PR. Each revision
-contributes 191 frames in total. The strips show both
+contributes 192 frames in total. The strips show both
 revisions and the pixel difference. Play or scrub each sequence in the HTML report.
 The brightness jump measures the change in mean luminance between stops. Motion
 mismatch counts pixels where the signed luminance difference between revisions

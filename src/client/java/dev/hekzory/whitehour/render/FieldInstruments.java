@@ -4,7 +4,6 @@ import com.mojang.serialization.MapCodec;
 import dev.hekzory.whitehour.GaugePulse;
 import dev.hekzory.whitehour.InstrumentReadings;
 import dev.hekzory.whitehour.MistPattern;
-import dev.hekzory.whitehour.Phase;
 import dev.hekzory.whitehour.WhiteHour;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.world.WardLanternItem;
@@ -117,14 +116,13 @@ public final class FieldInstruments {
 
         boolean measuring = WardSystem.surveying(player);
         if (pulseTicks > 0) pulseTicks = measuring ? pulseTicks - 1 : 0;
-        boolean inside = (carries || measuring) && ClientFog.nearLight(player.getBoundingBox().getCenter());
+        var fog = ClientFog.current();
+        boolean inside = fog != null && fog.warded();
         flare = carries && inside != warded ? 1 : flare * 0.8f;
         warded = inside;
-        var fog = ClientFog.current();
         float target = 0;
-        if (measuring && !inside && !ClientFog.sheltered()) {
-            target = fog != null && fog.phase() == Phase.WHITEOUT ? ClientFog.exposure()
-                    : ClientFog.strength() * InstrumentReadings.density(player.getY(), ClientFog.ceiling(), ClientFog.denseBelow());
+        if (measuring && fog != null) {
+            target = fog.gauge(player.getY(), ClientFog.strength());
             if (ClientFog.pattern() == MistPattern.WINDY) target *= 0.95f + 0.05f * (float) Math.sin(player.tickCount * 0.24);
         }
         lastGauge = gauge;
@@ -138,6 +136,7 @@ public final class FieldInstruments {
         boolean clock = player.isHolding(InstrumentGrip::clock);
         if (clock && fog != null && fog.phaseTicks() > 0 && player.isAlive() && !player.isSpectator()
                 && ClientFog.sounds() && ClientFog.volume() > 0) {
+            if (!level.tickRateManager().runsNormally()) return;
             if (previousRemaining > 10 && remaining <= 10 && remaining > 0) {
                 sound(client, CLICK, 1, 0.64f);
             } else if (!ClientFog.clockTicking()) {

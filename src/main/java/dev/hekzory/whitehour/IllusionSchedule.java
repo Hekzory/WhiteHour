@@ -98,26 +98,41 @@ final class IllusionSchedule {
         if (confusion >= 0.60f && config.silhouettes && soundsSinceFigure > 0
                 && (soundsSinceFigure >= 3 || random.nextInt(3) == 0)) {
             var figures = new ArrayList<String>();
-            var landmarks = survey.around(true);
-            for (String cue : IllusionCue.VISUAL) add(figures, cue, now, landmarks);
+            Set<IllusionSite> landmarks = null;
+            for (String cue : IllusionCue.VISUAL) {
+                if (!available(cue, now)) continue;
+                if (cue.equals("watcher") || cue.equals("waiting")) {
+                    if (landmarks == null) landmarks = survey.around(true);
+                    add(figures, cue, landmarks);
+                } else figures.add(cue);
+            }
             if (!figures.isEmpty()) return figures.get(random.nextInt(figures.size()));
         }
         var sounds = new ArrayList<String>();
-        var nearby = survey.around(false);
-        add(sounds, "rustle", now, nearby);
+        // Below 40% disorientation only a rustle depends on the surroundings.
+        Set<IllusionSite> nearby = null;
+        if (available("rustle", now)) {
+            nearby = survey.around(false);
+            add(sounds, "rustle", nearby);
+        }
         if (canEcho && available("footsteps", now)) sounds.add("footsteps");
         if (confusion >= 0.40f) {
             for (String cue : SOUNDS) {
-                if (cue.equals("presence") && confusion < 0.80f) continue;
-                add(sounds, cue, now, nearby);
+                if (!available(cue, now) || (cue.equals("presence") && confusion < 0.80f)) continue;
+                switch (cue) {
+                    case "bell", "silence", "memory" -> sounds.add(cue);
+                    default -> {
+                        if (nearby == null) nearby = survey.around(false);
+                        add(sounds, cue, nearby);
+                    }
+                }
             }
         }
         // At low disorientation there may be no new sound ready yet.
         return sounds.isEmpty() ? "silence" : sounds.get(random.nextInt(sounds.size()));
     }
 
-    private void add(List<String> pool, String cue, long now, Set<IllusionSite> sites) {
-        if (!available(cue, now)) return;
+    private static void add(List<String> pool, String cue, Set<IllusionSite> sites) {
         int weight = IllusionSite.weight(cue, sites);
         for (int i = 0; i < weight; i++) pool.add(cue);
     }

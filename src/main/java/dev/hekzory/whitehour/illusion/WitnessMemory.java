@@ -1,6 +1,8 @@
 package dev.hekzory.whitehour.illusion;
 
+import dev.hekzory.whitehour.illusion.ActionMemory.Replay;
 import java.util.List;
+import java.util.function.Predicate;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.phys.Vec3;
 
@@ -31,15 +33,15 @@ final class WitnessMemory {
         performer = observed.collecting() ? entityId : 0;
     }
 
-    List<ActionMemory.Beat> choose(int now, ActionMemory own, boolean preferWitness) {
-        if (now < readyAt) return own.take(now);
+    Replay replay(int now, ActionMemory own, boolean preferWitness, Predicate<List<ActionMemory.Beat>> queue) {
+        if (now < readyAt) return own.replay(now, queue);
         if (!preferWitness) {
-            var personal = own.take(now);
-            if (!personal.isEmpty()) return personal;
+            Replay personal = own.replay(now, queue);
+            if (personal != Replay.EMPTY) return personal;
         }
-        var beats = observed.take(now);
-        if (beats.isEmpty()) return preferWitness ? own.take(now) : List.of();
-        readyAt = now + COOLDOWN;
-        return beats;
+        Replay result = observed.replay(now, queue);
+        if (result == Replay.QUEUED) readyAt = now + COOLDOWN;
+        if (result == Replay.EMPTY && preferWitness) return own.replay(now, queue);
+        return result;
     }
 }

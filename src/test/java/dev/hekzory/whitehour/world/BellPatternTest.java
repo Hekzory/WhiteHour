@@ -1,10 +1,29 @@
 package dev.hekzory.whitehour.world;
 
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class BellPatternTest {
+    @Test
+    void eachListenerGetsOnlyTheNearestAudibleBell() {
+        var west = new BlockPos(-5, 64, 0);
+        var east = new BlockPos(5, 64, 0);
+        var bells = List.of(east, west);
+        var middle = new Vec3(0.5, 64.5, 0.5);
+        assertEquals(west, BellPattern.nearest(bells, middle.add(-4, 0, 0)));
+        assertEquals(east, BellPattern.nearest(bells, middle.add(4, 0, 0)));
+        assertEquals(west, BellPattern.nearest(bells, middle));
+        assertEquals(west, BellPattern.nearest(bells.reversed(), middle));
+        assertEquals(east, BellPattern.nearest(List.of(east), middle));
+        assertNull(BellPattern.nearest(List.of(), middle));
+        assertNull(BellPattern.nearest(bells, Vec3.atCenterOf(east).add(0, 32, 0)));
+        assertEquals(east, BellPattern.nearest(bells, Vec3.atCenterOf(east).add(0, 31.99, 0)));
+    }
+
     @Test
     void threeWarningStrokesButOnlyOneAllClear() {
         BellPattern chimes = new BellPattern();

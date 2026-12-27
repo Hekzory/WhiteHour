@@ -55,7 +55,7 @@ final class Exposure {
         float strength = enabled ? weather.strength() : 0;
         boolean alive = player.isAlive();
         boolean low = alive && strength > 0 && player.getY() < ceiling();
-        boolean shelter = low && WardSystem.sheltered(player, inspect);
+        boolean shelter = low && WardSystem.sheltered(player, inspect || changedLevel);
         boolean ward = low && WardSystem.warded(player);
         float density = low && !shelter && !ward ? weather.density(player.getY()) : 0;
         float danger = weather.phase == Phase.WHITEOUT ? density * strength : 0;
@@ -72,25 +72,32 @@ final class Exposure {
         Vec3 eye = enabled && strength == 0 && WardSystem.surveying(player) ? player.getEyePosition() : null;
         boolean moved = eye != null && !eye.equals(SURVEY_EYES.put(id, eye));
         if (eye == null) SURVEY_EYES.remove(id);
-        boolean refreshLights = changedLevel || moved || activeTicks() % 20 == 0
+        boolean refreshLights = inspect || changedLevel || moved || activeTicks() % 20 == 0
                 || previous.phase() != weather.phase || (previous.strength() > 0) != (strength > 0)
                 || (previous.exposure() > 0) != (danger > 0);
         var lights = strength == 0 && eye == null ? List.<BlockPos>of()
                 : refreshLights ? WardSystem.lanterns(player) : previous.lanterns();
+        // In clear weather only the gauge needs protection, on the same cadence as its contour.
+        boolean warded = eye == null ? ward : refreshLights ? WardSystem.warded(player) : previous.warded();
         var value = new FogSnapshot(dimension, ceiling(), denseBelow(), config.visibilityBlocks, strength, danger,
-                (float) state.confusion(), shelter, config.obscureXaeroMaps && danger > 0,
+                (float) state.confusion(), shelter, warded, config.obscureXaeroMaps && danger > 0,
                 config.lanternRadius, lights, low && !ward ? WardSystem.opening(player) : null,
                 // The deadline stays constant between ordinary snapshots, including during clear weather.
                 enabled ? player.level().getGameTime() + weather.remaining : 0, enabled ? weather.duration : 0,
-                enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress() : 0,
+                enabled ? weather.transitionStart : 0, enabled ? weather.phase : Phase.CLEAR, enabled ? weather.progress() : 0,
                 weather.pattern, weather.windSeed);
-        if (!value.equals(previous) || activeTicks() % 100 == 0) {
+        if (!value.equals(previous) || (elapsed > 0 && activeTicks() % 100 == 0)) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return null;
             ServerPlayNetworking.send(player, value);
             SENT.put(id, value);
         }
         if (changedLevel || weather.phase != Phase.WHITEOUT || !alive) SCHEDULES.remove(id);
         return value;
+    }
+
+    static void refreshFrozen(ServerPlayer player) {
+        // Bypass time-based caches without ticking or resetting an encounter.
+        sample(player, 0, true);
     }
 
     static void update(ServerPlayer player, int elapsed) {

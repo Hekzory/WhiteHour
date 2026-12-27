@@ -25,7 +25,8 @@ SCENES = {
 
 # Extra untimed views share their parent scene's sheet and pixel counts.
 UI_STILLS = {
-    "hands_clock": {"clock_reading": "Clock reading", "clock_warning": "Clock warning"},
+    "hands_clock": {"clock_reading": "Clock reading", "clock_warning": "Clock warning",
+                    "compact_reading": "Offhand clock and Jade"},
     "hands_gauge": {"post_reading": "Mist Gauge reading"},
     "ward": {"lantern_reading": "Ward Lantern reading"},
     "ui": {"clock_tooltip": "Clock tooltip", "gauge_tooltip": "Mist Gauge tooltip",
@@ -422,6 +423,10 @@ def generate(folder):
     has_motion = any((folder / side / f"{route}_{i}.png").exists()
                      for route in ROUTES for side in ("base", "head") for i in range(frame_count(route)))
     ui_stills = UI_STILLS if has_ui else {}
+    if has_ui and not any((folder / side / "compact_reading.png").exists() for side in ("base", "head")):
+        # The first HUD captures predate the combined Jade view.
+        ui_stills = {scene: {k: v for k, v in views.items() if k != "compact_reading"}
+                     for scene, views in UI_STILLS.items()}
     routes = ROUTES if has_motion else {}
     changes = {}
     stats = {}

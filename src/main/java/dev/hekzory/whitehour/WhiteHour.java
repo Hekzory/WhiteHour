@@ -50,8 +50,14 @@ public final class WhiteHour implements ModInitializer {
     }
 
     private static void tick(MinecraftServer server) {
+        // Fabric still calls this hook while frozen. Vanilla runs game elements on each /tick step.
         if (weather == null) return;
         var players = server.getPlayerList().getPlayers();
+        if (!server.tickRateManager().runsNormally()) {
+            // Players can still walk into shelter and change blocks while the world is frozen.
+            if (server.getTickCount() % 5 == 0) players.forEach(Exposure::refreshFrozen);
+            return;
+        }
         boolean changed = weather.tick(config, !players.isEmpty());
         WardSystem.tick(server);
         int elapsed = activeTicks() % 5 == 0 ? 5 : 0;

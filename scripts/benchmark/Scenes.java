@@ -34,14 +34,15 @@ import net.minecraft.world.phys.BlockHitResult;
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
 public final class Scenes {
     private static final String[] NAMES = {"menu", "ui", "fog", "event", "wisp", "passerby", "echo",
-            "jade_gauge", "post_reading", "jade_lantern", "lantern_reading", "hands_gauge", "hands_reading",
+            "jade_gauge", "post_reading", "jade_lantern", "lantern_reading", "compact_reading",
+            "hands_gauge", "hands_reading",
             "hands_clock", "clock_reading", "clock_warning", "clock_tooltip", "gauge_tooltip", "lantern_tooltip",
             "lantern_front", "lantern_side",
             "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
             "mist_warning", "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
             "companion_signal", "companion_safe", "shore"};
     private static final Set<String> HUD = Set.of("hands_reading", "post_reading", "lantern_reading",
-            "clock_reading", "clock_warning", "mist_warning");
+            "compact_reading", "clock_reading", "clock_warning", "mist_warning");
     private static final Set<String> STILLS = Set.of(
             "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2",
             "companion_signal", "companion_safe", "shore");
@@ -172,6 +173,10 @@ public final class Scenes {
         return scene < NAMES.length && (NAMES[scene].equals("post_reading") || NAMES[scene].equals("lantern_reading"));
     }
 
+    static boolean besideJade() {
+        return scene < NAMES.length && NAMES[scene].equals("compact_reading");
+    }
+
     public static boolean warning() {
         return scene < NAMES.length && NAMES[scene].endsWith("_warning");
     }
@@ -191,6 +196,16 @@ public final class Scenes {
         if (HUD.contains(name)) {
             if (name.equals("mist_warning") && (!game.player.blockPosition().equals(new BlockPos(72, 71, 3))
                     || Math.abs(ClientFog.strength() - 0.4875f) > 0.0005f)) return false;
+            if (besideJade()) {
+                if (!JadeCapture.rendered("jade_lantern")) return false;
+                if (readingTick < 0) {
+                    var item = game.player.getOffhandItem().getItem();
+                    if (!BuiltInRegistries.ITEM.getKey(item).toString().equals("whitehour:mist_clock")) return false;
+                    game.gameMode.useItem(game.player, InteractionHand.OFF_HAND);
+                    readingTick = game.player.tickCount + 20;
+                    return false;
+                }
+            }
             if (LEGACY_HUD) return true;
             if (checkClock) {
                 // A forced phase can correct its deadline on the next server tick.
@@ -299,6 +314,7 @@ public final class Scenes {
                         (BlockHitResult) game.hitResult);
                 readingTick = game.player.tickCount + 8;
             }
+            case "compact_reading" -> readingTick = -1;
             case "hands_reading", "clock_reading" -> {
                 boolean gauge = NAMES[scene].equals("hands_reading");
                 game.gameMode.useItem(game.player, gauge ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);

@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.illusion;
 
 import dev.hekzory.whitehour.client.ClientFog;
+import java.util.List;
 import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -135,11 +136,14 @@ public final class ActionRecorder {
     }
 
     static void replay(LocalPlayer player, RandomSource random, IllusionStats.Attempt event) {
-        var beats = nearby.choose(clock, memory, random.nextInt(4) == 0);
-        if (beats.isEmpty()) {
-            event.finish(IllusionStats.Outcome.NO_MEMORY);
-            return;
-        }
+        var result = nearby.replay(clock, memory, random.nextInt(4) == 0,
+                beats -> queue(player, random, event, beats));
+        if (result == ActionMemory.Replay.EMPTY) event.finish(IllusionStats.Outcome.NO_MEMORY);
+        if (result == ActionMemory.Replay.BLOCKED) event.reject(IllusionStats.Outcome.TERRAIN);
+    }
+
+    private static boolean queue(LocalPlayer player, RandomSource random, IllusionStats.Attempt event,
+                                 List<ActionMemory.Beat> beats) {
         double extent = 1;
         for (var beat : beats) extent = Math.max(extent, beat.offset().length());
         // Retain the path but keep the entire phrase in earshot and away from the listener.
@@ -160,9 +164,9 @@ public final class ActionRecorder {
                 var beat = beats.get(i);
                 Illusions.cue(5 + beat.delay(), points[i], beat.sound(), beat.step() ? 0.41f : 0.56f, 0.91f);
             }
-            return;
+            return true;
         }
-        event.reject(IllusionStats.Outcome.TERRAIN);
+        return false;
     }
 
     private static Vec3 place(Level level, Vec3 point, ActionMemory.Beat beat, IllusionStats.Attempt event) {

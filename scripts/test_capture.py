@@ -5,6 +5,7 @@ from io import StringIO
 from unittest.mock import MagicMock, Mock, call, patch
 
 import benchmark
+import motion
 from smoke import Commands
 
 
@@ -53,6 +54,24 @@ class CommandTests(unittest.TestCase):
 
 
 class MarkerTests(unittest.TestCase):
+    @patch("motion.request")
+    def test_boat_poses_follow_distinct_mounted_hulls_at_rest(self, request):
+        check, shot = Mock(), Mock()
+        motion.capture(None, check, shot, Mock())
+        commands = [item.args[0] for item in check.call_args_list]
+        poses = [item.kwargs for item in request.call_args_list if item.kwargs.get("boat")]
+        self.assertEqual(len(poses), 6)
+        self.assertEqual(commands.count("ride Capture dismount"), len(poses))
+        for i, pose in enumerate(poses):
+            self.assertEqual(pose["name"], f"boat_{i}")
+            self.assertEqual(pose["y"], 70)
+            self.assertAlmostEqual(pose["hullY"], 69.523264, places=5)
+            summon = 'summon spruce_boat {x} {hullY} {z} {{Tags:["skiff{index}"]}}'.format(index=i, **pose)
+            mount = f"ride Capture mount @e[tag=skiff{i},limit=1]"
+            self.assertLess(commands.index(summon), commands.index(mount))
+            shot.assert_any_call(pose["name"])
+            shot.assert_any_call(f"hearth_{i}")
+
     @patch("benchmark.time.sleep")
     def test_marker_polling_and_client_exit(self, sleep):
         client, marker = Mock(), Mock()

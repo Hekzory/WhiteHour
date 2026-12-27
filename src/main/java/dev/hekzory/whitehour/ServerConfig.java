@@ -41,8 +41,14 @@ public final class ServerConfig {
         range("preparationSeconds", preparationSeconds, 0, 86400);
         range("doorGraceSeconds", doorGraceSeconds, 0, 60);
         range("penetrationDepth", penetrationDepth, 1, 24);
-        if (dimensions == null || dimensions.stream().anyMatch(s -> s == null || Identifier.tryParse(s) == null || !s.contains(":"))) {
-            throw new IllegalArgumentException("Expected namespaced dimension IDs");
+        if (dimensions == null) throw new IllegalArgumentException("dimensions must be a list of dimension IDs");
+        for (int i = 0; i < dimensions.size(); i++) {
+            String name = dimensions.get(i);
+            Identifier id = name == null ? null : Identifier.tryParse(name);
+            // Identifier accepts implicit namespaces, but enabled() compares the full saved string.
+            if (id == null || id.getPath().isEmpty() || !name.equals(id.toString())) {
+                throw new IllegalArgumentException("dimensions[" + i + "] must be a full namespace:path ID");
+            }
         }
     }
 

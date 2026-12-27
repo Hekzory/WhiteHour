@@ -61,17 +61,22 @@ record TrailProfile(Vec3 middle, Vec3 travel, double[] edges, double[] heights) 
     Vec3 at(double progress) {
         if (heights.length == 0) return middle;
         Vec3 point = middle.add(travel.scale(progress - 0.5));
-        double y = heights[0];
-        // Lift before crossing a riser, lower after leaving it. Keep the movement
-        // continuous across treads without blending any vertical gaps in the path.
+        int left = 0;
+        while (left + 1 < heights.length && edges[left + 1] <= progress) left++;
+        int right = left + 1;
+        double y = heights[left], top = y;
+        // Expand outwards from the current tread. Each height is lifted only
+        // once, even if both sides of a narrow dip are within one stride.
         double reach = 0.42 / travel.length();
-        for (int i = 1; i < heights.length; i++) {
-            double rise = heights[i] - heights[i - 1];
-            if (rise == 0) continue;
-            double begin = rise > 0 ? Math.max(0, edges[i] - reach) : edges[i];
-            double end = rise > 0 ? edges[i] : Math.min(1, edges[i] + reach);
-            double t = Math.clamp((progress - begin) / (end - begin), 0, 1);
-            y += rise * t * t * (3 - 2 * t);
+        while (true) {
+            double behind = left == 0 ? 1 : (progress - edges[left]) / Math.min(reach, 1 - edges[left]);
+            double ahead = right == heights.length ? 1 : (edges[right] - progress) / Math.min(reach, edges[right]);
+            double t = 1 - Math.min(behind, ahead);
+            if (t <= 0) break;
+            double height = behind < ahead ? heights[--left] : heights[right++];
+            if (height <= top) continue;
+            y += (height - top) * t * t * (3 - 2 * t);
+            top = height;
         }
         return new Vec3(point.x, y, point.z);
     }

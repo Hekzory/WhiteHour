@@ -19,7 +19,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** A use in the air checks the player's position. Block placement stays available during the reading. */
 final class GaugePostItem extends BlockItem {
-    private final Map<ServerPlayer, Long> nextSurvey = new WeakHashMap<>();
+    private final Map<ServerPlayer, Integer> lastSurvey = new WeakHashMap<>();
 
     GaugePostItem(Block block, Properties properties) {
         super(block, properties);
@@ -28,9 +28,14 @@ final class GaugePostItem extends BlockItem {
     @Override
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
         if (player.isSpectator()) return InteractionResult.PASS;
-        if (player instanceof ServerPlayer server && WhiteHour.activeTicks() >= nextSurvey.getOrDefault(server, 0L)) {
-            nextSurvey.put(server, WhiteHour.activeTicks() + 20);
-            survey(server, hand);
+        if (player instanceof ServerPlayer server) {
+            // Throttle requests even when /tick freeze stops the weather clock.
+            int tick = server.level().getServer().getTickCount();
+            Integer previous = lastSurvey.get(server);
+            if (previous == null || tick - previous >= 20) {
+                lastSurvey.put(server, tick);
+                survey(server, hand);
+            }
         }
         return InteractionResult.SUCCESS;
     }

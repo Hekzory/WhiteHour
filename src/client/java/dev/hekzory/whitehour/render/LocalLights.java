@@ -1,5 +1,6 @@
 package dev.hekzory.whitehour.render;
 
+import dev.hekzory.whitehour.Phase;
 import dev.hekzory.whitehour.WhiteHour;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.illusion.Illusions;
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -43,7 +45,22 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
     private static ClientLevel world;
     private static Vec3 origin;
     private static long scanned;
+    private static Sources scannedSources;
     private static List<BlockPos> candidates = List.of();
+
+    enum Sources implements Predicate<BlockState> {
+        MIST, DEW;
+
+        static Sources forWave(WaveMotion wave) {
+            // Keep all emitters while any interpolated frame can still contain mist.
+            return wave.phase() == Phase.CLEAR && wave.fromStrength() == 0 && wave.strength() == 0 ? DEW : MIST;
+        }
+
+        @Override public boolean test(BlockState state) {
+            // Only placed ward lanterns can catch the glint in valley.fsh, even before charging.
+            return this == DEW ? state.is(WARD) : source(state);
+        }
+    }
 
     private LocalLights(Vec3 center, float radius, float red, float green, float blue, float intensity) {
         this(center, center, radius, red, green, blue, intensity, Vec3.ZERO, 0, 0);
@@ -62,27 +79,31 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         return ColdPane.capture(level, eye, candidates);
     }
 
-    static List<LocalLights> capture(ClientLevel level, Vec3 eye) {
+    static List<LocalLights> capture(ClientLevel level, Vec3 eye, Sources sources) {
         long tick = level.getGameTime();
-        if (world != level || tick < scanned || tick - scanned >= 6 || origin.distanceToSqr(eye) > 9) {
+        if (world != level || scannedSources != sources || tick < scanned || tick - scanned >= 6
+                || origin.distanceToSqr(eye) > 9) {
             world = level;
             origin = eye;
             scanned = tick;
-            candidates = find(level, eye);
+            scannedSources = sources;
+            candidates = find(level, eye, sources);
         }
+        if (sources == Sources.DEW && candidates.isEmpty()) return List.of();
         // Check the actual state and line of sight every tick, including after a door closes.
         List<LocalLights> visible = new ArrayList<>(LIMIT);
-        carried(level, eye, visible);
+        if (sources == Sources.MIST) carried(level, eye, visible);
         for (BlockPos pos : candidates) {
             if (visible.size() == LIMIT) break;
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk == null) continue;
             BlockState state = chunk.getBlockState(pos);
-            if (!source(state)) continue;
+            if (!sources.test(state)) continue;
             LocalLights light = state.getLightEmission() > 0
                     ? flame(pos, state) : window(level, eye, pos, state, visible);
             if (light != null && WardSystem.reaches(level, pos, eye)) visible.add(light);
         }
+        if (sources == Sources.DEW) return List.copyOf(visible);
         // The private glimmer never displaces a real light or emits the two-pulse signal.
         var glow = Illusions.light(level, eye, visible.size() < LIMIT);
         if (glow != null && glow.gain() > 0) {
@@ -136,8 +157,8 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         }
     }
 
-    private static List<BlockPos> find(ClientLevel level, Vec3 eye) {
-        var search = new Search(level, eye);
+    private static List<BlockPos> find(ClientLevel level, Vec3 eye, Sources sources) {
+        var search = new Search(level, eye, sources);
         BlockPos at = BlockPos.containing(eye);
         int x0 = at.getX() - RANGE, x1 = at.getX() + RANGE;
         int z0 = at.getZ() - RANGE, z1 = at.getZ() + RANGE;
@@ -148,7 +169,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                 if (chunk == null) continue;
                 for (int cy = y0 >> 4; cy <= y1 >> 4; cy++) {
                     var section = chunk.getSection(level.getSectionIndexFromSectionY(cy));
-                    if (section.hasOnlyAir() || !section.maybeHas(LocalLights::source)) continue;
+                    if (section.hasOnlyAir() || !section.maybeHas(sources)) continue;
                     search.scan(section, Math.max(x0, cx * 16), Math.max(y0, cy * 16), Math.max(z0, cz * 16),
                             Math.min(x1, cx * 16 + 15), Math.min(y1, cy * 16 + 15), Math.min(z1, cz * 16 + 15));
                 }
@@ -163,13 +184,15 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
     private static final class Search {
         final ClientLevel level;
         final Vec3 eye;
+        final Sources sources;
         final Comparator<BlockPos> distance;
         final PriorityQueue<BlockPos> flames, panes;
         final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-        Search(ClientLevel level, Vec3 eye) {
+        Search(ClientLevel level, Vec3 eye, Sources sources) {
             this.level = level;
             this.eye = eye;
+            this.sources = sources;
             distance = Comparator.comparingDouble(p -> p.distToCenterSqr(eye));
             // Keep glass from crowding out actual flames in large buildings.
             flames = new PriorityQueue<>(distance.reversed());
@@ -187,7 +210,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                 for (int y = y0; y <= y1; y++) {
                     for (int x = begin; x <= end; x++) {
                         BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
-                        if (!source(state)) continue;
+                        if (!sources.test(state)) continue;
                         pos.set(x, y, z);
                         if (pos.distToCenterSqr(eye) > RANGE * RANGE) continue;
                         boolean glass = state.getLightEmission() == 0;

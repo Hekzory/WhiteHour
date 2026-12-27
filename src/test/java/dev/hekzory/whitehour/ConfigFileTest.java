@@ -5,6 +5,8 @@ import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,6 +14,19 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConfigFileTest {
+    @Test void dimensionsNeedBothPartsOfTheIdentifier() {
+        var config = new ServerConfig();
+        config.dimensions = List.of();
+        assertDoesNotThrow(config::validate);
+        config.dimensions = List.of("minecraft:overworld", "addon:deep/hollow");
+        assertDoesNotThrow(config::validate);
+        for (var invalid : new String[]{"overworld", ":overworld", "minecraft:", ":", "UPPER:path", "", null}) {
+            config.dimensions = Arrays.asList("minecraft:overworld", invalid);
+            var error = assertThrows(IllegalArgumentException.class, config::validate);
+            assertTrue(error.getMessage().contains("dimensions[1]"));
+        }
+    }
+
     @Test void existingServersCanControlNamesAndMapsIndependently() {
         var gson = new Gson();
         var legacy = gson.fromJson("""

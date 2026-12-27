@@ -10,14 +10,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EntityTypes;
 
 /** Untimed player poses, stepped camera sweeps and continuous camera paths. */
 public final class Motion {
     private static final Path REQUEST = Path.of("pose.json");
     public record View(double x, double y, double z, float yaw, float pitch) {}
     private record Pose(String name, double x, double y, double z, float yaw, float pitch,
-                        boolean boat, float warning, boolean last, boolean continuous, View[] path) {}
+                        boolean boat, double hullY, float warning, boolean last, boolean continuous, View[] path) {}
     private static Pose pose;
+    private static View boatView;
     private static int frame = -1;
     private static int settled;
     private static int eyeTick;
@@ -32,7 +34,7 @@ public final class Motion {
     private Motion() {}
 
     public static View view() {
-        return frame < 0 ? null : pose.path[frame];
+        return frame < 0 ? boatView : pose.path[frame];
     }
 
     public static boolean continuous() {
@@ -62,7 +64,7 @@ public final class Motion {
         if (System.nanoTime() - requested > 60_000_000_000L) {
             throw new IllegalStateException("Could not reach " + pose.name + " frame " + frame
                     + " at " + (p == null ? "no player" : p.position() + ", yaw " + p.getYRot()
-                    + ", pitch " + p.getXRot() + ", passenger " + p.isPassenger()) + ", camera " + view()
+                    + ", pitch " + p.getXRot() + ", vehicle " + p.getVehicle()) + ", camera " + view()
                     + ", strength " + ClientFog.strength() + ", warning " + ClientFog.warningProgress());
         }
         if (p == null || game.level == null || game.gui.screen() != null) return;
@@ -71,7 +73,7 @@ public final class Motion {
             return;
         }
         if (Math.abs(p.getX() - pose.x) > 0.06 || Math.abs(p.getZ() - pose.z) > 0.06
-                || (pose.boat ? !p.isPassenger() : Math.abs(p.getY() - pose.y) > 0.06)
+                || (pose.boat ? !aboard(game) : Math.abs(p.getY() - pose.y) > 0.06)
                 || Math.abs(Mth.wrapDegrees(p.getYRot() - pose.yaw)) > 1 || Math.abs(p.getXRot() - pose.pitch) > 1
                 || !game.levelRenderer.hasRenderedAllSections() || !environmentReady(game)) {
             settled = 0;
@@ -84,6 +86,17 @@ public final class Motion {
             if (++settled < 2) return;
         } else if (++settled < 6 || System.nanoTime() - since < 500_000_000L) return;
         if (pose.path == null) {
+            if ((pose.boat || pose.name.startsWith("hearth_")) && !CaptureEffects.ready(game, pose.name, pose.boat)) {
+                if (pose.boat) {
+                    // Keep the real seat offset but remove the remaining
+                    // sub-pixel interpolation of the floating hull.
+                    double y = pose.hullY + (p.getEyeY() - p.getVehicle().getY());
+                    boatView = new View(pose.x, y, pose.z, pose.yaw, pose.pitch);
+                }
+                return;
+            }
+            CaptureEffects.release();
+            boatView = null;
             capture(game, pose.name, true);
             return;
         }
@@ -98,6 +111,18 @@ public final class Motion {
         if (pose.name.equals("stairs")) Scenes.stageEncounter("stairs");
         settled = 0;
         frame = 0;
+    }
+
+    private static boolean aboard(Minecraft game) {
+        var p = game.player;
+        var boat = p.getVehicle();
+        if (boat == null || boat.getType() != EntityTypes.SPRUCE_BOAT || boat.getControllingPassenger() != p
+                || !boat.isInWater() || boat.position().distanceToSqr(pose.x, pose.hullY, pose.z) > 1e-8
+                || Math.abs(boat.getDeltaMovement().y) > 1e-5) return false;
+        var seat = boat.getPassengerRidingPosition(p).subtract(p.getVehicleAttachmentPoint(boat));
+        var camera = game.gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
+        return p.position().distanceToSqr(seat) < 1e-8
+                && camera.pos.distanceToSqr(seat.x, seat.y + p.getEyeHeight(), seat.z) < 1e-8;
     }
 
     private static boolean environmentReady(Minecraft game) {

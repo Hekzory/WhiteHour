@@ -75,14 +75,18 @@ def capture(client, check, shot, set_phase):
             # fresh seat at each stop and leave the others behind the camera.
             if i:
                 check("ride Capture dismount", "stopped riding")
-            check(f'summon spruce_boat {x} {y} {z} {{Tags:["skiff{i}"]}}', "Summoned")
+            # A source block is 8/9 full. In AbstractBoat.floatBoat gravity
+            # balances buoyancy at 65% immersion of the 9/16-block hull.
+            hull_y = y - 1 + 8 / 9 - 0.65 * (9 / 16)
+            check(f'summon spruce_boat {x} {hull_y} {z} {{Tags:["skiff{i}"]}}', "Summoned")
         # All warning stops share one observer, but each has a new server deadline.
         if route != "warning" or i == 0:
             check(f"tp Capture {x} {y} {z} {yaw} {pitch}", "Teleported")
         if boat:
             check(f"ride Capture mount @e[tag=skiff{i},limit=1]", "started riding")
         name = f"{route}_{i}"
-        request(client, name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning)
+        request(client, name=name, x=x, y=y, z=z, yaw=yaw, pitch=pitch, boat=boat, warning=warning,
+                **({"hullY": hull_y} if boat else {}))
         shot(name)
 
     # The companion scene uses two extra wards on the way to this house.

@@ -17,10 +17,10 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
-import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -63,6 +63,7 @@ public final class WardSystem {
     private WardSystem() {}
 
     public static void init() {
+        PayloadTypeRegistry.clientboundPlay().register(WardBoundary.TYPE, WardBoundary.CODEC);
         Identifier id = Identifier.fromNamespaceAndPath("whitehour", "ward_lantern");
         var key = ResourceKey.create(Registries.BLOCK, id);
         Block lamp = Registry.register(BuiltInRegistries.BLOCK, key, new WardLanternBlock(
@@ -223,11 +224,17 @@ public final class WardSystem {
             lights.add(pos);
             return false;
         });
+        return nearestVisible(lights, eye, pos -> reaches(level, pos, eye));
+    }
+
+    static List<BlockPos> nearestVisible(List<BlockPos> lights, Vec3 eye, Predicate<BlockPos> reachesEye) {
         if (lights.isEmpty()) return List.of();
-        lights.sort(Comparator.comparingDouble(pos -> pos.distToCenterSqr(eye)));
+        // Break ties before truncation, independent of the load order within a chunk.
+        lights.sort(Comparator.comparingDouble((BlockPos pos) -> pos.distToCenterSqr(eye))
+                .thenComparing(Comparator.naturalOrder()));
         List<BlockPos> visible = new ArrayList<>(Math.min(8, lights.size()));
         for (BlockPos pos : lights) {
-            if (reaches(level, pos, eye)) visible.add(pos);
+            if (reachesEye.test(pos)) visible.add(pos);
             if (visible.size() == 8) break;
         }
         return List.copyOf(visible);
@@ -279,17 +286,11 @@ public final class WardSystem {
     }
 
     static void showField(ServerPlayer player, BlockPos lamp) {
+        if (!ServerPlayNetworking.canSend(player, WardBoundary.TYPE)) return;
         ServerLevel level = player.level();
-        Vec3 center = Vec3.atCenterOf(lamp);
-        DustParticleOptions dust = new DustParticleOptions(0xffcd6e, 1.4F);
-        for (int i = 0; i < 48; i++) {
-            double angle = i * Math.PI / 24;
-            Vec3 edge = center.add(Math.cos(angle) * WhiteHour.config().lanternRadius, 0,
-                    Math.sin(angle) * WhiteHour.config().lanternRadius);
-            if (reaches(level, lamp, edge)) {
-                level.sendParticles(player, dust, false, false, edge.x(), edge.y(), edge.z(), 1, 0, 0, 0, 0);
-            }
-        }
+        var boundary = WardBoundary.trace(level.dimension().identifier(), lamp, WhiteHour.config().lanternRadius,
+                point -> reaches(level, lamp, point));
+        if (boundary.mask() != 0) ServerPlayNetworking.send(player, boundary);
     }
 
     public static Component inspect(ServerPlayer player) {

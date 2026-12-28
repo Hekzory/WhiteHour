@@ -142,6 +142,12 @@ The renderer approximates roofs with a height map, traces shadows for
 up to eight visible wards and samples up to twelve nearby light sources. Small openings
 and narrow obstructions may look different from the server's exact protection check.
 
+During a whiteout, White Hour can use faster Vulkan shaders on Windows and Linux
+x86_64. The client checks the GPU and prepares the shaders when you join a world.
+Mesa drivers need a stable release of 25.3.0 or newer for this path. If a check
+fails or an Iris shader pack is active, White Hour uses its standard shaders.
+Both paths use the same visibility, lighting quality and render distance.
+
 As the mist thickens, distant animals, footsteps and outdoor sounds lose volume
 and high frequencies. Nearby steps stay clear. Village bells, voice, music and menus
 keep their normal sound. AmbientSounds birds fall silent before the wave, and distant
@@ -452,8 +458,10 @@ discovery. When both versions support them, it counts pixel changes separately.
 
 The PR comment links the comparison or embeds the images. The Actions artifact contains
 `report/index.html`, original PNGs and frame samples. CI uses Mesa software Vulkan at
-960×540. Treat the median and p95 deltas as a regression signal on that runner. They
-include the game loop and frame presentation.
+960×540, which exercises the standard shaders. Treat the median and p95 deltas as
+a regression signal on that runner. They include the game loop and frame presentation.
+On hardware, check the client log for `White Hour whiteout shaders ready` before
+measuring the faster path with shader packs off.
 
 In each `metrics.json`, `renderMs` records wall time inside `GameRenderer.render`.
 The two values in `terrain` count candidate and skipped sections at the final pose.

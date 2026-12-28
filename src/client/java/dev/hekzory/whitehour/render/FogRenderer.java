@@ -28,6 +28,7 @@ import java.util.Random;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderPassLayouts;
@@ -35,6 +36,8 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
@@ -45,12 +48,14 @@ public final class FogRenderer {
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
-    private static final RenderPipeline GRID = pipeline(true);
-    private static final RenderPipeline COMPOSITE = pipeline(false);
+    private static final RenderPipeline GRID = pipeline(true, -1);
+    private static final RenderPipeline COMPOSITE = pipeline(false, -1);
     private static final DensityField density = new DensityField(SHADER);
+    private static final WhiteoutPipelines whiteout = new WhiteoutPipelines();
+    private static GpuDevice owner;
     private static GpuTextureView grid;
 
-    private static RenderPipeline pipeline(boolean integrate) {
+    static RenderPipeline pipeline(boolean integrate, int variant) {
         var uniforms = BindGroupLayout.builder()
                 .withUniform("Volume", UniformType.UNIFORM_BUFFER)
                 .withUniform("SceneDepth", UniformType.COMBINED_IMAGE_SAMPLER)
@@ -59,13 +64,16 @@ public final class FogRenderer {
                 .withUniform("Currents", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("WardDepth", UniformType.COMBINED_IMAGE_SAMPLER)
                 .withUniform("Density", UniformType.COMBINED_IMAGE_SAMPLER);
+        String path = integrate ? "pipeline/grid" : "pipeline/valley";
+        if (variant >= 0) path += "_whiteout_" + variant;
         var pipeline = RenderPipeline.builder()
-                .withLocation(Identifier.fromNamespaceAndPath("whitehour", integrate ? "pipeline/grid" : "pipeline/valley"))
+                .withLocation(Identifier.fromNamespaceAndPath("whitehour", path))
                 .withVertexShader(SHADER)
                 .withFragmentShader(SHADER)
                 .withBindGroupLayout(BindGroupLayouts.PROJECTION)
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withCull(false);
+        if (variant >= 0) pipeline.withShaderDefine("WHITEOUT_WARDS", variant);
         if (integrate) {
             pipeline.withShaderDefine("INTEGRATE_GRID").withColorTargetState(ColorTargetState.DEFAULT);
         } else {
@@ -119,17 +127,38 @@ public final class FogRenderer {
             Atmosphere.clear();
             TerrainSections.disconnect();
         });
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
-            if (noiseView != null) noiseView.close();
-            if (noise != null) noise.close();
-            closeGrid();
-            density.close();
-            terrain.close();
-            currents.close();
-            shadows.close();
-            noiseView = null;
-            noise = null;
-        });
+        // The first asset reload completes after CLIENT_STARTED. Warm up during
+        // world entry so the initial reload cannot throw the compiled programs away.
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
+                prepare(RenderSystem.getDevice(), ShaderPacks.active()));
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(SHADER,
+                (ResourceManagerReloadListener) resources -> {
+                    whiteout.close();
+                    if (owner != null) prepare(RenderSystem.getDevice(), ShaderPacks.active());
+                });
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> release());
+    }
+
+    private static void prepare(GpuDevice device, boolean shaderPack) {
+        if (owner != device) {
+            if (owner != null) release();
+            owner = device;
+        }
+        whiteout.prepare(device, shaderPack, GRID_LAYOUT);
+    }
+
+    private static void release() {
+        whiteout.close();
+        if (noiseView != null) noiseView.close();
+        if (noise != null) noise.close();
+        closeGrid();
+        density.close();
+        terrain.close();
+        currents.close();
+        shadows.close();
+        noiseView = null;
+        noise = null;
+        owner = null;
     }
 
     private record Frame(Atmosphere air, WaveMotion wave, RoomMist room, float strength, MistHorizon horizon) {}
@@ -178,6 +207,9 @@ public final class FogRenderer {
         if (depth == null) return;
 
         GpuDevice device = RenderSystem.getDevice();
+        boolean shaderPack = ShaderPacks.active();
+        prepare(device, shaderPack);
+        var variant = whiteout.select(wave.phase(), air.wards().size());
         CommandEncoder encoder = device.createCommandEncoder();
         if (noiseView == null) createNoise(device, encoder);
         var roofView = terrain.upload(air.terrain() == null ? null : air.terrain().heights(), device, encoder);
@@ -200,24 +232,26 @@ public final class FogRenderer {
         GpuBufferSlice parameters;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(UNIFORM_BYTES, alignment, GpuBuffer.USAGE_UNIFORM)) {
             var buffer = mapped.data();
-            writeParameters(buffer, level, strength, wave, room, air, share ? depth : null, field, current.horizon());
+            writeParameters(buffer, level, strength, wave, room, air, share ? depth : null, field, current.horizon(), shaderPack);
             parameters = mapped.slice();
         }
 
         var volume = density.update(field, level.worldPartialTicks, device, encoder, parameters, noiseView, roofView, flowView);
-        if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, volume, null);
+        if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, volume, null, variant);
         draw(encoder, parameters, target.getColorTextureView(), depth, roofView, flowView, shadowView, volume,
-                share ? grid : noiseView);
+                share ? grid : noiseView, variant);
     }
 
     private static void draw(CommandEncoder encoder, GpuBufferSlice parameters, GpuTextureView color,
                              GpuTextureView depth, GpuTextureView roofView, GpuTextureView flowView, GpuTextureView shadowView,
-                             GpuTextureView volume, GpuTextureView samples) {
+                             GpuTextureView volume, GpuTextureView samples, WhiteoutPipelines.Pair variant) {
         boolean integrate = samples == null;
         var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         try (var pass = encoder.createRenderPass(() -> integrate ? "White Hour integration" : "White Hour valley fog",
                 integrate ? GRID_LAYOUT : RenderPassLayouts.COLOR_ONLY, color)) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(integrate ? GRID : COMPOSITE, pass.activeSubpass()));
+            pass.setPipeline(variant == null
+                    ? RenderSystem.getCompiledPipeline(integrate ? GRID : COMPOSITE, pass.activeSubpass())
+                    : variant.pass(integrate));
             if (!integrate) pass.setUniform("Grid", samples, nearest);
             pass.setUniform("Projection", RenderSystem.getProjectionMatrixBuffer());
             pass.setUniform("Volume", parameters);
@@ -233,7 +267,7 @@ public final class FogRenderer {
 
     private static void writeParameters(ByteBuffer data, LevelRenderState level, float strength,
                                         WaveMotion wave, RoomMist room, Atmosphere air, GpuTextureView sharedDepth,
-                                        FieldFrame field, MistHorizon horizon) {
+                                        FieldFrame field, MistHorizon horizon, boolean shaderPack) {
         CameraRenderState camera = level.cameraRenderState;
         var pos = camera.pos;
         RoofMap map = air.terrain();
@@ -244,7 +278,7 @@ public final class FogRenderer {
         camera.viewRotationMatrix.get(0, data);
         data.position(64);
         data.putFloat((float) (pos.x % 2048)).putFloat((float) pos.y).putFloat((float) (pos.z % 2048))
-                .putFloat(ShaderPacks.active() ? 1 : 0);
+                .putFloat(shaderPack ? 1 : 0);
         data.putFloat(ClientFog.ceiling()).putFloat(ClientFog.denseBelow()).putFloat(strength).putFloat(ClientFog.exposure());
         float angle = level.skyRenderState.sunAngle;
         data.putFloat((float) -Math.sin(angle)).putFloat((float) Math.cos(angle));

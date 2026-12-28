@@ -108,10 +108,12 @@ planes at fixed heights. Approaching a wall shortens the last interval without
 shifting earlier samples. Above the bank and inside shelters, the renderer
 gradually returns to wider intervals. As the spacing increases, fine
 strands fade first, followed by curls and finally the low layer over terrain and water.
-In the lower half of the bank, neighbouring outdoor pixels can share a fog sample from the same frame.
-A depth or opacity discontinuity triggers a fresh ray. The crest, indoor air, doorway
-wisps, light halos, the gauge line and footsteps retain full resolution. The extra
-RGBA16F texture uses about 4 MiB at 1080p or 16 MiB at 4K.
+In the lower half of the bank, neighbouring pixels can share fog samples from the
+same frame. At the edge of a branch or wall, the renderer keeps samples on the
+visible side of the edge. It traces a fresh ray if none match or their opacity
+varies too much. Once a room fills with mist, doorway wisps can share samples too.
+The crest, partially filled rooms, light halos, the gauge line and footsteps retain
+full resolution. The extra RGBA16F texture uses about 4 MiB at 1080p or 16 MiB at 4K.
 
 Two grids store the shape of the fog in world space. The near grid samples every
 half block and carries small billows along the local wind. The other samples every

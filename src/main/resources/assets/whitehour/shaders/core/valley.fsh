@@ -748,7 +748,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         float bias = previous >= bankEnd && index == 1.0 ? 0.03 * nearDensity : 0.0;
         float distanceAlongRay = mix(previous, next, offset + bias);
         vec3 relative = rayOrigin + ray * distanceAlongRay;
-#ifndef INTEGRATE_GRID
+        // A completely filled room still has a moving plume at its opening.
         if (Inlet.w > 0.0) {
             float plume = incoming(relative, wind, 1.0 - Trace.y);
             if (plume > 0.0) {
@@ -757,6 +757,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
                 transmission *= 1.0 - wet;
             }
         }
+#ifndef INTEGRATE_GRID
         if (indoors) {
             // Until the ray reaches outdoor air it can run the entire length
             // of a tunnel or hall without picking up any scattering.
@@ -967,32 +968,39 @@ vec4 condensation(vec3 ray, float limit) {
     return vec4(0);
 }
 
-// Anchors are exact even-numbered scene pixels. Interpolate only if the
-// surface is continuous and all contributing rays agree on the medium.
-// A thin branch, a player silhouette or a sharp shadow gets its own march.
+// Anchors are exact even-numbered scene pixels. At a silhouette the
+// foreground and background can both reuse rays on their own side.
+// Opacity alone controls the filter so lighting quality never changes visibility.
 bool reconstruct(ivec2 pixel, float depth, bool opaque, out vec4 volume) {
     ivec2 lo = pixel / 2;
     ivec2 hi = lo + (pixel & 1);
     if (any(greaterThanEqual(hi, textureSize(Grid, 0)))) return false;
-    if (!opaque) {
-        vec4 z = vec4(texelFetch(SceneDepth, lo * 2, 0).r,
+    vec4 z = vec4(texelFetch(SceneDepth, lo * 2, 0).r,
                   texelFetch(SceneDepth, hi * 2, 0).r,
                   texelFetch(SceneDepth, ivec2(lo.x, hi.y) * 2, 0).r,
                   texelFetch(SceneDepth, ivec2(hi.x, lo.y) * 2, 0).r);
-        if (any(greaterThan(abs(z - depth), vec4(0.025 * depth)))) return false;
-    }
     vec4 a = texelFetch(Grid, lo, 0);
     vec4 b = texelFetch(Grid, hi, 0);
     vec4 c = texelFetch(Grid, ivec2(lo.x, hi.y), 0);
     vec4 d = texelFetch(Grid, ivec2(hi.x, lo.y), 0);
-    // Use opacity alone. Basing the decision on RGB would change the
-    // transmission when a player changes their lighting quality.
-    float hiAlpha = max(max(a.a, b.a), max(c.a, d.a));
-    float loAlpha = min(min(a.a, b.a), min(c.a, d.a));
-    // A hidden mountain and the sky behind it must follow the same path.
-    // Fall back to an exact ray at the edge of a visible foreground object.
-    if (opaque ? loAlpha < 1.0 : hiAlpha - loAlpha > 0.025) return false;
-    volume = 0.25 * (a + b + c + d);
+    vec4 alpha = vec4(a.a, b.a, c.a, d.a);
+    // Keep only taps on the visible surface. Beyond the opaque horizon
+    // the background depth is arbitrary, but every accepted ray must be closed.
+    vec4 weights = opaque ? step(vec4(1.0), alpha) : step(abs(z - depth), vec4(0.025 * depth));
+    float count = dot(weights, vec4(1.0));
+    if (count == 0.0) return false;
+    // Exclude rejected taps from both ends of the opacity range.
+    vec4 upper = alpha * weights;
+    vec4 lower = alpha + (1.0 - weights);
+    float spread = max(max(upper.x, upper.y), max(upper.z, upper.w))
+            - min(min(lower.x, lower.y), min(lower.z, lower.w));
+    // With a full stencil, accept a steeper gradient if the two diagonal
+    // averages agree to within the original 0.025. Keep the tighter bound
+    // when part of the stencil is on the other side of a silhouette.
+    float tolerance = 0.025;
+    if (count == 4.0 && abs((a.a + b.a) - (c.a + d.a)) <= 0.05) tolerance = 0.075;
+    if (spread > tolerance) return false;
+    volume = (a * weights.x + b * weights.y + c * weights.z + d * weights.w) / count;
     return true;
 }
 #endif

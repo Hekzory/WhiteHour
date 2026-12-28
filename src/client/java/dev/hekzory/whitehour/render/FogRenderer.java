@@ -216,11 +216,11 @@ public final class FogRenderer {
         var flowView = currents.upload(air.terrain() == null ? null : air.terrain().currents(), device, encoder);
         var shadowView = shadows.upload(air.shadows().depths(), device, encoder);
 
-        // Neighbouring indoor rays may cross different doors and thin plumes.
-        // At the crest even a one-pixel change in pitch can move the ray's
-        // entry point many blocks. Preserve the native horizon and its dither.
+        // Until a room fills, each ray needs its own first outdoor interval
+        // for lighting. Once full, the grid can integrate the inlet as well.
+        // Keep the native horizon and its dither at the crest.
         int ceiling = ClientFog.ceiling();
-        boolean share = strength > 0 && room.fill() == 1 && room.plume() == 0
+        boolean share = strength > 0 && room.fill() == 1
                 && ceiling - camera.pos.y >= 0.5 * (ceiling - ClientFog.denseBelow());
         if (share) ensureGrid(device, depth);
         var map = air.terrain();

@@ -193,9 +193,9 @@ for a friend. Reading is free. Making a copy costs one sheet if it fits in your 
 
 | Recipe | Carvings | Drawings | Tablets |
 | --- | --- | --- | --- |
-| Ward Lantern | Village lantern workshops, guard posts, deep cave niches | Weaponsmiths, toolsmiths, mineshaft chest minecarts | Trail ruins |
+| Ward Lantern | Village lantern workshops, guard posts, deep cave niches | Village weaponsmith and toolsmith house chests, mineshaft chest minecarts | Trail ruins |
 | Mist Gauge | Stone marks in the lowlands | Abandoned camps, fishing huts, igloo basements | Desert wells |
-| White Hour Clock | Mosaics on high ground | Shipwreck map chests, cartographers, pillager outposts | Warm and cold ocean ruins |
+| White Hour Clock | Mosaics on high ground | Shipwreck map chests, village cartographer house chests, pillager outposts | Warm and cold ocean ruins |
 
 Collect a lantern, white dye or a clock to see a search hint in the Adventure
 advancements. You can use a gifted instrument immediately. Crafting it in your

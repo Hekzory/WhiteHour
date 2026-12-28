@@ -1,5 +1,9 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
+#ifdef WHITEOUT_WARDS
+#extension GL_ARB_texture_gather : require
+#extension GL_ARB_gpu_shader5 : require
+#endif
 
 #ifdef BLEND_FIELD
 uniform sampler2D Density;
@@ -110,10 +114,20 @@ Surface surfaceAt(vec3 local) {
     ivec2 hi = min(lo + 1, textureSize(Roof, 0) - 1);
     vec2 f = fract(p);
     vec4 weight = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.yy, f.yy);
+#ifdef WHITEOUT_WARDS
+    // Sample the four texels around their common corner. The roof sampler
+    // clamps the outer neighbours. Restore the column order before filtering.
+    vec2 at = (vec2(lo) + 1.0) / vec2(textureSize(Roof, 0));
+    mat4 columns = mat4(textureGather(Roof, at, 0).wzxy,
+                        textureGather(Roof, at, 1).wzxy,
+                        textureGather(Roof, at, 2).wzxy,
+                        textureGather(Roof, at, 3).wzxy);
+#else
     mat4 columns = transpose(mat4(texelFetch(Roof, lo, 0),
                                   texelFetch(Roof, ivec2(hi.x, lo.y), 0),
                                   texelFetch(Roof, ivec2(lo.x, hi.y), 0),
                                   texelFetch(Roof, hi, 0)));
+#endif
     vec4 depth = round(columns[2] * 255.0);
     vec4 covered = step(0.5, depth) * (1.0 - step(254.5, depth));
     // Keep the roof exact for rooms and switch to water only below a real deck.
@@ -258,6 +272,12 @@ vec4 airAt(vec3 world, vec3 p, vec3 bankOffset, vec3 wind, out float local) {
     float weight = smoothstep(0.35, 0.65, (Profile.x - world.y) / max(1.0, Profile.x - Profile.y));
     local = 0.0;
     if (Field.w == 0.0) return vec4(drift(world, bankOffset, wind), 0.5, 0.5);
+#if defined(WHITEOUT_WARDS) && WHITEOUT_WARDS == 0
+    // Without ward bending, a compiler can fold (Eye + relative) - Eye to relative.
+    // Preserve the general path's world-space rounding. Beyond 72 blocks
+    // both cascades have zero weight and drift still uses unclamped world.
+    p.xz = clamp(world.xz, Eye.xz - 80.0, Eye.xz + 80.0) - Eye.xz;
+#endif
     vec3 q = Field.xyz + p;
     float extent = max(abs(p.x), abs(p.z));
     local = (1.0 - smoothstep(14.0, 17.0, extent)) * (1.0 - smoothstep(4.5, 6.0, abs(p.y)));
@@ -288,6 +308,14 @@ float arrival(vec3 world, float bank, float below, float water, float ground) {
     // Keep some thin haze ahead of the front. Fade the crest before whiteout.
     return mix(0.19, 1.0, front) + 1.55 * front * (1.0 - front);
 }
+
+// Only the empty whiteout variant can remove the whole loop.
+// Otherwise keep the live count, including overlapping protection zones.
+#if defined(WHITEOUT_WARDS) && WHITEOUT_WARDS == 0
+#define WARD_COUNT 0
+#else
+#define WARD_COUNT int(Trace.z)
+#endif
 
 // Each tile is one of the six radial faces written by WardShadows.
 // Compare the four neighbouring depths before filtering. Blending raw depths
@@ -324,7 +352,7 @@ vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
     float rim = 0.0;
     radial = vec2(0);
     float radius = Trace.w;
-    for (int k = 0; k < int(Trace.z); ++k) {
+    for (int k = 0; k < WARD_COUNT; ++k) {
         vec3 delta = point - Lanterns[k].xyz;
         float d2 = dot(delta, delta);
         float limit = 1.25 * radius;
@@ -463,7 +491,7 @@ vec4 gaugeContour(vec3 endpoint) {
     float edge = 1e4;
     float coverage = 0.0;
     float pixel = 0.0;
-    for (int k = 0; k < int(Trace.z); ++k) {
+    for (int k = 0; k < WARD_COUNT; ++k) {
         vec3 delta = endpoint + vec3(0, 0.9, 0) - Lanterns[k].xyz;
         float d = length(delta);
         float offset = d - Trace.w;
@@ -612,7 +640,7 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
     float wardStart = entry + reach + 1.0;
     float wardEnd = -1.0;
     float radius = 1.25 * Trace.w + 0.01;
-    for (int k = 0; k < int(Trace.z); ++k) {
+    for (int k = 0; k < WARD_COUNT; ++k) {
         vec3 lamp = Lanterns[k].xyz - rayOrigin;
         float t = dot(lamp, ray);
         vec3 perpendicular = lamp - ray * t;
@@ -779,6 +807,15 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             float hollow = smoothstep(-0.41, 0.41, relief + 0.24 * (0.5 - n));
             float depth = mix(0.5, hollow, 1.0 - smoothstep(600.0, 1550.0, entry));
             top -= min(4.5 / span, 0.19) * depth * (1.0 - smoothstep(0.16, 0.45, below));
+#ifdef WHITEOUT_WARDS
+            // Either smoothstep below is zero. The inlet and room transition
+            // have already been applied, so advance the same grid cursors.
+            if (top <= 0.0 || top + (n - 0.54) * 0.76 <= 0.0) {
+                previous = resumeAt;
+                if (transmission < 0.004) break;
+                continue;
+            }
+#endif
         }
         float level = smoothstep(0.0, 0.78, top + (n - 0.54) * 0.76);
         level *= smoothstep(0.0, 0.12, top);
@@ -822,13 +859,21 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             vec3 plume = curls > 0.0 ? billows(world, wind, windy, shape, fine) : vec3(0);
             nearAir *= mix(1.0, 0.16 + 1.93 * plume.x, localCurl);
             highlight = plume.y;
-            water = terrain * dot(field.weight, field.water);
-            float surfaceShape = mix(layers.x, plume.z, curls);
-            float surfaceLight = mix(0.35, plume.y, curls);
-            vec4 height = 0.98 + 0.48 * low + 0.30 * field.water + 0.76 * (surfaceShape - 0.5);
-            vec4 layer = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(vec4(0.15), height, altitude));
-            ground = terrain * dot(field.weight, layer * (2.0 * field.pool)
-                    * (0.46 + 1.45 * surfaceLight + 0.68 * field.water + 0.88 * low));
+#ifdef WHITEOUT_WARDS
+            // During whiteout, water affects only the ground term here.
+            // Each layer ends by 0.98 + 0.48 * low + 0.30 (water) + 0.38 (shape).
+            // Leave 0.01 headroom and reject only when all four profiles are zero.
+            if (any(lessThan(altitude, vec4(1.67 + 0.48 * low))) && any(greaterThan(altitude, vec4(-0.36))))
+#endif
+            {
+                water = terrain * dot(field.weight, field.water);
+                float surfaceShape = mix(layers.x, plume.z, curls);
+                float surfaceLight = mix(0.35, plume.y, curls);
+                vec4 height = 0.98 + 0.48 * low + 0.30 * field.water + 0.76 * (surfaceShape - 0.5);
+                vec4 layer = smoothstep(-0.36, 0.08, altitude) * (1.0 - smoothstep(vec4(0.15), height, altitude));
+                ground = terrain * dot(field.weight, layer * (2.0 * field.pool)
+                        * (0.46 + 1.45 * surfaceLight + 0.68 * field.water + 0.88 * low));
+            }
         }
         float airWeight = 1.0 - 0.56 * early;
         float lowWeight = 1.0 + 1.8 * sheets + (0.95 + 0.9 * water) * banks;
@@ -847,15 +892,24 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             float towardSun = mist((world + sun * 5.0) * vec3(0.0625, 0.125, 0.0625) + bankOffset);
             relief = detail * clamp(layers.x - towardSun, -0.42, 0.42);
         }
-        float rim = crest * (0.56 + 0.44 * n + 1.3 * relief);
-        vec3 shade = sky * (0.63 + 0.27 * n + 0.34 * rim);
-        if (Trace.x > 1.5 && localCurl < 1.0) {
-            float strands = mist(world * vec3(0.4375, 0.875, 0.4375) + 5.0 * wind);
-            shade += sky * (0.09 * detail * (strands - 0.5));
+        vec3 shade;
+#ifdef WHITEOUT_WARDS
+        // At full weight the local light replaces the sky entirely.
+        if (localCurl == 1.0) {
+            shade = coreLight + curlLight * highlight;
+        } else
+#endif
+        {
+            float rim = crest * (0.56 + 0.44 * n + 1.3 * relief);
+            shade = sky * (0.63 + 0.27 * n + 0.34 * rim);
+            if (Trace.x > 1.5 && localCurl < 1.0) {
+                float strands = mist(world * vec3(0.4375, 0.875, 0.4375) + 5.0 * wind);
+                shade += sky * (0.09 * detail * (strands - 0.5));
+            }
+            shade -= shadow * (1.0 - rim);
+            shade += sunlight * (0.17 + 1.12 * rim);
+            shade = mix(shade, coreLight + curlLight * highlight, localCurl);
         }
-        shade -= shadow * (1.0 - rim);
-        shade += sunlight * (0.17 + 1.12 * rim);
-        shade = mix(shade, coreLight + curlLight * highlight, localCurl);
         shade *= 1.0 + 0.50 * localCurl * relief;
         shade += min(ground, 1.0) * (0.14 * sky + water * vec3(0.035, 0.055, 0.08));
         // A sunlit bank can clip to cyan on snow or against the sky just
@@ -971,7 +1025,11 @@ void main() {
     vec3 wind = vec3(Wind.x, 0.0, Wind.y);
 #ifndef INTEGRATE_GRID
     vec4 contour = Tint.w > 0.5 ? gaugeContour(endpoint) : vec4(0);
+#ifdef WHITEOUT_WARDS
+    vec4 residue = vec4(0);
+#else
     vec4 residue = dew(ray, distanceToScene, sun, day);
+#endif
     fog = residue + (1.0 - residue.a) * contour;
     if (Home.x > 0.0) {
         vec4 film = condensation(ray, distanceToScene);
@@ -1008,7 +1066,12 @@ void main() {
     sky += vec3(0.15, 0.11, 0.065) * glow * day;
     // Scale warning beats to the configured duration. At the default this
     // cools the valley first, gathers at 90/60 s and closes the distance at 30 s.
+#ifdef WHITEOUT_WARDS
+    // FogRenderer writes -1 outside the warning phase.
+    float warning = -1.0;
+#else
     float warning = Cycle.x;
+#endif
     float early = warning < 0.0 ? 0.0 : 1.0 - smoothstep(0.78, 1.0, warning);
     sky *= vec3(1.0) + vec3(-0.18, 0.02, 0.15) * early;
     vec3 sunlight = vec3(0.53, 0.235, 0.11) * twilight * (0.40 + 0.60 * glow);
@@ -1024,7 +1087,7 @@ void main() {
     float close = 0.0;
     if (Horizon.y > 0.0 && exitDistance > 0.65 * Horizon.x) {
         float end = Horizon.x;
-        for (int k = 0; k < int(Trace.z); ++k) {
+        for (int k = 0; k < WARD_COUNT; ++k) {
             vec3 lamp = Lanterns[k].xyz - rayOrigin;
             float t = dot(lamp, ray);
             float radius = 1.25 * Trace.w;

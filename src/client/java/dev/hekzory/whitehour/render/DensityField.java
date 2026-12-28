@@ -21,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Two world-space density volumes, each packed as 8 by 4 horizontal slices. */
 final class DensityField implements AutoCloseable {
-    private static final int SIDE = 8 * 80;
+    static final int SIDE = 8 * 80;
     private static final RenderPassLayout LAYOUT =
             RenderPassLayout.simple("White Hour density", GpuFormat.RGBA16_FLOAT);
     private final RenderPipeline pipeline;

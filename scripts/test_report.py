@@ -78,6 +78,8 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("24.00 → 30.00 | +25.0%", md)
         self.assertEqual(md.count("n/a"), 2)
         html = (self.output / "index.html").read_text()
+        self.assertNotIn('id="journal"', html)
+        self.assertNotIn("Field Journal", md)
         for scene in report.SCENES:
             self.assertIn(f'id="{scene}"', html)
             self.assertIn(f'src="{scene}.png"', html)
@@ -143,13 +145,13 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different width"):
             report.generate(self.folder)
 
-    def write_discovery_stills(self, paired=False):
+    def write_stills(self, flag, paired=False):
         for side in ("base", "head"):
             path = self.folder / side / "metrics.json"
             enabled = paired or side == "head"
-            path.write_text(json.dumps(json.loads(path.read_text()) | {"discovery": enabled}))
+            path.write_text(json.dumps(json.loads(path.read_text()) | {flag: enabled}))
             if enabled:
-                for index, frame in enumerate(report.DISCOVERY_STILLS, 1):
+                for index, frame in enumerate(report.STILL_GROUPS[flag].views, 1):
                     image = Image.new("RGB", (192, 96))
                     if side == "head":
                         image.putpixel((1, 1), (0, 0, index))
@@ -159,7 +161,7 @@ class ComparisonTests(unittest.TestCase):
         self.write_ui_stills()
         report.generate(self.folder)
         previous = (self.output / "changes.json").read_bytes()
-        self.write_discovery_stills()
+        self.write_stills("discovery")
         report.generate(self.folder)
         self.assertEqual(previous, (self.output / "changes.json").read_bytes())
         html = (self.output / "index.html").read_text()
@@ -185,7 +187,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("New · Head only", writes[0][2])
 
     def test_discovery_pairs_get_individual_native_counts_and_full_size_diffs_without_timings(self):
-        self.write_discovery_stills(paired=True)
+        self.write_stills("discovery", paired=True)
         report.generate(self.folder)
         changes = json.loads((self.output / "changes.json").read_text())
         html = (self.output / "index.html").read_text()
@@ -209,7 +211,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
 
     def test_discovery_requires_all_promised_captures_at_matching_sizes(self):
-        self.write_discovery_stills()
+        self.write_stills("discovery")
         path = self.folder / "head/discovery_known.png"
         path.unlink()
         with self.assertRaises(FileNotFoundError):
@@ -217,7 +219,7 @@ class ComparisonTests(unittest.TestCase):
         Image.new("RGB", (96, 48)).save(path)
         with self.assertRaisesRegex(ValueError, "different dimensions"):
             report.generate(self.folder)
-        self.write_discovery_stills(paired=True)
+        self.write_stills("discovery", paired=True)
         path = self.folder / "base/workshop_inside.png"
         path.unlink()
         with self.assertRaises(FileNotFoundError):
@@ -229,7 +231,7 @@ class ComparisonTests(unittest.TestCase):
     def test_discovery_downscales_only_the_attachment(self):
         noise = Image.effect_noise((192, 96), 64)
         for paired in (False, True):
-            self.write_discovery_stills(paired)
+            self.write_stills("discovery", paired)
             shot = self.folder / "head/marks.png"
             Image.merge("RGB", (noise, noise, Image.new("L", noise.size, 255))).save(shot)
             original = shot.read_bytes()
@@ -242,6 +244,62 @@ class ComparisonTests(unittest.TestCase):
                 self.assertEqual(changes["marks"], [192 * 96, 192 * 96])
                 with Image.open(self.output / "marks.png") as diff:
                     self.assertEqual(diff.size, noise.size)
+
+    def test_new_journal_shares_menu_sheet_without_changing_discovery_or_timed_counts(self):
+        self.write_stills("discovery", paired=True)
+        report.generate(self.folder)
+        previous = (self.output / "changes.json").read_bytes()
+        self.write_stills("journal")
+        report.generate(self.folder)
+        self.assertEqual(previous, (self.output / "changes.json").read_bytes())
+        html = (self.output / "index.html").read_text()
+        self.assertIn('href="#journal"', html)
+        self.assertIn('id="journal"', html)
+        md = (self.output / "report.md").read_text()
+        self.assertIn("### Field Journal", md)
+        self.assertEqual(md.count("New · Head only"), 2)
+        self.assertIn("| Inside the lantern workshop | Third person · Three-quarter view | 1 (0.01%) |", md)
+        self.assertEqual(list(report.JOURNAL_STILLS), ["journal_lantern", "journal_wisp"])
+        with Image.open(self.output / "menu.png") as sheet:
+            self.assertEqual(sheet.height, 2 * (96 + 22 + 4))
+            for index, (frame, title) in enumerate(report.JOURNAL_STILLS.items()):
+                self.assertEqual(sheet.getpixel((98 + 5 + index * 196, sheet.height - 99)), (0, 0, index + 1))
+                self.assertIn(f"| {title} | Main menu | New · Head only |", md)
+                self.assertIn(f'href="../head/{frame}.png"', html)
+                self.assertNotIn(f'../base/{frame}.png', html)
+                self.assertFalse((self.output / f"{frame}.png").exists())
+        writes, _ = self.publish([[]])
+        self.assertEqual(writes[0][2].count(f"]({URL})"), 22)
+        self.assertIn("### Field Journal", writes[0][2])
+
+    def test_journal_pairs_have_full_size_diffs_and_independent_counts(self):
+        self.write_stills("journal", paired=True)
+        report.generate(self.folder)
+        changes = json.loads((self.output / "changes.json").read_text())
+        html = (self.output / "index.html").read_text()
+        md = (self.output / "report.md").read_text().split("### Field Journal")[1]
+        self.assertEqual(changes["menu"], [0, 192 * 96])
+        with Image.open(self.output / "menu.png") as sheet:
+            self.assertEqual(sheet.height, 3 * (96 + 22 + 4))
+        for frame, title in report.JOURNAL_STILLS.items():
+            self.assertEqual(changes[frame], [1, 192 * 96])
+            self.assertIn(f"| {title} | Main menu | 1 (0.01%) |", md)
+            for directory in ("../base/", "../head/", ""):
+                self.assertIn(f'href="{directory}{frame}.png"', html)
+            with Image.open(self.output / f"{frame}.png") as diff:
+                self.assertEqual(diff.size, (192, 96))
+                self.assertEqual(diff.getbbox(), (1, 1, 2, 2))
+
+    def test_journal_requires_both_pages_on_each_supported_side(self):
+        for side in ("head", "base"):
+            self.write_stills("journal", paired=side == "base")
+            path = self.folder / side / "journal_wisp.png"
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                report.generate(self.folder)
+            Image.new("RGB", (96, 48)).save(path)
+            with self.assertRaisesRegex(ValueError, "different dimensions"):
+                report.generate(self.folder)
 
     def test_attachment_limit_also_applies_to_still_only_sheets(self):
         noise = Image.effect_noise((192, 96), 64)
@@ -258,7 +316,7 @@ class ComparisonTests(unittest.TestCase):
         path = self.folder / "head" / "metrics.json"
         valid = json.loads(path.read_text())
         for patch_data in ({"renderer": "Other GPU"}, {"renderer": "foo\n@user"}, {"scenes": {}},
-                           {"uiFallback": 1}, {"discovery": "false"}):
+                           {"uiFallback": 1}, {"discovery": "false"}, {"journal": 1}):
             path.write_text(json.dumps(valid | patch_data))
             with self.assertRaises(ValueError):
                 report.load_metrics(self.folder)

@@ -62,13 +62,26 @@ class MarkerTests(unittest.TestCase):
         self.assertFalse(request.call_args.kwargs["last"])
         request.reset_mock()
         shot.reset_mock()
-        benchmark.capture_finds(None, check, shot)
+        benchmark.capture_finds(None, check, shot, journal=False)
         names = [item.kwargs["name"] for item in request.call_args_list]
         self.assertEqual(names, ["discovery_hands", "discovery_items", "discovery_unread",
                                  "discovery_known", "discovery_copy"])
         self.assertEqual([item.args[0] for item in shot.call_args_list], names)
         self.assertEqual([item.kwargs["last"] for item in request.call_args_list], [False] * 4 + [True])
         self.assertCountEqual([*benchmark.discovery.SCENES, *names], benchmark.DISCOVERY_STILLS)
+        self.assertFalse(any("field_journal" in c.args[0] for c in check.call_args_list))
+
+    @patch("motion.request")
+    def test_journal_follows_discovery_and_finishes_on_the_recipe(self, request):
+        check, shot = Mock(), Mock()
+        benchmark.capture_finds(None, check, shot, journal=True)
+        poses = [item.kwargs for item in request.call_args_list]
+        names = [pose["name"] for pose in poses]
+        self.assertEqual(names[-3:], ["discovery_copy", "journal_wisp", "journal_lantern"])
+        self.assertEqual([item.args[0] for item in shot.call_args_list], names)
+        self.assertEqual([pose["name"] for pose in poses if pose["last"]], ["journal_lantern"])
+        self.assertCountEqual(names[-2:], benchmark.JOURNAL_STILLS)
+        check.assert_called_with("item replace entity Capture weapon.mainhand with whitehour:field_journal", "Replaced")
 
     @patch("motion.request")
     def test_boat_poses_follow_distinct_mounted_hulls_at_rest(self, request):

@@ -80,8 +80,10 @@ public final class Motion {
                     + ", strength " + ClientFog.strength() + ", warning " + ClientFog.warningProgress());
         }
         if (p == null || game.level == null) return;
-        if (pose.name.startsWith("discovery_")) {
-            if (!TooltipCapture.discoveryReady(game, pose.name)) {
+        if (pose.name.startsWith("discovery_") || pose.name.startsWith("journal_")) {
+            boolean ready = pose.name.startsWith("journal_") ? JournalCapture.ready(game, pose.name)
+                    : TooltipCapture.discoveryReady(game, pose.name);
+            if (!ready) {
                 settled = 0;
                 return;
             }

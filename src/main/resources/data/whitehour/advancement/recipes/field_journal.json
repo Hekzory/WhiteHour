@@ -1,0 +1,21 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_book": {
+      "conditions": {
+        "items": [{ "items": "minecraft:book" }]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "known": {
+      "conditions": {
+        "recipes": "whitehour:field_journal"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [["has_book", "known"]],
+  "rewards": {
+    "recipes": ["whitehour:field_journal"]
+  }
+}

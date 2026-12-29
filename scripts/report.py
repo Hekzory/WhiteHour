@@ -9,6 +9,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from pathlib import Path
+from typing import NamedTuple
 
 SCENES = {
     "menu": "Main menu", "ui": "Settings", "fog": "Fog", "event": "Illusion · Roadside figure and wandering light",
@@ -56,6 +57,22 @@ DISCOVERY_SHEETS = {
     "ward": ("outpost", "niche", "discovery_copy"),
     "hands_clock": ("marks", "mosaic", "discovery_hands"),
     "ui": ("discovery_items", "discovery_unread", "discovery_known"),
+}
+JOURNAL_STILLS = {
+    "journal_lantern": "Field Journal · Ward Lantern",
+    "journal_wisp": "Field Journal · A green light",
+}
+
+
+class StillGroup(NamedTuple):
+    title: str
+    views: dict[str, str]
+    sheets: dict[str, tuple[str, ...]]
+
+
+STILL_GROUPS = {
+    "discovery": StillGroup("Discovery", DISCOVERY_STILLS, DISCOVERY_SHEETS),
+    "journal": StillGroup("Field Journal", JOURNAL_STILLS, {"menu": tuple(JOURNAL_STILLS)}),
 }
 ATTACHMENT_LIMIT = 10 * 1024 * 1024
 
@@ -145,10 +162,12 @@ def labelled_strip(captions, panels, timeline=()):
     extra = width // 5 if timeline else 0
     strip = Image.new("RGB", (width * 3 + margin * 4, height + bar + margin + extra), "#101c22")
     draw = ImageDraw.Draw(strip)
+    # A pair of new views shares the width of a three-column comparison row.
+    inset = (3 - len(panels)) * (width + margin) // 2
     for index, (caption, panel) in enumerate(zip(captions, panels, strict=True)):
         if panel.size != (width, height):
             raise ValueError(f"{caption} has different dimensions from other views on its row")
-        x = margin + (width + margin) * index
+        x = inset + margin + (width + margin) * index
         draw.text((x, bar // 2), caption, fill="#dbeddc", font=font, anchor="lm")
         strip.paste(panel, (x, bar))
     if timeline:
@@ -241,15 +260,15 @@ def save_sheet(strips, output):
         sheet.save(output)
 
 
-def new_discovery_strip(folder, frames):
-    """Show three different head captures when the base has no discovery content."""
+def new_view_strip(folder, frames, titles):
+    """Show only the new captures when their feature is absent on the base."""
     from PIL import Image
 
     panels = []
     for frame in frames:
         with Image.open(folder / "head" / f"{frame}.png", formats=["PNG"]) as image:
             panels.append(image.convert("RGB"))
-    captions = [f"New · Head only / {DISCOVERY_STILLS[frame]}" for frame in frames]
+    captions = [f"New · Head only / {titles[frame]}" for frame in frames]
     return labelled_strip(captions, panels)
 
 
@@ -271,17 +290,19 @@ def render_scene(folder, scene, views, routes, base, head):
             strip, stats[route] = motion_strip(folder, route, title, frame_count(route), still.width)
             strips.append(strip)
     counts = {scene: (changed, total)}
-    if head.get("discovery") and scene in DISCOVERY_SHEETS:
-        frames = DISCOVERY_SHEETS[scene]
-        if base.get("discovery"):
-            for name in frames:
-                frame = f"{name}.png"
-                strip, count, area = pixels(folder / "base" / frame, folder / "head" / frame,
-                                            DISCOVERY_STILLS[name], folder / "report" / frame)
-                counts[name] = (count, area)
-                strips.append(strip)
-        else:
-            strips.append(new_discovery_strip(folder, frames))
+    for flag, group in STILL_GROUPS.items():
+        if not head.get(flag) or scene not in group.sheets:
+            continue
+        frames = group.sheets[scene]
+        if not base.get(flag):
+            strips.append(new_view_strip(folder, frames, group.views))
+            continue
+        for name in frames:
+            frame = f"{name}.png"
+            strip, count, area = pixels(folder / "base" / frame, folder / "head" / frame,
+                                        group.views[name], folder / "report" / frame)
+            counts[name] = (count, area)
+            strips.append(strip)
     if any(strip.width != still.width for strip in strips):
         raise ValueError(f"A view on {filename} has a different width from the main capture")
     save_sheet(strips, folder / "report" / filename)
@@ -297,7 +318,7 @@ def load_metrics(folder):
         renderer = raw["renderer"]
         if not isinstance(renderer, str) or not re.fullmatch(r"[a-zA-Z0-9., /_():+-]{1,160}", renderer):
             raise ValueError(f"Invalid {side} renderer")
-        for flag in ("uiFallback", "discovery"):
+        for flag in ("uiFallback", *STILL_GROUPS):
             if type(raw.get(flag, False)) is not bool:
                 raise ValueError(f"{flag} must be a boolean")
         builds.append(raw)
@@ -354,10 +375,10 @@ def summary(folder, builds=None):
     changes = json.loads((folder / "report" / "changes.json").read_text())
     base, head = builds or load_metrics(folder)
     data = rows(base, head, changes)
-    discovery = {}
-    if head.get("discovery"):
-        discovery = {frame: pixel_count(changes, frame) if base.get("discovery") else None
-                     for frame in DISCOVERY_STILLS}
+    stills = {}
+    for flag, group in STILL_GROUPS.items():
+        if head.get(flag):
+            stills[flag] = {frame: pixel_count(changes, frame) if base.get(flag) else None for frame in group.views}
     before, after = (os.environ[key] for key in ("BASE_SHA", "HEAD_SHA"))
     if not all(re.fullmatch(r"[0-9a-f]{7,40}", ref) for ref in (before, after)):
         raise ValueError("Expected hexadecimal base and head commit IDs")
@@ -365,21 +386,22 @@ def summary(folder, builds=None):
     notes = [NOTES]
     if any(row[0].endswith("*") for row in data):
         notes.append(FALLBACK)
-    return caption, data, notes, discovery
+    return caption, data, notes, stills
 
 
-def markdown(caption, data, notes, discovery):
+def markdown(caption, data, notes, stills):
     lines = ["## White Hour · Frame comparison", "", caption, ""]
     for row in (HEADINGS, ["---"] + ["---:"] * (len(HEADINGS) - 1), *data):
         lines.append("| " + " | ".join(row) + " |")
     lines.extend(["", "\n\n".join(notes)])
-    if discovery:
-        column = "Changed pixels" if any(discovery.values()) else "Capture"
-        lines.extend(["", "### Discovery", "", f"| Untimed view | Preview on | {column} |", "| --- | --- | ---: |"])
-        for scene, frames in DISCOVERY_SHEETS.items():
+    for flag, counts in stills.items():
+        group = STILL_GROUPS[flag]
+        column = "Changed pixels" if any(counts.values()) else "Capture"
+        lines.extend(["", f"### {group.title}", "", f"| Untimed view | Preview on | {column} |", "| --- | --- | ---: |"])
+        for scene, frames in group.sheets.items():
             for frame in frames:
-                result = discovery[frame] or "New · Head only"
-                lines.append(f"| {DISCOVERY_STILLS[frame]} | {SCENES[scene]} | {result} |")
+                result = counts[frame] or "New · Head only"
+                lines.append(f"| {group.views[frame]} | {SCENES[scene]} | {result} |")
     return "\n".join(lines) + "\n"
 
 
@@ -448,7 +470,7 @@ for (const player of document.querySelectorAll("article")) {
 </script>"""
 
 
-def gallery(caption, data, notes, players, ui_stills, discovery):
+def gallery(caption, data, notes, players, ui_stills, stills):
     html = ["""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>White Hour · Frame comparison</title>
@@ -470,8 +492,8 @@ small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden])
         html.append("<tr>" + "".join(f"<{tag}>{escape(val)}</{tag}>" for val in row) + "</tr>")
     html.append("</table></div>")
     html.extend(f"<p>{escape(note)}</p>" for note in notes)
-    if discovery:
-        html.append('<p><a href="#discovery">Discovery · Untimed views</a></p>')
+    for flag in stills:
+        html.append(f'<p><a href="#{flag}">{STILL_GROUPS[flag].title} · Untimed views</a></p>')
     for scene, name in SCENES.items():
         html.append(f'<section id="{scene}"><h2>{name}</h2><a href="{scene}.png">'
                     f'<img loading="lazy" src="{scene}.png" alt="{name} before, after and pixel difference"></a>')
@@ -480,10 +502,11 @@ small{grid-column:1/-1;color:#b4ccc5}@media(max-width:680px){.pose:not([hidden])
                         f'<a href="../head/{frame}.png">After</a></p>')
         html.extend(players.get(scene, []))
         html.append("</section>")
-    if discovery:
-        html.append('<section id="discovery"><h2>Discovery</h2><p>Untimed views. Open an image at full size.</p>')
-        for frame, count in discovery.items():
-            title = escape(DISCOVERY_STILLS[frame])
+    for flag, counts in stills.items():
+        group = STILL_GROUPS[flag]
+        html.append(f'<section id="{flag}"><h2>{group.title}</h2><p>Untimed views. Open an image at full size.</p>')
+        for frame, count in counts.items():
+            title = escape(group.views[frame])
             if count is None:
                 path = f"../head/{frame}.png"
                 html.append(f'<h3>{title} · New · Head only</h3><a href="{path}">'
@@ -534,7 +557,7 @@ def generate(folder):
     (output / "changes.json").write_text(json.dumps(changes))
     if stats:
         (output / "motion.json").write_text(json.dumps(stats))
-    caption, data, notes, discovery = summary(folder, builds)
+    caption, data, notes, stills = summary(folder, builds)
     if ui_stills:
         notes.append("Labelled UI views contribute to the pixel counts of their scenes. Only the first view is timed.")
     if players:
@@ -544,8 +567,8 @@ def generate(folder):
             "Motion mismatch gives the share of pixels where that step's signed luma change differs between "
             "builds by at least 24 out of 255. Peaks can reflect intentional changes as well as flicker."
         )
-    (output / "report.md").write_text(markdown(caption, data, notes, discovery))
-    (output / "index.html").write_text(gallery(caption, data, notes, players, ui_stills, discovery))
+    (output / "report.md").write_text(markdown(caption, data, notes, stills))
+    (output / "index.html").write_text(gallery(caption, data, notes, players, ui_stills, stills))
 
 
 if __name__ == "__main__":

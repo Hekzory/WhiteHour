@@ -167,25 +167,27 @@ record Apparition(TrailProfile trail, float rotation, int began, int lifetime, f
         return false;
     }
 
-    void submit(LevelSubmitContext context, int now) {
+    /** Return the submitted torso for this frame, excluding the barely visible fade. */
+    Vec3 submit(LevelSubmitContext context, int now) {
         float age = now - began + context.levelState().worldPartialTicks;
         float progress = age / lifetime;
-        if (progress <= 0 || progress >= 1) return;
+        if (progress <= 0 || progress >= 1) return null;
         Vec3 world = trail.at(progress);
         Vec3 pos = world.subtract(context.levelState().cameraRenderState.pos);
         float distanceFade = Math.clamp(((float) pos.length() - 5) / 4, 0f, 1f);
         int alpha = Math.round(220 * distanceFade * Math.min(1, 5 * Math.min(progress, 1 - progress)));
-        if (alpha < 4) return;
+        if (alpha < 4) return null;
 
         var level = Minecraft.getInstance().level;
         BlockPos head = BlockPos.containing(world.add(0, 1.4, 0));
-        if (level == null || !level.hasChunk(head.getX() >> 4, head.getZ() >> 4)) return;
+        if (level == null || !level.hasChunk(head.getX() >> 4, head.getZ() >> 4)) return null;
         if (ClientFog.nearLight(world)) {
             attempt.blocked();
-            return;
+            return null;
         }
         var frustum = context.levelState().cameraRenderState.cullFrustum;
-        if (frustum != null && !frustum.isVisible(AABB.ofSize(world.add(0, 1, 0), 1, 2, 1))) return;
+        var torso = world.add(0, 1, 0);
+        if (frustum != null && !frustum.isVisible(AABB.ofSize(torso, 1, 2, 1))) return null;
         int light = LightCoordsUtil.getLightCoords(level, head);
         HumanoidRenderState state = new HumanoidRenderState();
         state.ageInTicks = age;
@@ -203,5 +205,6 @@ record Apparition(TrailProfile trail, float rotation, int began, int lifetime, f
                 light, OverlayTexture.NO_OVERLAY, alpha << 24 | 0x435467, null, 0);
         pose.popPose();
         attempt.finish(Outcome.PLAYED);
+        return alpha >= 22 ? torso : null;
     }
 }

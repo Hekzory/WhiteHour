@@ -5,6 +5,8 @@ import dev.hekzory.whitehour.IllusionCue;
 import dev.hekzory.whitehour.acoustics.MistAcoustics;
 import dev.hekzory.whitehour.illusion.Illusions;
 import dev.hekzory.whitehour.illusion.XaeroMaps;
+import dev.hekzory.whitehour.journal.JournalOpen;
+import dev.hekzory.whitehour.journal.JournalScreen;
 import dev.hekzory.whitehour.render.FieldInstruments;
 import dev.hekzory.whitehour.render.FogRenderer;
 import dev.hekzory.whitehour.render.mixin.ClientLevelAccessor;
@@ -22,6 +24,8 @@ public final class WhiteHourClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientFog.init();
         ReadingHud.init();
+        ClientPlayNetworking.registerGlobalReceiver(JournalOpen.TYPE, (data, context) ->
+                context.client().gui.setScreen(new JournalScreen(data)));
         ClientPlayNetworking.registerGlobalReceiver(FogSnapshot.TYPE, (data, context) -> {
             ReadingHud.changed(ClientFog.current(), data);
             ClientFog.receive(data);

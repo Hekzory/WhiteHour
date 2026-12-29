@@ -1,15 +1,33 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.knowledge.Discovery;
+import java.util.ArrayList;
+import java.util.List;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
+import net.minecraft.world.level.Level;
 
 public final class InstrumentTooltips {
     private InstrumentTooltips() {}
+
+    /** A short row of examples from the current world's support tags, in data pack order. */
+    public static List<ItemStack> supports(Level level, boolean hanging) {
+        var examples = new ArrayList<ItemStack>();
+        var blocks = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+        for (var support : blocks.getTagOrEmpty(hanging ? WardLantern.MOUNTS : WardLantern.BASES)) {
+            var item = support.value().asItem();
+            if (item != Items.AIR) examples.add(item.getDefaultInstance());
+            if (examples.size() == 5) break;
+        }
+        return examples;
+    }
 
     public static void init() {
         ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> {

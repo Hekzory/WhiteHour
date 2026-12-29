@@ -1,6 +1,8 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.WhiteHour;
+import dev.hekzory.whitehour.journal.Encounters;
+import dev.hekzory.whitehour.journal.Observation;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -55,9 +57,15 @@ final class Instruments {
 
         var clockKey = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("whitehour", "mist_clock"));
         Item clock = Registry.register(BuiltInRegistries.ITEM, clockKey, new MistClock(new Item.Properties().setId(clockKey)));
+        var journalKey = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(WhiteHour.ID, "field_journal"));
+        Item journal = Registry.register(BuiltInRegistries.ITEM, journalKey,
+                new FieldJournalItem(new Item.Properties().setId(journalKey)));
         var tab = ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace("tools_and_utilities"));
-        CreativeModeTabEvents.modifyOutputEvent(tab).register(output -> output.accept(clock));
-        registerTab(lamp, post, clock);
+        CreativeModeTabEvents.modifyOutputEvent(tab).register(output -> {
+            output.accept(clock);
+            output.accept(journal);
+        });
+        registerTab(lamp, List.of(lamp.asItem(), post.asItem(), clock, journal));
 
         ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof BellBlockEntity) {
@@ -72,13 +80,12 @@ final class Instruments {
         });
     }
 
-    private static void registerTab(Block lamp, Block post, Item clock) {
+    private static void registerTab(Block lamp, List<Item> instruments) {
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, Identifier.fromNamespaceAndPath(WhiteHour.ID, "instruments"),
                 FabricCreativeModeTab.builder()
                         .title(Component.translatable("itemGroup.whitehour.instruments"))
                         .icon(() -> lamp.asItem().getDefaultInstance())
                         .displayItems((parameters, output) -> {
-                            var instruments = List.of(lamp.asItem(), post.asItem(), clock);
                             instruments.forEach(output::accept);
                             // A block can support a lantern from both sides. Respect the world's tags.
                             var blocks = parameters.holders().lookupOrThrow(Registries.BLOCK);
@@ -112,6 +119,7 @@ final class Instruments {
             for (ServerPlayer player : level.players()) {
                 var pos = BellPattern.nearest(bells, player.position());
                 if (pos == null) continue;
+                Encounters.bell(player, chime == WARNING ? Observation.BELL : Observation.RETREAT);
                 // Broadcasting both bells would double every stroke in overlapping villages.
                 player.connection.send(new ClientboundSoundPacket(sound, SoundSource.BLOCKS,
                         pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 0.72F, 1F, level.getRandom().nextLong()));

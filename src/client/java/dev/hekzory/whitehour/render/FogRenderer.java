@@ -240,6 +240,7 @@ public final class FogRenderer {
         if (share) draw(encoder, parameters, grid, depth, roofView, flowView, shadowView, volume, null, variant);
         draw(encoder, parameters, target.getColorTextureView(), depth, roofView, flowView, shadowView, volume,
                 share ? grid : noiseView, variant);
+        if (strength > 0) Illusions.composited(camera, level.worldPartialTicks);
     }
 
     private static void draw(CommandEncoder encoder, GpuBufferSlice parameters, GpuTextureView color,

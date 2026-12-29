@@ -15,7 +15,7 @@ from pathlib import Path
 
 import discovery
 import motion
-from report import DISCOVERY_STILLS, SCENES, UI_STILLS
+from report import DISCOVERY_STILLS, JOURNAL_STILLS, SCENES, UI_STILLS
 from smoke import ROOT, server
 
 BUILD = ROOT / "build"
@@ -287,13 +287,22 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             process.wait()
 
 
-def capture_finds(client, check, shot):
+def capture_finds(client, check, shot, *, journal):
     equip = "item replace entity Capture weapon."
     check(equip + "mainhand with whitehour:lantern_drawing", "Replaced")
     check(equip + "offhand with whitehour:clock_tablet", "Replaced")
     for name in ("discovery_hands", "discovery_items", "discovery_unread", "discovery_known", "discovery_copy"):
-        motion.request(client, name=name, last=name == "discovery_copy")
+        motion.request(client, name=name, last=not journal and name == "discovery_copy")
         shot(name)
+    if journal:
+        # The lantern recipe was learned from the drawing above. Fill the other two
+        # bookmarks only after the unread and known item tooltips are on disk.
+        for recipe in ("gauge_post", "mist_clock"):
+            check(f"recipe give Capture whitehour:{recipe}", "Unlocked")
+        check(equip + "mainhand with whitehour:field_journal", "Replaced")
+        for name in ("journal_wisp", "journal_lantern"):
+            motion.request(client, name=name, last=name == "journal_lantern")
+            shot(name)
 
 
 def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gpu_timing=False):
@@ -333,6 +342,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
         legacy_hud = baseline and "dev/hekzory/whitehour/client/ReadingHud.class" not in jar.namelist()
         # The candidate must always pass the new scenes. Only pre-discovery baselines skip them.
         finds = not baseline or "dev/hekzory/whitehour/knowledge/Discovery.class" in jar.namelist()
+        journal = not baseline or "dev/hekzory/whitehour/journal/JournalScreen.class" in jar.namelist()
         plain = baseline and "jade" not in json.loads(jar.read("fabric.mod.json"))["entrypoints"]
     args = [runtime["java"], "-Xmx3G", "--enable-native-access=ALL-UNNAMED",
             f"-Dcapture.gpu={str(gpu_timing).lower()}",
@@ -426,7 +436,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 elapsed("shore and motion")
                 if finds:
                     discovery.capture(client, check, shot)
-                    capture_finds(client, check, shot)
+                    capture_finds(client, check, shot, journal=journal)
                     elapsed("discovery")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")
@@ -444,9 +454,12 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
     if "Using graphics backend Vulkan," not in logs or not device:
         raise RuntimeError("Expected Vulkan, refusing to compare a fallback renderer")
     output.mkdir(parents=True, exist_ok=True)
-    results = {"renderer": "Vulkan " + device[1], "scenes": {}, "discovery": finds}
+    results = {"renderer": "Vulkan " + device[1], "scenes": {}, "discovery": finds, "journal": journal}
     if finds:
         for name in DISCOVERY_STILLS:
+            shutil.copyfile(client / f"{name}.png", output / f"{name}.png")
+    if journal:
+        for name in JOURNAL_STILLS:
             shutil.copyfile(client / f"{name}.png", output / f"{name}.png")
     for scene in SCENES:
         data = json.loads((client / f"{scene}.json").read_text())

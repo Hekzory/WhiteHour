@@ -4,6 +4,7 @@ import dev.hekzory.whitehour.IllusionCue;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.illusion.IllusionStats.Attempt;
 import dev.hekzory.whitehour.illusion.IllusionStats.Outcome;
+import dev.hekzory.whitehour.journal.Observation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
@@ -50,6 +52,7 @@ public final class Illusions {
     private static float facing;
     private static Passerby passerby;
     private static WanderingLight wisp;
+    private static Glow glow;
     private static Vec3 previous;
     private static int time;
 
@@ -83,26 +86,51 @@ public final class Illusions {
     /** Losing sight or the last free light slot ends the event instead of flashing it back on. */
     public static Glow light(ClientLevel level, Vec3 eye, boolean available) {
         if (wisp == null) return null;
-        Glow light = available && ClientFog.exposure() > 0 ? wisp.sample(level, eye, time) : null;
-        if (light == null) cancelLight(Outcome.INTERRUPTED);
-        return light;
+        glow = available && ClientFog.exposure() > 0 ? wisp.sample(level, eye, time) : null;
+        if (glow == null) cancelLight(Outcome.INTERRUPTED);
+        return glow;
     }
 
     private static void cancelLight(Outcome reason) {
         if (wisp != null) wisp.attempt().reject(reason);
         wisp = null;
+        glow = null;
+    }
+
+    /** Called once after composition. A queued sound or a reserved light slot is not a sighting. */
+    public static void composited(CameraRenderState camera, float partial) {
+        if (glow == null && passerby == null) return;
+        if (glow != null && glow.gain() >= 0.1f && EncounterReports.missing(Observation.WISP)) {
+            var point = glow.previous().lerp(glow.point(), partial);
+            EncounterReports.mist(camera, point, point, Observation.WISP);
+        }
+        if (passerby == null || !EncounterReports.missing(Observation.PASSERBY)) return;
+        // Follow the active curls in valley.fsh:footfalls, including their rise and distance fade.
+        for (int i = 0; i < Passerby.COUNT; i++) {
+            float age = (passerby.age(partial) - i) * passerby.interval();
+            if (age < 0.05f || age > 0.9f) continue;
+            Vec3 foot = passerby.start().add(passerby.stride().scale(i));
+            Vec3 point = foot.add(0, 0.09 + 0.59 * age, 0);
+            double distance = point.distanceToSqr(camera.pos);
+            if (distance >= 1 && distance < 17 * 17) {
+                EncounterReports.mist(camera, point, foot, Observation.PASSERBY);
+                if (!EncounterReports.missing(Observation.PASSERBY)) return;
+            }
+        }
     }
 
     public static void init() {
         ActionRecorder.init();
+        EncounterReports.init();
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> stats = new IllusionStats());
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> clear());
         ClientTickEvents.END_CLIENT_TICK.register(Illusions::tick);
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             Apparition visible = figure;
             if (visible != null && ClientFog.exposure() > 0) {
-                visible.submit(context, time);
-                if (second != null) second.submit(context, time);
+                var first = visible.submit(context, time);
+                var partner = second == null ? null : second.submit(context, time);
+                EncounterReports.figures(context.levelState().cameraRenderState, first, partner);
             }
         });
     }
@@ -110,6 +138,7 @@ public final class Illusions {
     /** Cancel delayed footsteps as well as sounds already playing, without muting any other source. */
     public static void clear() {
         ActionRecorder.clear();
+        EncounterReports.clear();
         stopPlayback(Outcome.INTERRUPTED);
     }
 
@@ -157,6 +186,7 @@ public final class Illusions {
     }
 
     private static void tick(Minecraft client) {
+        EncounterReports.checkBell(client);
         LocalPlayer player = client.player;
         if (!client.isPaused()) ActionRecorder.tick(player);
         if (!exposed(player)) {
@@ -337,7 +367,10 @@ public final class Illusions {
             // The passerby's sounds share its visual outcome. Muting the audio
             // queue must still leave the curls a chance to appear.
             Attempt event = audio == null ? passage : audio;
-            if (event != null && result == SoundEngine.PlayResult.STARTED) event.finish(Outcome.PLAYED);
+            if (event != null && result == SoundEngine.PlayResult.STARTED) {
+                event.finish(Outcome.PLAYED);
+                if (echoPending && EncounterReports.audible(client, sound)) EncounterReports.report(Observation.STEPS);
+            }
             return true;
         });
         if (pending.isEmpty() && audio != null) cancelAudio(Outcome.INTERRUPTED);

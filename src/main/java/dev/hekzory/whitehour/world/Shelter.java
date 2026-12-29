@@ -1,6 +1,8 @@
 package dev.hekzory.whitehour.world;
 
 import dev.hekzory.whitehour.WhiteHour;
+import dev.hekzory.whitehour.journal.Journal;
+import dev.hekzory.whitehour.journal.Observation;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
@@ -76,10 +78,20 @@ final class Shelter {
         }
         long now = WhiteHour.activeTicks();
         if (inspect || !at.equals(entry.lastPosition) || now - entry.checkedAt >= 5) {
+            boolean wasInside = entry.sheltered && now - entry.checkedAt <= 5;
             entry.route = sample(level, at);
             var inlet = search.opening();
             entry.opening = inlet == null ? null : at.offset(inlet.x(), inlet.y(), inlet.z());
             entry.sheltered = entry.door.protectedAt(entry.route, now, WhiteHour.config().doorGraceSeconds * 20);
+            if (wasInside && entry.opening != null && WhiteHour.phase().equals("whiteout")) {
+                if (entry.route == AirSearch.Route.DOOR && entry.sheltered
+                        && !level.getBlockState(entry.opening).is(BlockTags.TRAPDOORS)) {
+                    Journal.observe(player, Observation.DOOR);
+                } else if (entry.route == AirSearch.Route.OPEN && at.equals(entry.lastPosition) && !WardSystem.warded(player)) {
+                    // An opening appeared in the room. Walking outside or letting the door grace expire doesn't count.
+                    Journal.observe(player, Observation.BREACH);
+                }
+            }
             entry.lastPosition = at;
             entry.checkedAt = now;
         }

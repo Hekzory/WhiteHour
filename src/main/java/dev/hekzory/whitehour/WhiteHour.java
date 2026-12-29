@@ -1,5 +1,7 @@
 package dev.hekzory.whitehour;
 
+import dev.hekzory.whitehour.journal.Encounters;
+import dev.hekzory.whitehour.journal.Journal;
 import dev.hekzory.whitehour.knowledge.Discovery;
 import dev.hekzory.whitehour.knowledge.RecipeKnowledge;
 import dev.hekzory.whitehour.world.WardSystem;
@@ -24,6 +26,8 @@ public final class WhiteHour implements ModInitializer {
         WardSystem.init();
         Discovery.init();
         RecipeKnowledge.init();
+        Journal.init();
+        Encounters.init();
         DiscoveryStructures.init();
         NameVisibility.init();
         PayloadTypeRegistry.clientboundPlay().register(FogSnapshot.TYPE, FogSnapshot.CODEC);

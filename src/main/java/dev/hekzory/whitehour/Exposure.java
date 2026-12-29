@@ -1,6 +1,8 @@
 package dev.hekzory.whitehour;
 
 import dev.hekzory.whitehour.illusion.IllusionSite;
+import dev.hekzory.whitehour.journal.Encounters;
+import dev.hekzory.whitehour.journal.Journal;
 import dev.hekzory.whitehour.world.WardSystem;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +24,7 @@ final class Exposure {
     private static final RandomGenerator RANDOM = RandomGenerator.getDefault();
 
     static void clear() {
+        Encounters.clear();
         SENT.clear();
         SURVEY_EYES.clear();
         resetSchedules();
@@ -30,6 +33,7 @@ final class Exposure {
     static void resetSchedules() { SCHEDULES.clear(); }
 
     static void forget(ServerPlayer player) {
+        Encounters.forget(player);
         SENT.remove(player.getUUID());
         SURVEY_EYES.remove(player.getUUID());
         SCHEDULES.remove(player.getUUID());
@@ -54,6 +58,7 @@ final class Exposure {
         boolean enabled = enabled(player.level()) && !player.isSpectator();
         float strength = enabled ? weather.strength() : 0;
         boolean alive = player.isAlive();
+        if (changedLevel || !alive || player.isSpectator()) Encounters.forget(player);
         boolean low = alive && strength > 0 && player.getY() < ceiling();
         boolean shelter = low && WardSystem.sheltered(player, inspect || changedLevel);
         boolean ward = low && WardSystem.warded(player);
@@ -89,6 +94,7 @@ final class Exposure {
         if (!value.equals(previous) || (elapsed > 0 && activeTicks() % 100 == 0)) {
             if (!ServerPlayNetworking.canSend(player, FogSnapshot.TYPE)) return null;
             ServerPlayNetworking.send(player, value);
+            if (elapsed > 0) Journal.height(player, previous, value);
             SENT.put(id, value);
         }
         if (changedLevel || weather.phase != Phase.WHITEOUT || !alive) SCHEDULES.remove(id);
@@ -120,7 +126,7 @@ final class Exposure {
                     cue = "wisp";
                     schedule.reserveLight(activeTicks());
                 }
-                ServerPlayNetworking.send(player, new IllusionCue(cue));
+                Encounters.send(player, cue);
             }
         }
     }
@@ -145,7 +151,7 @@ final class Exposure {
         if (value.exposure() == 0) return failure("ward", "A ward lantern protects the player.");
         var schedule = SCHEDULES.computeIfAbsent(player.getUUID(), key -> new IllusionSchedule());
         schedule.defer(config, weather.pattern, RANDOM, activeTicks(), cue);
-        ServerPlayNetworking.send(player, new IllusionCue(cue));
+        Encounters.send(player, cue);
         return null;
     }
 }

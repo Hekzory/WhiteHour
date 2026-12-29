@@ -12,8 +12,9 @@ and dedicated worlds. Back up your world before installing or upgrading.
 ## Living with the mist
 
 In Creative, open the **White Hour** tab for all three instruments, their drawings,
-tablets and carvings, four lantern supports and a bell. The instruments also remain in their usual vanilla tabs.
-Their tooltips follow your key bindings.
+tablets and carvings, the **Field Journal**, four lantern supports and a bell.
+The instruments also remain in their usual vanilla tabs. Their tooltips follow your key bindings.
+Craft the Field Journal with a book, white dye and string.
 
 * The cycle runs for 80 minutes of active play. Clear weather lasts 64 minutes, followed
   by a two-minute warning, 12 minutes of dense mist and two minutes of clearing.

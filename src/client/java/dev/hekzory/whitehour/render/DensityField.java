@@ -68,7 +68,7 @@ final class DensityField implements AutoCloseable {
     }
 
     void parameters(ByteBuffer data, FieldFrame next, Vec3 eye, float fraction) {
-        FieldFrame from = next != null && next.equals(frame) ? prior : frame;
+        FieldFrame from = next == null ? null : next.history(frame, prior);
         if (next == null) {
             data.putLong(0).putLong(0);
         } else {
@@ -91,8 +91,9 @@ final class DensityField implements AutoCloseable {
             return noise;
         }
         if (!next.equals(frame)) {
-            advance(device, encoder, parameters, noise, roof, currents);
-            prior = frame;
+            FieldFrame from = next.history(frame, prior);
+            advance(device, encoder, parameters, noise, roof, currents, from != frame);
+            prior = from;
             frame = next;
             resolvedAt = -1;
         }
@@ -115,8 +116,11 @@ final class DensityField implements AutoCloseable {
     }
 
     private void advance(GpuDevice device, CommandEncoder encoder, GpuBufferSlice parameters,
-                         GpuTextureView noise, GpuTextureView roof, GpuTextureView currents) {
-        GpuTextureView output = previous != null ? previous : create(device);
+                         GpuTextureView noise, GpuTextureView roof, GpuTextureView currents, boolean replay) {
+        // A same-tick shift rewrites the prediction in place, always reading
+        // from the previous tick. Only a new step swaps the two volumes.
+        GpuTextureView input = replay ? previous : current;
+        GpuTextureView output = replay ? current : previous != null ? previous : create(device);
         var linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         try (var pass = encoder.createRenderPass(() -> "White Hour density", LAYOUT, output)) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
@@ -125,10 +129,10 @@ final class DensityField implements AutoCloseable {
             pass.setUniform("Noise", noise, RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR));
             pass.setUniform("Roof", roof, linear);
             pass.setUniform("Currents", currents, linear);
-            pass.setUniform("Previous", current == null ? noise : current, linear);
+            pass.setUniform("Previous", input == null ? noise : input, linear);
             pass.draw(3, 1, 0, 0);
         }
-        previous = current;
+        previous = input;
         current = output;
     }
 

@@ -36,12 +36,12 @@ import net.minecraft.world.phys.Vec3;
 
 /** Client-thread sampling of placed and carried lights. Only the visible snapshot goes to the renderer. */
 record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float green, float blue, float intensity,
-                   Vec3 outward, float lastPulse, float pulse) {
-    static final int LIMIT = 12;
-    private static final int RANGE = 24;
+                   Vec3 outward, float lastPulse, float pulse, float priorIntensity) {
+    private static final LightBudget budget = new LightBudget();
+    static final int LIMIT = LightBudget.LIMIT;
+    private static final int RANGE = 32;
     private static final ResourceKey<Block> WARD = ResourceKey.create(Registries.BLOCK,
             Identifier.fromNamespaceAndPath(WhiteHour.ID, "ward_lantern"));
-    private static final List<Block> COPPER_LANTERNS = Blocks.COPPER_LANTERN.asList();
     private static ClientLevel world;
     private static Vec3 origin;
     private static long scanned;
@@ -62,6 +62,21 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         }
     }
 
+    private LocalLights(Vec3 center, Vec3 previous, float radius, float red, float green, float blue, float intensity,
+                        Vec3 outward, float lastPulse, float pulse) {
+        this(center, previous, radius, red, green, blue, intensity, outward, lastPulse, pulse, intensity);
+    }
+
+    LocalLights fade(float from, float to) {
+        if (from == 1 && to == 1) return this;
+        return new LocalLights(center, previous, radius, red, green, blue, intensity * to, outward,
+                lastPulse, pulse, intensity * from);
+    }
+
+    float intensity(float tick) {
+        return priorIntensity + tick * (intensity - priorIntensity);
+    }
+
     private LocalLights(Vec3 center, float radius, float red, float green, float blue, float intensity) {
         this(center, center, radius, red, green, blue, intensity, Vec3.ZERO, 0, 0);
     }
@@ -71,6 +86,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
     }
 
     static void clear() {
+        budget.clear();
         world = null;
         candidates = List.of();
     }
@@ -79,9 +95,11 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         return ColdPane.capture(level, eye, candidates);
     }
 
-    static List<LocalLights> capture(ClientLevel level, Vec3 eye, Sources sources) {
+    static List<LocalLights> capture(ClientLevel level, Vec3 eye, Sources sources, List<BlockPos> fields) {
         long tick = level.getGameTime();
-        if (world != level || scannedSources != sources || tick < scanned || tick - scanned >= 6
+        boolean reset = world != level || scannedSources != sources || tick < scanned || origin.distanceToSqr(eye) > 16 * 16;
+        if (reset) budget.clear();
+        if (reset || tick - scanned >= 6
                 || origin.distanceToSqr(eye) > 9) {
             world = level;
             origin = eye;
@@ -93,17 +111,23 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         // Check the actual state and line of sight every tick, including after a door closes.
         List<LocalLights> visible = new ArrayList<>(LIMIT);
         if (sources == Sources.MIST) carried(level, eye, visible);
+        List<LocalLights> placed = sources == Sources.DEW ? visible : new ArrayList<>();
         for (BlockPos pos : candidates) {
-            if (visible.size() == LIMIT) break;
+            if (sources == Sources.DEW && visible.size() == LIMIT) break;
+            if (sources == Sources.MIST && (pos.distToCenterSqr(eye) > 30 * 30
+                    || Math.abs(pos.getY() + 0.5 - eye.y) > 13)) continue;
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk == null) continue;
             BlockState state = chunk.getBlockState(pos);
             if (!sources.test(state)) continue;
+            if (sources == Sources.MIST && state.is(WARD) && state.getLightEmission() == 15) fields.add(pos);
+            if (visible.size() == LIMIT) continue;
             LocalLights light = state.getLightEmission() > 0
-                    ? flame(pos, state) : window(level, eye, pos, state, visible);
-            if (light != null && WardSystem.reaches(level, pos, eye)) visible.add(light);
+                    ? flame(pos, state) : window(level, eye, pos, state, placed);
+            if (light != null && WardSystem.reaches(level, pos, eye)) placed.add(light);
         }
         if (sources == Sources.DEW) return List.copyOf(visible);
+        budget.select(placed, eye, visible);
         // The private glimmer never displaces a real light or emits the two-pulse signal.
         var glow = Illusions.light(level, eye, visible.size() < LIMIT);
         if (glow != null && glow.gain() > 0) {
@@ -162,7 +186,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
         BlockPos at = BlockPos.containing(eye);
         int x0 = at.getX() - RANGE, x1 = at.getX() + RANGE;
         int z0 = at.getZ() - RANGE, z1 = at.getZ() + RANGE;
-        int y0 = Math.max(at.getY() - 9, level.getMinY()), y1 = Math.min(at.getY() + 9, level.getMaxY());
+        int y0 = Math.max(at.getY() - 15, level.getMinY()), y1 = Math.min(at.getY() + 15, level.getMaxY());
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
             for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
                 var chunk = level.getChunkSource().getChunkNow(cx, cz);
@@ -176,12 +200,15 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
             }
         }
         var result = new ArrayList<>(search.flames);
-        result.addAll(search.panes);
         result.sort(search.distance);
+        // Prefer a stable representative of adjoining glass blocks. Sorting
+        // by distance here would shift the same illuminated window every step.
+        result.addAll(search.panes.stream().sorted().toList());
         return result;
     }
 
     private static final class Search {
+        private static final List<Block> COPPER_LANTERNS = Blocks.COPPER_LANTERN.asList();
         final ClientLevel level;
         final Vec3 eye;
         final Sources sources;
@@ -193,15 +220,14 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
             this.level = level;
             this.eye = eye;
             this.sources = sources;
-            distance = Comparator.comparingDouble(p -> p.distToCenterSqr(eye));
+            distance = Comparator.comparingDouble((BlockPos p) -> p.distToCenterSqr(eye)).thenComparing(Comparator.naturalOrder());
             // Keep glass from crowding out actual flames in large buildings.
             flames = new PriorityQueue<>(distance.reversed());
             panes = new PriorityQueue<>(distance.reversed());
         }
 
         void scan(LevelChunkSection section, int x0, int y0, int z0, int x1, int y1, int z1) {
-            // Preserve betweenClosed's X/Y/Z order for equal-distance lights. Only
-            // update the position for actual sources. Most cells are air or terrain.
+            // Only update the position for actual sources. Most cells are air or terrain.
             int center = (int) Math.floor(eye.x);
             for (int z = z0; z <= z1; z++) {
                 double dz = z + 0.5 - eye.z;
@@ -267,7 +293,7 @@ record LocalLights(Vec3 center, Vec3 previous, float radius, float red, float gr
                 || block == Blocks.SOUL_CAMPFIRE || block == Blocks.SOUL_LANTERN) {
             return new LocalLights(center, radius, 0.25f, 0.83f, 1, 1);
         }
-        if (block == Blocks.COPPER_TORCH || block == Blocks.COPPER_WALL_TORCH || COPPER_LANTERNS.contains(block)) {
+        if (block == Blocks.COPPER_TORCH || block == Blocks.COPPER_WALL_TORCH || Search.COPPER_LANTERNS.contains(block)) {
             return new LocalLights(center, radius, 0.42f, 1, 0.62f, 1);
         }
         return new LocalLights(center, radius, 1, 0.52f, 0.17f, 1);

@@ -1,6 +1,7 @@
 package dev.hekzory.whitehour.render;
 
 import dev.hekzory.whitehour.world.ShadowSamples;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -10,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 /** Six radial depth faces per ward, published with four adjacent depths per texel. */
 final class WardShadows {
     private static final int SIDE = 16;
-    private static final int MAX_LIGHTS = 8;
+    static final int MAX_LIGHTS = 8;
     private static final int COLUMNS = 4;
     static final int WIDTH = COLUMNS * SIDE;
     static final int HEIGHT = MAX_LIGHTS * 6 / COLUMNS * SIDE;
@@ -26,6 +27,19 @@ final class WardShadows {
     private static Snapshot snapshot;
 
     private WardShadows() {}
+
+    // A post can hide the wick while leaving most of its volume in view.
+    // The server's visible wards always have priority, including for the gauge.
+    // Use spare shadow slots only for nearby, loaded, charged lantern blocks.
+    static List<BlockPos> fields(List<BlockPos> visible, List<BlockPos> nearby) {
+        if (nearby.isEmpty() || visible.size() >= MAX_LIGHTS) return visible;
+        var fields = new ArrayList<>(visible);
+        for (var lamp : nearby) {
+            if (!fields.contains(lamp)) fields.add(lamp);
+            if (fields.size() == MAX_LIGHTS) break;
+        }
+        return List.copyOf(fields);
+    }
 
     static void clear() {
         world = null;

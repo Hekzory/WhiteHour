@@ -3,6 +3,7 @@ package dev.hekzory.whitehour.render;
 import dev.hekzory.whitehour.client.ClientFog;
 import dev.hekzory.whitehour.render.mixin.ClientLevelAccessor;
 import dev.hekzory.whitehour.world.WardSystem;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -12,9 +13,9 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.BiomeTags;
 
 /** Keep the shadow faces and their positions together across the client/render thread boundary. */
-record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows.Snapshot shadows,
+record Atmosphere(RoofMap terrain, List<BlockPos> wards, int directWards, int radius, WardShadows.Snapshot shadows,
                   List<LocalLights> lights, float forest, float coast, float flash, boolean surveying, RoomMist room,
-                  RoomMist priorRoom, List<ColdPane> windows) {
+                  RoomMist priorRoom, List<ColdPane> windows, GlassDepth glass) {
     private static volatile Atmosphere current;
     private static ClientLevel world;
     private static int refresh;
@@ -27,6 +28,7 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows
         world = null;
         current = null;
         WardShadows.clear();
+        GlassDepth.clear();
         LocalLights.clear();
         HearthParticles.reset();
     }
@@ -71,18 +73,28 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows
         // The server ranks by distance, but moving past a pair must not invalidate both shadow maps.
         if (wards.size() > 1) wards = wards.stream().sorted().toList();
         int radius = ClientFog.lanternRadius();
-        var shadows = WardShadows.capture(level, wards, radius);
+        int direct = wards.size();
         if (!mist) {
+            var shadows = WardShadows.capture(level, wards, radius);
             LocalLights.clear();
-            current = new Atmosphere(null, wards, radius, shadows, List.of(), 0, 0, 0, true,
-                    RoomMist.OUTSIDE, RoomMist.OUTSIDE, List.of());
+            current = new Atmosphere(null, wards, direct, radius, shadows, List.of(), 0, 0, 0, true,
+                    RoomMist.OUTSIDE, RoomMist.OUTSIDE, List.of(), null);
             return;
         }
         var eye = client.gameRenderer.mainCamera().position();
-        var terrain = RoofMap.capture(level, BlockPos.containing(eye), last == null ? null : last.terrain, ++refresh % 8 == 0);
+        var at = BlockPos.containing(eye);
+        var terrain = RoofMap.capture(level, at, last == null ? null : last.terrain, ++refresh % 8 == 0);
+        // Either transparency mode can leave the window in scene depth.
+        // The shader checks for a face hit before extending the ray.
+        var glass = wave.strength() == 0 ? null
+                : GlassDepth.capture(level, at, last == null ? null : last.glass,
+                        last == null || last.terrain == null || refresh % 6 == 0);
         var priorRoom = last == null || last.terrain == null ? null : last.room;
         var room = RoomMist.tick(level, eye, priorRoom);
-        var lights = LocalLights.capture(level, eye, LocalLights.Sources.forWave(wave));
+        var nearby = new ArrayList<BlockPos>();
+        var lights = LocalLights.capture(level, eye, LocalLights.Sources.forWave(wave), nearby);
+        wards = WardShadows.fields(wards, nearby);
+        var shadows = WardShadows.capture(level, wards, radius);
         HearthParticles.tick(client);
         float forest = 0, coast = 0;
         if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null) {
@@ -95,7 +107,7 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int radius, WardShadows
             coast = last.coast + 0.06f * (coast - last.coast);
         }
         float flash = Math.clamp(((ClientLevelAccessor) level).whitehour$skyFlashTime() * 0.5f, 0, 1);
-        current = new Atmosphere(terrain, wards, radius, shadows, lights, forest, coast, flash, survey, room,
-                priorRoom, LocalLights.windows(level, eye));
+        current = new Atmosphere(terrain, wards, direct, radius, shadows, lights, forest, coast, flash, survey, room,
+                priorRoom, LocalLights.windows(level, eye), glass);
     }
 }

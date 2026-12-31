@@ -141,8 +141,15 @@ spreads outward along the wall normal.
 White Hour needs no shader pack. With [Iris](https://modrinth.com/mod/iris), hand poses
 and mist lighting adapt when you enable or disable a pack in game. White Hour leaves
 your shader settings alone. Depth, reflections and light scattering can vary by pack.
-The renderer approximates roofs with a height map, traces shadows for
-up to eight visible wards and samples up to twelve nearby light sources. Small openings
+
+Nearby stained glass blocks and panes show tinted mist behind the window. When
+the depth buffer ends at the glass, a local block map estimates where that mist
+ends. Small shapes and moving entities can differ from their exact outlines.
+
+The renderer approximates roofs with a height map and traces shadows for
+up to eight ward volumes. It selects 18 nearby lights and can use six more slots
+while fading between them. A post hiding a nearby lantern no longer removes the
+whole field. The gauge still follows the server’s list of visible wards. Small openings
 and narrow obstructions may look different from the server's exact protection check.
 
 During a whiteout, White Hour can use faster Vulkan shaders on Windows and Linux
@@ -194,11 +201,12 @@ Reconnecting or restarting the world preserves the result, including a miss.
 
 ## Learning the recipes
 
-Use a drawing or tablet in the air, or use a carving where you find it. One click
-teaches you one recipe. You keep the find and can pass it to another player.
-The tooltip tells you if you already know the recipe, even while the find is in a chest.
+Use a drawing or tablet in the air, or use a carving where you find it. Learning
+a new recipe from a drawing uses up one copy, even in Creative. Tablets and carvings
+can be read by any number of players. A green tooltip marks recipes you already know,
+even in a chest. Trying to learn one again shows a reminder and keeps the drawing.
 Once you know a carving, use it again with paper in your main hand to make a drawing
-for a friend. Reading is free. Making a copy costs one sheet if it fits in your inventory.
+for a friend. Making a copy costs one sheet if it fits in your inventory.
 
 | Recipe | Carvings | Drawings | Tablets |
 | --- | --- | --- | --- |

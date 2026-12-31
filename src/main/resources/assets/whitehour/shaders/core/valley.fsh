@@ -20,6 +20,7 @@ uniform sampler2D Density;
 uniform sampler2D WardDepth;
 #ifndef INTEGRATE_GRID
 uniform sampler2D Grid;
+uniform sampler2D GlassCells;
 #endif
 #endif
 #endif
@@ -47,6 +48,8 @@ layout(std140) uniform Volume {
     vec4 History;   // shift since previous atlas, elapsed ticks
     vec4 Horizon;   // opaque distance, wave weight, dense ray height, crest transition
     vec4 Transport; // wind at integer tick, displacement per tick
+    vec4 GlassEye;  // camera in the window map, enabled
+    vec4 Dye[16];
 };
 
 layout(location = 0) in vec4 farPoint;
@@ -971,6 +974,63 @@ vec4 condensation(vec3 ray, float limit) {
     return vec4(0);
 }
 
+// Classic transparency keeps the colour behind stained glass but replaces
+// its depth. Recover an opaque limit only when that depth hits a window face.
+// Four layers share one texel. Solid blocks and fluids both stop the walk.
+int glassCell(ivec3 cell) {
+    vec4 values = texelFetch(GlassCells, ivec2(cell.x, cell.z + 64 * (cell.y >> 2)), 0);
+    return int(round(values[cell.y & 3] * 255.0));
+}
+
+bool mapped(ivec3 cell) {
+    return all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, ivec3(64, 32, 64)));
+}
+
+float behindGlass(vec3 endpoint, vec3 ray, float limit, out vec3 tint) {
+    tint = vec3(1);
+    if (GlassEye.w == 0.0 || limit >= 24.0) return limit;
+    vec3 surface = GlassEye.xyz + endpoint;
+    ivec3 cell = ivec3(floor(surface + ray * 0.002));
+    if (!mapped(cell)) return limit;
+    int material = glassCell(cell);
+    if (material < 2) return limit;
+
+    vec3 local = surface - vec3(cell);
+    vec3 edge = min(abs(local), abs(1.0 - local));
+    float face = min(min(edge.x, edge.y), edge.z);
+    if (material >= 18) {
+        vec2 pane = abs(abs(local.xz - 0.5) - 0.0625);
+        face = min(face, min(pane.x, pane.y));
+    }
+    if (face > 0.0015) return limit;
+
+    // March from the actual glass surface, without touching foreground depth.
+    vec3 stepSize = 1.0 / max(abs(ray), vec3(1e-7));
+    ivec3 direction = ivec3(sign(ray));
+    vec3 next = (step(vec3(0), ray) - local) * vec3(direction) * stepSize;
+    next = mix(next, vec3(1e8), equal(direction, ivec3(0)));
+    float distance = limit;
+    for (int i = 0; i < 80; i++) {
+        float boundary = min(next.x, min(next.y, next.z));
+        bvec3 crossed = lessThanEqual(next, vec3(boundary));
+        cell += ivec3(crossed) * direction;
+        next += vec3(crossed) * stepSize;
+        if (!mapped(cell)) {
+            distance = max(80.0, Horizon.x);
+            break;
+        }
+        distance = limit + boundary;
+        if (glassCell(cell) == 1) break;
+    }
+    float strength = (1.0 - smoothstep(18.0, 24.0, limit))
+            * (1.0 - smoothstep(5.0, 8.0, abs(endpoint.y)));
+    // Tint only the part behind the glass. Never weaken extinction to let
+    // colour through, even on a fully opaque ray at the visibility horizon.
+    float behind = clamp((distance - limit) / max(distance, 0.001), 0.0, 1.0);
+    tint = mix(tint, Dye[(material - 2) & 15].rgb, 0.32 * strength * behind);
+    return mix(limit, max(limit, distance), strength);
+}
+
 // Anchors are exact even-numbered scene pixels. At a silhouette the
 // foreground and background can both reuse rays on their own side.
 // Opacity alone controls the filter so lighting quality never changes visibility.
@@ -1047,6 +1107,9 @@ void main() {
         fog = film + (1.0 - film.a) * fog;
     }
     if (Profile.z == 0.0) return;
+    vec3 windowTint;
+    float originalDepth = distanceToScene;
+    distanceToScene = behindGlass(endpoint, ray, originalDepth, windowTint);
 #endif
 
     // Clip the ray against both the scene and the maximum height of the fog.
@@ -1116,7 +1179,7 @@ void main() {
     vec4 volume;
 #ifndef INTEGRATE_GRID
     // Direct integration also covers sealed rooms and active doorways.
-    if (Sampling.x == 0.0 || !reconstruct(pixel, depth, close == 1.0, volume))
+    if (Sampling.x == 0.0 || distanceToScene > originalDepth || !reconstruct(pixel, depth, close == 1.0, volume))
 #endif
     {
         volume = integrate(ray, entry, exitDistance, nearDensity, vec2(pixel) + 0.5,
@@ -1143,7 +1206,7 @@ void main() {
         scattering = mix(scattering, coreLight + curlLight, haze);
         transmission *= 1.0 - haze;
     }
-    fog = vec4(scattering, 1.0 - transmission) + transmission * fog;
+    fog = vec4(scattering * windowTint, 1.0 - transmission) + transmission * fog;
 #endif
 }
 #endif

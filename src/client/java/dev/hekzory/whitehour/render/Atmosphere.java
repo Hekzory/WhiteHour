@@ -15,7 +15,7 @@ import net.minecraft.tags.BiomeTags;
 /** Keep the shadow faces and their positions together across the client/render thread boundary. */
 record Atmosphere(RoofMap terrain, List<BlockPos> wards, int directWards, int radius, WardShadows.Snapshot shadows,
                   List<LocalLights> lights, float forest, float coast, float flash, boolean surveying, RoomMist room,
-                  RoomMist priorRoom, List<ColdPane> windows) {
+                  RoomMist priorRoom, List<ColdPane> windows, GlassDepth glass) {
     private static volatile Atmosphere current;
     private static ClientLevel world;
     private static int refresh;
@@ -28,6 +28,7 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int directWards, int ra
         world = null;
         current = null;
         WardShadows.clear();
+        GlassDepth.clear();
         LocalLights.clear();
         HearthParticles.reset();
     }
@@ -77,11 +78,16 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int directWards, int ra
             var shadows = WardShadows.capture(level, wards, radius);
             LocalLights.clear();
             current = new Atmosphere(null, wards, direct, radius, shadows, List.of(), 0, 0, 0, true,
-                    RoomMist.OUTSIDE, RoomMist.OUTSIDE, List.of());
+                    RoomMist.OUTSIDE, RoomMist.OUTSIDE, List.of(), null);
             return;
         }
         var eye = client.gameRenderer.mainCamera().position();
-        var terrain = RoofMap.capture(level, BlockPos.containing(eye), last == null ? null : last.terrain, ++refresh % 8 == 0);
+        var at = BlockPos.containing(eye);
+        var terrain = RoofMap.capture(level, at, last == null ? null : last.terrain, ++refresh % 8 == 0);
+        // Only classic transparency writes the stained window into scene depth.
+        var glass = wave.strength() == 0 || client.options.improvedTransparency().get() ? null
+                : GlassDepth.capture(level, at, last == null ? null : last.glass,
+                        last == null || last.terrain == null || refresh % 6 == 0);
         var priorRoom = last == null || last.terrain == null ? null : last.room;
         var room = RoomMist.tick(level, eye, priorRoom);
         var nearby = new ArrayList<BlockPos>();
@@ -101,6 +107,6 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int directWards, int ra
         }
         float flash = Math.clamp(((ClientLevelAccessor) level).whitehour$skyFlashTime() * 0.5f, 0, 1);
         current = new Atmosphere(terrain, wards, direct, radius, shadows, lights, forest, coast, flash, survey, room,
-                priorRoom, LocalLights.windows(level, eye));
+                priorRoom, LocalLights.windows(level, eye), glass);
     }
 }

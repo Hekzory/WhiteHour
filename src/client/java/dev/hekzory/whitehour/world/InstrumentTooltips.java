@@ -33,9 +33,12 @@ public final class InstrumentTooltips {
         ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> {
             if (stack.getItem() instanceof Discovery.RecordItem record) {
                 lines.add(hint("drawing." + record.discovery().nameKey()));
-                lines.add(known(record.discovery())
-                        ? Component.translatable("whitehour.tooltip.known").withStyle(ChatFormatting.GREEN)
-                        : hint("read", Component.keybind("key.use")));
+                if (known(record.discovery())) {
+                    lines.add(Component.translatable("whitehour.tooltip.known").withStyle(ChatFormatting.GREEN));
+                } else {
+                    lines.add(hint("read", Component.keybind("key.use")));
+                    if (record.isDrawing()) lines.add(hint("single_use"));
+                }
             } else if (stack.getItem() instanceof BlockItem item && item.getBlock() instanceof Discovery.Inscription) {
                 lines.add(hint("inscription", Component.keybind("key.use")));
                 lines.add(hint("copy"));

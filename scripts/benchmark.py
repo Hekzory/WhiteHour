@@ -287,13 +287,16 @@ def companion(directory, runtime, jars, port, check, patterns, shot):
             process.wait()
 
 
-def capture_finds(client, check, shot, *, journal):
+def capture_finds(client, check, shot, *, journal, baseline):
     equip = "item replace entity Capture weapon."
     check(equip + "mainhand with whitehour:lantern_drawing", "Replaced")
     check(equip + "offhand with whitehour:clock_tablet", "Replaced")
     for name in ("discovery_hands", "discovery_items", "discovery_unread", "discovery_known", "discovery_copy"):
         motion.request(client, name=name, last=not journal and name == "discovery_copy")
         shot(name)
+        if name == "discovery_known" and not baseline:
+            # The tooltip confirms the book update. Check that the server spent the drawing too.
+            check("execute unless items entity Capture weapon.mainhand whitehour:lantern_drawing", "Test passed")
     if journal:
         # The lantern recipe was learned from the drawing above. Fill the other two
         # bookmarks only after the unread and known item tooltips are on disk.
@@ -436,7 +439,7 @@ def capture(directory, output, runtime, mod, frames, size, *, baseline=False, gp
                 elapsed("shore and motion")
                 if finds:
                     discovery.capture(client, check, shot)
-                    capture_finds(client, check, shot, journal=journal)
+                    capture_finds(client, check, shot, journal=journal, baseline=baseline)
                     elapsed("discovery")
                 if process.wait(timeout=45):
                     raise RuntimeError("Client failed at shutdown")

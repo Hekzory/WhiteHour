@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -103,8 +104,14 @@ public enum Discovery {
         return player.getRecipeBook().contains(recipe);
     }
 
-    private void read(ServerPlayer player) {
-        if (!knownBy(player)) player.awardRecipesByKey(List.of(recipe));
+    private boolean read(ServerPlayer player) {
+        if (knownBy(player)) {
+            player.sendOverlayMessage(Component.translatable("whitehour.discovery.already_known"));
+            return false;
+        }
+        player.awardRecipesByKey(List.of(recipe));
+        // A data pack can remove the recipe. Only spend a drawing when the book changed.
+        return knownBy(player);
     }
 
     private void register() {
@@ -134,11 +141,15 @@ public enum Discovery {
         }
 
         public Discovery discovery() { return find; }
+        public boolean isDrawing() { return this == find.drawing; }
 
         @Override
         public InteractionResult use(Level level, Player player, InteractionHand hand) {
             if (player.isSpectator()) return InteractionResult.PASS;
-            if (player instanceof ServerPlayer server) find.read(server);
+            if (player instanceof ServerPlayer server) {
+                var stack = player.getItemInHand(hand);
+                if (find.read(server) && isDrawing()) stack.shrink(1);
+            }
             return InteractionResult.SUCCESS;
         }
     }

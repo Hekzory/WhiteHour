@@ -194,11 +194,12 @@ Reconnecting or restarting the world preserves the result, including a miss.
 
 ## Learning the recipes
 
-Use a drawing or tablet in the air, or use a carving where you find it. One click
-teaches you one recipe. You keep the find and can pass it to another player.
-The tooltip tells you if you already know the recipe, even while the find is in a chest.
+Use a drawing or tablet in the air, or use a carving where you find it. Learning
+a new recipe from a drawing uses up one copy, even in Creative. Tablets and carvings
+can be read by any number of players. A green tooltip marks recipes you already know,
+even in a chest. Trying to learn one again shows a reminder and keeps the drawing.
 Once you know a carving, use it again with paper in your main hand to make a drawing
-for a friend. Reading is free. Making a copy costs one sheet if it fits in your inventory.
+for a friend. Making a copy costs one sheet if it fits in your inventory.
 
 | Recipe | Carvings | Drawings | Tablets |
 | --- | --- | --- | --- |

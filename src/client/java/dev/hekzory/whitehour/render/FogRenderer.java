@@ -227,7 +227,7 @@ public final class FogRenderer {
         FieldFrame field = strength > 0 && camera.pos.y < ceiling + 28 && map != null
                 ? FieldFrame.at(camera.pos, FieldFrame.sampleTick(level.gameTime, level.worldPartialTicks),
                         ClientFog.pattern(), ClientFog.windSeed(),
-                        map.heights(), map.currents()) : null;
+                        map.continuity()) : null;
         int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
         GpuBufferSlice parameters;
         try (var mapped = encoder.transientMemory().allocateGpuMapped(UNIFORM_BYTES, alignment, GpuBuffer.USAGE_UNIFORM)) {

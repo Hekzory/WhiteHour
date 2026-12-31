@@ -13,7 +13,8 @@ import static dev.hekzory.whitehour.world.MistSurface.BORDER;
 import static dev.hekzory.whitehour.world.MistSurface.STRIDE;
 
 /** Exact shelter roof, mist surface, water mask and pooling factor packed in RGBA. */
-record RoofMap(int x, int y, int z, byte[] heights, byte[] columns, int windSeed, byte[] currents) {
+record RoofMap(int x, int y, int z, byte[] heights, byte[] columns, int windSeed, byte[] currents,
+               FieldFrame.Continuity continuity) {
     static final int SIDE = MistSurface.SIDE;
     private static final byte[] sampled = new byte[STRIDE * STRIDE * 4];
 
@@ -24,10 +25,11 @@ record RoofMap(int x, int y, int z, byte[] heights, byte[] columns, int windSeed
         int x = ((position.getX() + 8) & ~15) - SIDE / 2;
         int z = ((position.getZ() + 8) & ~15) - SIDE / 2;
         int y = position.getY() - 128;
-        boolean reuse = last != null && x == last.x && z == last.z && Math.abs(y - last.y) < 32;
+        // Preserve the vertical encoding across a horizontal chunk boundary,
+        // even when a step or jump coincides with the shift.
+        if (last != null && Math.abs(y - last.y) < 32) y = last.y;
         int windSeed = ClientFog.windSeed();
-        if (reuse && last.windSeed == windSeed && !refresh) return last;
-        if (reuse) y = last.y;
+        if (last != null && x == last.x && y == last.y && z == last.z && last.windSeed == windSeed && !refresh) return last;
 
         // Use the same heightmap as the server's outdoor air test. Never request a chunk.
         Arrays.fill(sampled, (byte) 0);
@@ -55,13 +57,36 @@ record RoofMap(int x, int y, int z, byte[] heights, byte[] columns, int windSeed
                 }
             }
         }
+        return filtered(x, y, z, windSeed, sampled, last);
+    }
+
+    static RoofMap filtered(int x, int y, int z, int windSeed, byte[] sampled, RoofMap last) {
         // Replay the filter only on changes. Never publish the client-thread scratch buffer.
+        boolean reuse = last != null && x == last.x && y == last.y && z == last.z;
         boolean same = reuse && Arrays.equals(last.columns, sampled);
         if (same && last.windSeed == windSeed) return last;
         var field = MistSurface.filter(sampled, windSeed);
         byte[] heights = reuse && Arrays.equals(last.heights, field.heights()) ? last.heights : field.heights();
         byte[] flow = reuse && Arrays.equals(last.currents, field.currents()) ? last.currents : field.currents();
-        return new RoofMap(x, y, z, heights, same ? last.columns : sampled.clone(), windSeed, flow);
+        boolean continuous = last != null && last.y == y && last.windSeed == windSeed
+                && last.agrees(x - last.x, z - last.z, heights, flow);
+        return new RoofMap(x, y, z, heights, same ? last.columns : sampled.clone(), windSeed, flow,
+                continuous ? last.continuity : new FieldFrame.Continuity());
+    }
+
+    // Only on a chunk shift. Compare the filtered world-space overlap so a
+    // change just outside either texture that bends the wind still invalidates it.
+    private boolean agrees(int dx, int dz, byte[] nextHeights, byte[] nextCurrents) {
+        if (dx == 0 && dz == 0) return heights == nextHeights && currents == nextCurrents;
+        if (Math.abs(dx) > 16 || Math.abs(dz) > 16) return false;
+        int length = 4 * (SIDE - Math.abs(dx));
+        for (int row = Math.max(0, dz); row < SIDE + Math.min(0, dz); row++) {
+            int from = 4 * (row * SIDE + Math.max(0, dx));
+            int to = from - 4 * (dz * SIDE + dx);
+            if (!Arrays.equals(heights, from, from + length, nextHeights, to, to + length)
+                    || !Arrays.equals(currents, from, from + length, nextCurrents, to, to + length)) return false;
+        }
+        return true;
     }
 
     // Blue is 255 for open water, 0 for land or a short distance down to

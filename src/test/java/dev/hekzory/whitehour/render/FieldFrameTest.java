@@ -7,11 +7,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FieldFrameTest {
-    private final byte[] heights = {1};
-    private final byte[] currents = {2};
+    private final FieldFrame.Continuity terrain = new FieldFrame.Continuity();
 
     private FieldFrame at(double x, double y, double z, long tick) {
-        return FieldFrame.at(new Vec3(x, y, z), tick, MistPattern.NORMAL, 4, heights, currents);
+        return FieldFrame.at(new Vec3(x, y, z), tick, MistPattern.NORMAL, 4, terrain);
     }
 
     @Test void bothLevelsRemainAlignedOnEitherSideOfTheOrigin() {
@@ -33,9 +32,9 @@ class FieldFrameTest {
         assertEquals(frame, at(-1.9, 72.99, 1.99, 100));
         assertNotEquals(frame, at(2, 72, 0, 100));
         assertNotEquals(frame, at(0, 72, 0, 101));
-        assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.NORMAL, 4, heights.clone(), currents));
-        assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.WINDY, 4, heights, currents));
-        assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.NORMAL, 5, heights, currents));
+        assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.NORMAL, 4, new FieldFrame.Continuity()));
+        assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.WINDY, 4, terrain));
+        assertNotEquals(frame, new FieldFrame(0, 72, 0, 100, MistPattern.NORMAL, 5, terrain));
     }
 
     @Test void advectionOnlyAcceptsContinuousTimeAndNeighbouringGrids() {
@@ -49,10 +48,33 @@ class FieldFrameTest {
         assertEquals(0, at(8, 72, 0, 101).elapsed(old));
         assertEquals(0, at(0, 76, 0, 101).elapsed(old));
         assertEquals(0, at(0, 72, 12, 101).elapsed(old));
-        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 4, heights.clone(), currents).elapsed(old));
-        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 4, heights, currents.clone()).elapsed(old));
-        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 5, heights, currents).elapsed(old));
-        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.DEEP, 4, heights, currents).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 4, new FieldFrame.Continuity()).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.NORMAL, 5, terrain).elapsed(old));
+        assertEquals(0, new FieldFrame(0, 72, 0, 101, MistPattern.DEEP, 4, terrain).elapsed(old));
+    }
+
+    @Test void snappingDuringAPredictionReusesThePreviousTickWithoutAdvancingTwice() {
+        var old = at(0, 72, 0, 30);
+        var predicted = at(1.99, 72.99, -1.99, 31);
+        var shifted = at(2.01, 73.01, -2.01, 31);
+        assertSame(old, predicted.history(predicted, old));
+        assertSame(old, shifted.history(predicted, old));
+        assertEquals(0.75f, shifted.previousWeight(shifted.history(predicted, old), 0.25f));
+        assertSame(old, predicted.history(shifted, old));
+        assertSame(shifted, at(4, 74, -4, 32).history(shifted, old));
+    }
+
+    @Test void sameTickShiftCannotResurrectACutOrFollowATeleport() {
+        var old = at(0, 72, 0, 30);
+        var predicted = at(4, 72, 0, 31);
+        var cut = at(8, 72, 0, 31);
+        var changed = new FieldFrame(4, 72, 0, 31, MistPattern.NORMAL, 4, new FieldFrame.Continuity());
+        assertSame(predicted, changed.history(predicted, old));
+        assertSame(changed, predicted.history(changed, old));
+        assertSame(predicted, cut.history(predicted, old));
+        assertSame(cut, predicted.history(cut, old));
+        assertSame(predicted, at(-4, 72, 0, 31).history(predicted, old));
+        assertSame(predicted, at(0, 72, 0, 31).history(predicted, null));
     }
 
     @Test void interpolateBetweenAdjacentSamplesButNeverAcrossACut() {

@@ -34,14 +34,15 @@ layout(std140) uniform Volume {
     vec4 Trail;     // first footfall relative to the camera, time in strides (-1 when inactive)
     vec4 Stride;    // displacement per step, fraction of a puff lifetime per stride
     vec4 Wind;      // lattice displacement XZ, wave pattern and emitter count
-    vec4 Tint;      // forest, coast, vanilla lightning flash, gauge held
+    vec4 Tint;      // forest, coast, vanilla lightning flash, gauge-visible ward count
     vec4 Inlet;     // nearby opening relative to the camera, plume strength
     vec4 Cycle;     // warning, retreat (-1 inactive), residual moisture, inlet angle
     vec4 Sampling;  // grid-to-scene scale in XY, warning wave vector in ZW
     vec4 Home;      // cold faces, 12.8 s droplet cycle, door draft and fall to the floor
     vec4 Windows[24]; // first pane center and orientation, then rectangle size
     vec4 Lanterns[8]; // position, opaque support direction (-1 below, +1 above, 0 neither)
-    vec4 Emitters[36]; // position/radius, color/intensity, outward XZ and signal pulse
+    vec4 WardGain[2]; // one weight per shadow cube
+    vec4 Emitters[72]; // position/radius, color/intensity, outward XZ and signal pulse
     vec4 Field;     // eye relative to atlas centre, 0 when off or 1 + prior weight
     vec4 History;   // shift since previous atlas, elapsed ticks
     vec4 Horizon;   // opaque distance, wave weight, dense ray height, crest transition
@@ -364,6 +365,7 @@ vec2 wardField(vec3 point, vec3 ray, float interval, out vec2 radial) {
         // A point source half a block off a square support cuts a sharp pyramid
         // into the mist. Feather only its lit side, widening away from contact.
         // Never open a blocked ray or change the gauge and footstep tests.
+        visible *= WardGain[k / 4][k % 4];
         float height = delta.y * Lanterns[k].w;
         if (interval > 0.0 && height > 0.5) {
             float width = clamp(0.68 * (height - 0.5), 0.001, 1.7);
@@ -492,6 +494,7 @@ vec4 gaugeContour(vec3 endpoint) {
     float coverage = 0.0;
     float pixel = 0.0;
     for (int k = 0; k < WARD_COUNT; ++k) {
+        if (k >= int(Tint.w)) break;
         vec3 delta = endpoint + vec3(0, 0.9, 0) - Lanterns[k].xyz;
         float d = length(delta);
         float offset = d - Trace.w;
@@ -1100,7 +1103,7 @@ void main() {
             float t = dot(lamp, ray);
             float radius = 1.25 * Trace.w;
             float rim = 1.0 - smoothstep(Trace.w, radius, length(lamp - ray * t));
-            end = max(end, mix(Horizon.x, t + radius + 8.0, rim));
+            end = max(end, mix(Horizon.x, t + radius + 8.0, rim * WardGain[k / 4][k % 4]));
         }
         float high = eyeHeight + max(ray.y, 0.0) * end;
         float weight = Horizon.y * (1.0 - smoothstep(Horizon.z, Horizon.z + Horizon.w, high));

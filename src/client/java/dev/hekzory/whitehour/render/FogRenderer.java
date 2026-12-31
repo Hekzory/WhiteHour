@@ -43,8 +43,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
-    private static final int MAX_LANTERNS = 8;
-    private static final int UNIFORM_BYTES = (4 + 17 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
+    private static final int MAX_LANTERNS = WardShadows.MAX_LIGHTS;
+    private static final int UNIFORM_BYTES = (4 + 19 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
@@ -315,7 +315,7 @@ public final class FogRenderer {
         double dz = Math.round(speed * Math.sin(angleWind));
         data.putFloat(drift(tick, dx)).putFloat(drift(tick, dz));
         data.putFloat(pattern.ordinal()).putFloat(air.lights().size());
-        data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(air.surveying() ? 1 : 0);
+        data.putFloat(air.forest()).putFloat(air.coast()).putFloat(air.flash()).putFloat(air.surveying() ? air.directWards() : 0);
         Vec3 mouth = room.opening() == null ? Vec3.ZERO : Vec3.atCenterOf(room.opening()).subtract(pos);
         data.putFloat((float) mouth.x).putFloat((float) mouth.y).putFloat((float) mouth.z).putFloat(room.plume());
         float progress = wave.progress(level.worldPartialTicks);
@@ -343,6 +343,11 @@ public final class FogRenderer {
             data.putFloat(air.shadows().supports()[i]);
         }
         data.position(data.position() + 16 * (MAX_LANTERNS - count));
+        for (int i = 0; i < count; i++) {
+            // Indirect volumes fall off before they leave the local light search.
+            data.putFloat(i < air.directWards() ? 1 : LightBudget.range(Vec3.atCenterOf(lights.get(i)).subtract(pos)));
+        }
+        data.position(data.position() + 4 * (MAX_LANTERNS - count));
         for (LocalLights light : air.lights()) {
             var offset = light.center(level.worldPartialTicks).subtract(pos);
             data.putFloat((float) offset.x).putFloat((float) offset.y).putFloat((float) offset.z).putFloat(light.radius());
@@ -351,7 +356,8 @@ public final class FogRenderer {
             // Enclosed lanterns burn steadily. Open flames waver on two time scales.
             float flicker = light.intensity() < 0 || light.radius() >= 2.6f ? 1 :
                     1 + 0.043f * (float) Math.sin(phase) + 0.025f * (float) Math.sin(phase * 2.75);
-            data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue()).putFloat(light.intensity() * flicker);
+            data.putFloat(light.red()).putFloat(light.green()).putFloat(light.blue())
+                    .putFloat(light.intensity(level.worldPartialTicks) * flicker);
             var axis = light.outward();
             data.putFloat((float) axis.x).putFloat((float) axis.z);
             data.putFloat(light.lastPulse() + (light.pulse() - light.lastPulse()) * level.worldPartialTicks).putFloat(0);

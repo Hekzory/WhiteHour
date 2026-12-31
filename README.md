@@ -142,7 +142,9 @@ White Hour needs no shader pack. With [Iris](https://modrinth.com/mod/iris), han
 and mist lighting adapt when you enable or disable a pack in game. White Hour leaves
 your shader settings alone. Depth, reflections and light scattering can vary by pack.
 The renderer approximates roofs with a height map, traces shadows for
-up to eight visible wards and samples up to twelve nearby light sources. Small openings
+up to eight ward volumes. It selects 18 nearby lights and can use six more slots
+while fading between them. A post hiding a nearby lantern no longer removes the
+whole field. The gauge still follows the server’s list of visible wards. Small openings
 and narrow obstructions may look different from the server's exact protection check.
 
 During a whiteout, White Hour can use faster Vulkan shaders on Windows and Linux

@@ -84,8 +84,9 @@ record Atmosphere(RoofMap terrain, List<BlockPos> wards, int directWards, int ra
         var eye = client.gameRenderer.mainCamera().position();
         var at = BlockPos.containing(eye);
         var terrain = RoofMap.capture(level, at, last == null ? null : last.terrain, ++refresh % 8 == 0);
-        // Only classic transparency writes the stained window into scene depth.
-        var glass = wave.strength() == 0 || client.options.improvedTransparency().get() ? null
+        // Either transparency mode can leave the window in scene depth.
+        // The shader checks for a face hit before extending the ray.
+        var glass = wave.strength() == 0 ? null
                 : GlassDepth.capture(level, at, last == null ? null : last.glass,
                         last == null || last.terrain == null || refresh % 6 == 0);
         var priorRoom = last == null || last.terrain == null ? null : last.room;

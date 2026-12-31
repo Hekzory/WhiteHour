@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
-/** Nearby stained windows and the first obstacles behind them for classic transparency. */
+/** Nearby stained windows and the first obstacles behind them. */
 record GlassDepth(int x, int y, int z, byte[] cells) {
     static final int WIDTH = 64;
     static final int HEIGHT = WIDTH * (32 / 4);

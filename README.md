@@ -141,10 +141,10 @@ spreads outward along the wall normal.
 White Hour needs no shader pack. With [Iris](https://modrinth.com/mod/iris), hand poses
 and mist lighting adapt when you enable or disable a pack in game. White Hour leaves
 your shader settings alone. Depth, reflections and light scattering can vary by pack.
-With classic transparency, nearby stained glass blocks and panes show tinted mist
-behind the window. A local block map estimates where that mist ends. Small shapes
-and moving entities can differ from their exact outlines. Improved Transparency
-uses the game’s own depth buffer instead.
+
+Nearby stained glass blocks and panes show tinted mist behind the window. When
+the depth buffer ends at the glass, a local block map estimates where that mist
+ends. Small shapes and moving entities can differ from their exact outlines.
 
 The renderer approximates roofs with a height map and traces shadows for
 up to eight ward volumes. It selects 18 nearby lights and can use six more slots

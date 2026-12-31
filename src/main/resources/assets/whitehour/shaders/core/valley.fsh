@@ -974,7 +974,7 @@ vec4 condensation(vec3 ray, float limit) {
     return vec4(0);
 }
 
-// Classic transparency keeps the colour behind stained glass but replaces
+// A transparency pass can preserve the colour behind stained glass but replace
 // its depth. Recover an opaque limit only when that depth hits a window face.
 // Four layers share one texel. Solid blocks and fluids both stop the walk.
 int glassCell(ivec3 cell) {

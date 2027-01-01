@@ -111,6 +111,7 @@ SEQUENCES = {
     "event": ("wisp",),
     "hands_gauge": ("hands_reading",),
     "ward": ("ward_gauge",),
+    "shelter": ("shelter_window",),
     "ceiling": ("ceiling_high",),
     "water": ("shore",),
     "transition": ("transition_peak",),
@@ -193,10 +194,21 @@ def landscape(check, patterns, shot):
     check("setblock -3 73 -6 lantern[hanging=true]", "Changed the block")
     check("setblock -3 70 -6 barrel", "Changed the block")
     check("setblock -3 71 -6 potted_fern", "Changed the block")
-    check("tp Capture 0.5 70 -9.5 -7 5", "Teleported")
+    inside = "tp Capture 0.5 70 -9.5 -7 5"
+    check(inside, "Teleported")
     debug = "execute as Capture at @s run whitehour debug"
     check(debug, "sheltered=true", retry=True)
     shot("shelter")
+    # Look obliquely through clear glass. A two-block step in the eaves
+    # puts both a straight roof edge and its corner across the fog bank.
+    check("fill -4 74 -4 4 74 -3 spruce_planks", "Successfully filled")
+    check("fill 0 74 -2 4 74 -1 spruce_planks", "Successfully filled")
+    check("tp Capture 0.57 70 -6.35 18 1.47", "Teleported")
+    shot("shelter_window")
+    # Restore the original geometry and pose before starting door grace.
+    check("fill -4 74 -4 4 74 -1 air replace spruce_planks", "Successfully filled 28 block")
+    check(inside, "Teleported")
+    check(debug, "sheltered=true", retry=True)
     check("setblock 2 70 -5 spruce_door[half=lower,facing=south,open=true]", "Changed the block")
     check(debug, "sheltered=false", retry=True)
     shot("breach")

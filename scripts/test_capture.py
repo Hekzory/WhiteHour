@@ -54,6 +54,26 @@ class CommandTests(unittest.TestCase):
 
 
 class MarkerTests(unittest.TestCase):
+    def test_window_is_untimed_and_restores_the_room_before_door_grace(self):
+        run = MagicMock()
+        benchmark.landscape(run.check, True, run.shot)
+        self.assertEqual(benchmark.SEQUENCES["shelter"], ("shelter_window",))
+        self.assertNotIn("shelter_window", benchmark.SCENES)
+        inside = call.check("tp Capture 0.5 70 -9.5 -7 5", "Teleported")
+        debug = "execute as Capture at @s run whitehour debug"
+        closed = call.check(debug, "sheltered=true", retry=True)
+        run.assert_has_calls([
+            inside, closed, call.shot("shelter"),
+            call.check("fill -4 74 -4 4 74 -3 spruce_planks", "Successfully filled"),
+            call.check("fill 0 74 -2 4 74 -1 spruce_planks", "Successfully filled"),
+            call.check("tp Capture 0.57 70 -6.35 18 1.47", "Teleported"),
+            call.shot("shelter_window"),
+            call.check("fill -4 74 -4 4 74 -1 air replace spruce_planks", "Successfully filled 28 block"),
+            inside, closed,
+            call.check("setblock 2 70 -5 spruce_door[half=lower,facing=south,open=true]", "Changed the block"),
+            call.check(debug, "sheltered=false", retry=True), call.shot("breach"),
+        ])
+
     @patch("motion.request")
     def test_discovery_follows_the_last_sweep_and_closes_after_the_copy_hint(self, request):
         check, shot = Mock(), Mock()

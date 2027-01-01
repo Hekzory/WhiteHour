@@ -20,6 +20,36 @@ class RoofMapTest {
         return columns;
     }
 
+    @Test void clearPrefixEndsBeforeTheFirstHoleEvenAtACorner() {
+        var data = columns(0, 0, true);
+        for (int z = 20; z < 28; z++) {
+            for (int x = 20; x < 29; x++) {
+                if (x != 28 || z != 26) data[4 * ((z + BORDER) * STRIDE + x + BORDER)] = (byte) 132;
+            }
+        }
+        var map = RoofMap.filtered(-32, -57, 48, 0, data, null);
+        assertEquals(new RoofMap.Cover(20, 20, 28, 25, 130), map.cover(-7.5, 71.62, 70.5));
+        assertNull(map.cover(-7.5, 74.91, 70.5));
+        assertNull(map.cover(-4, 71, 74));
+        assertNull(map.cover(-32.01, 71, 70));
+        assertNull(map.cover(-7.5, 71, 112));
+    }
+
+    @Test void everyColumnInTheFastPathHasThePromisedClearance() {
+        var map = RoofMap.filtered(0, 0, 0, 0, columns(0, 0, false), null);
+        for (int z = 0; z < RoofMap.SIDE; z++) {
+            for (int x = 0; x < RoofMap.SIDE; x++) {
+                var box = map.cover(x + 0.5, 69.5, z + 0.5);
+                assertTrue(box.left() <= x && box.right() >= x && box.near() <= z && box.far() >= z);
+                for (int row = box.near(); row <= box.far(); row++) {
+                    for (int col = box.left(); col <= box.right(); col++) {
+                        assertTrue((map.heights()[4 * (row * RoofMap.SIDE + col)] & 255) >= box.top());
+                    }
+                }
+            }
+        }
+    }
+
     @Test void recenteringUploadsFreshTexturesButKeepsTheWorldHistory() {
         var old = RoofMap.filtered(0, 0, 0, 0, columns(0, 0, false), null);
         for (int dx : new int[]{-16, 0, 16}) {

@@ -48,6 +48,8 @@ layout(std140) uniform Volume {
     vec4 History;   // shift since previous atlas, elapsed ticks
     vec4 Horizon;   // opaque distance, wave weight, dense ray height, crest transition
     vec4 Transport; // wind at integer tick, displacement per tick
+    vec4 CoverBox;  // common roof in local XZ, inset for the sampling footprint
+    float CoverTop; // zero outside fully clear rooms
     vec4 GlassEye;  // camera in the window map, enabled
     vec4 Dye[16];
 };
@@ -622,6 +624,19 @@ float rampLength(float t) {
 }
 
 #ifndef INTEGRATE_GRID
+float coveredDistance = 0.0;
+
+// Only skip the initial segment. The actual lens can move with view bobbing.
+float coveredPrefix(vec3 ray) {
+    vec3 start = RoofEye.xyz + rayOrigin;
+    vec2 lo = start.xz - CoverBox.xy;
+    vec2 hi = CoverBox.zw - start.xz;
+    if (any(lessThan(min(lo, hi), vec2(0))) || start.y >= CoverTop) return 0.0;
+    vec2 walls = mix(lo, hi, step(vec2(0), ray.xz)) / max(abs(ray.xz), vec2(1e-6));
+    float top = (CoverTop - start.y) / max(ray.y, 1e-6);
+    return min(top, min(walls.x, walls.y));
+}
+
 // Average open air, never heights. Interpolating a tall eave with a low
 // road would invent a ramp. Use the same column order as surfaceAt.
 float openSky(vec3 local) {
@@ -778,6 +793,13 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             resumeAt = next;
             lengthInAir = next - previous;
         }
+#ifndef INTEGRATE_GRID
+        if (next <= coveredDistance) {
+            firstOutdoor += lengthInAir;
+            previous = resumeAt;
+            continue;
+        }
+#endif
         float interval = width * stretch;
         float bias = previous >= bankEnd && index == 1.0 ? 0.03 * nearDensity : 0.0;
         float distanceAlongRay = mix(previous, next, offset + bias);
@@ -1170,6 +1192,14 @@ void main() {
         exitDistance = min(exitDistance, (ceiling - eyeHeight) / ray.y);
     }
     if (exitDistance <= entry) return;
+#ifndef INTEGRATE_GRID
+    // Keep condensation and the survey contour. Glass, the ceiling and the
+    // camera offset have all been accounted for at this point.
+    if (CoverTop > 0.0) {
+        coveredDistance = coveredPrefix(ray);
+        if (exitDistance <= coveredDistance && Trail.w < 0.0) return;
+    }
+#endif
 
     float glow = pow(max(0.0, dot(ray.xy, Light.xy)), 5.0) * Light.z;
     float twilight = (1.0 - smoothstep(0.025, 0.30, abs(Light.y))) * Light.z;

@@ -48,6 +48,8 @@ layout(std140) uniform Volume {
     vec4 History;   // shift since previous atlas, elapsed ticks
     vec4 Horizon;   // opaque distance, wave weight, dense ray height, crest transition
     vec4 Transport; // wind at integer tick, displacement per tick
+    vec4 CoverBox;  // common roof in local XZ, inset for the sampling footprint
+    float CoverTop; // zero outside fully clear rooms
     vec4 GlassEye;  // camera in the window map, enabled
     vec4 Dye[16];
 };
@@ -525,14 +527,14 @@ float incoming(vec3 p, vec3 wind, float fill) {
     vec3 d = p - Inlet.xyz;
     vec2 axis = vec2(cos(Cycle.w), sin(Cycle.w));
     float along = dot(d.xz, axis);
-    float reach = 0.35 + Inlet.w * 2.25 + 2.0 * fill;
+    float reach = 0.35 + Inlet.w * 3.0 + 1.25 * fill;
     float side = dot(d.xz, vec2(axis.y, -axis.x));
     float fall = min(0.55 * max(0.0, along), Home.w);
     // Both noise samples are in [0,1]. Reject points outside even the widest
     // possible sheet before reading either texture.
     float widest = 0.5 + 0.22 * max(along, 0.0) + 0.30 + 0.425;
-    if (along < -0.75 || along > reach || abs(side) > widest + 0.24
-            || abs(d.y + fall + 0.18) > 0.35 + 0.5 + 0.25 + 0.08) return 0.0;
+    if (along < -0.75 || along > reach || abs(side) > widest + 0.24 + 0.85
+            || d.y + fall < -1.60 || d.y + fall > 1.86) return 0.0;
     float flow = mist(d * vec3(0.75, 1.25, 0.75) + wind * 3.0);
     float fringe = mist(d * 2.0 + wind * 5.0 + flow);
     side += 0.85 * (flow - 0.5);
@@ -546,7 +548,14 @@ float incoming(vec3 p, vec3 wind, float fill) {
     float height = d.y + fall + 0.18 - 0.5 * (flow - 0.5);
     float sheet = 1.0 - smoothstep(0.02, 0.35 + 0.5 * fringe, abs(height));
     float lengthFade = smoothstep(-0.75, 0.05, along) * (1.0 - smoothstep(0.36 * reach, reach, along));
-    return Inlet.w * edge * sheet * lengthFade * (0.25 + 0.75 * flow);
+    // Give the floor sheet time to spread and curl up in a sustained draft.
+    // Keep the taller veil local to the threshold, including when the far
+    // side of the room is beyond the server's outdoor air search.
+    float spread = smoothstep(0.35, 1.0, Inlet.w) * (0.68 + 0.32 * fill);
+    float fan = 1.0 - smoothstep(0.18, width + 0.85 * spread, abs(side));
+    float lift = 1.0 - smoothstep(0.04, 0.85 + 0.42 * fringe, abs(height - 0.44));
+    return Inlet.w * lengthFade * (0.25 + 0.75 * flow)
+            * (edge * sheet + 0.48 * spread * fan * lift);
 }
 
 // A short, separate near-field pass. Once the bank lifts, only disconnected
@@ -614,6 +623,42 @@ float rampLength(float t) {
     return x * x * (0.5 / GRID_OVERLAP) + max(t - GRID_OVERLAP, 0.0);
 }
 
+#ifndef INTEGRATE_GRID
+float coveredDistance = 0.0;
+
+// Only skip the initial segment. The actual lens can move with view bobbing.
+float coveredPrefix(vec3 ray) {
+    vec3 start = RoofEye.xyz + rayOrigin;
+    vec2 lo = start.xz - CoverBox.xy;
+    vec2 hi = CoverBox.zw - start.xz;
+    if (any(lessThan(min(lo, hi), vec2(0))) || start.y >= CoverTop) return 0.0;
+    vec2 walls = mix(lo, hi, step(vec2(0), ray.xz)) / max(abs(ray.xz), vec2(1e-6));
+    float top = (CoverTop - start.y) / max(ray.y, 1e-6);
+    return min(top, min(walls.x, walls.y));
+}
+
+// Average open air, never heights. Interpolating a tall eave with a low
+// road would invent a ramp. Use the same column order as surfaceAt.
+float openSky(vec3 local) {
+    ivec2 size = textureSize(Roof, 0);
+    // Unknown columns cannot establish an exit from a long covered hall.
+    if (any(lessThan(local.xz, vec2(0))) || any(greaterThanEqual(local.xz, vec2(size)))) return 0.0;
+    vec2 p = clamp(local.xz - 0.5, vec2(0), vec2(size - 1));
+    ivec2 lo = ivec2(p);
+#ifdef WHITEOUT_WARDS
+    vec4 heights = textureGather(Roof, (vec2(lo) + 1.0) / vec2(size), 0).wzxy;
+#else
+    ivec2 hi = min(lo + 1, size - 1);
+    vec4 heights = vec4(texelFetch(Roof, lo, 0).r, texelFetch(Roof, ivec2(hi.x, lo.y), 0).r,
+                        texelFetch(Roof, ivec2(lo.x, hi.y), 0).r, texelFetch(Roof, hi, 0).r);
+#endif
+    vec4 air = smoothstep(-0.15, 0.35, local.y - heights * 255.0);
+    vec2 f = fract(p);
+    vec2 rows = mix(air.xz, air.yw, f.x);
+    return mix(rows.x, rows.y, f.y);
+}
+#endif
+
 // RGB is premultiplied in-scattering, A is opacity. Keep the same intervals,
 // jitter and termination for shared rays and for native-resolution repairs.
 vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec2 pixel,
@@ -657,12 +702,10 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         wardEnd = max(wardEnd, t + h);
     }
     float previous = entry;
-#ifdef INTEGRATE_GRID
-    const bool indoors = false;
-#else
-    bool indoors = Trace.y > 0.0;
+#ifndef INTEGRATE_GRID
+    float shelter = Trace.y;
 #endif
-    firstOutdoor = indoors ? exitDistance : entry;
+    firstOutdoor = entry;
     // Keep near surfaces from moving any earlier samples. Higher up, fit
     // the broad intervals to the visible column once it exceeds 24 blocks.
     // Never round a depth to an interval count as the camera moves.
@@ -750,6 +793,13 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             resumeAt = next;
             lengthInAir = next - previous;
         }
+#ifndef INTEGRATE_GRID
+        if (next <= coveredDistance) {
+            firstOutdoor += lengthInAir;
+            previous = resumeAt;
+            continue;
+        }
+#endif
         float interval = width * stretch;
         float bias = previous >= bankEnd && index == 1.0 ? 0.03 * nearDensity : 0.0;
         float distanceAlongRay = mix(previous, next, offset + bias);
@@ -764,20 +814,21 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             }
         }
 #ifndef INTEGRATE_GRID
-        if (indoors) {
-            // Until the ray reaches outdoor air it can run the entire length
-            // of a tunnel or hall without picking up any scattering.
-            vec3 local = RoofEye.xyz + relative;
-            ivec2 column = ivec2(floor(local.xz));
-            if (any(lessThan(column, ivec2(0))) || any(greaterThanEqual(column, textureSize(Roof, 0)))) break;
-            if (local.y < texelFetch(Roof, column, 0).r * 255.0) {
-                if (Trace.y >= 1.0) {
-                    previous = resumeAt;
-                    continue;
-                }
-            } else {
-                indoors = false;
-                firstOutdoor = previous;
+        float sheltered = 0.0;
+        if (shelter > 0.0) {
+            // A binary test at the jittered midpoint moves a whole interval
+            // from indoors to outdoors at once. Instead integrate the covered
+            // fraction at two fixed substeps. Once through the eaves, passing
+            // under the next roof must not put this ray back in the house.
+            vec3 center = RoofEye.xyz + rayOrigin + ray * (0.5 * (previous + next));
+            vec3 offsetRay = ray * (0.25 * (next - previous));
+            float a = min(shelter, Trace.y * (1.0 - openSky(center - offsetRay)));
+            shelter = min(a, Trace.y * (1.0 - openSky(center + offsetRay)));
+            sheltered = 0.5 * (a + shelter);
+            firstOutdoor += sheltered * lengthInAir;
+            if (sheltered >= 1.0) {
+                previous = resumeAt;
+                continue;
             }
         }
 #endif
@@ -889,7 +940,9 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
             float front = arrival(world, layers.x, below, water, ground);
             opticalDepth *= mix(1.0, front, early);
         }
-        if (indoors) opticalDepth *= 1.0 - Trace.y;
+#ifndef INTEGRATE_GRID
+        opticalDepth *= 1.0 - sheltered;
+#endif
         float opacity = 1.0 - exp(-extinction * opticalDepth * lengthInAir);
 
         // Quality affects scattered light only, never transmission.
@@ -932,6 +985,10 @@ vec4 integrate(vec3 ray, float entry, float exitDistance, float nearDensity, vec
         previous = resumeAt;
         if (transmission < 0.004) break;
     }
+#ifndef INTEGRATE_GRID
+    // A long enclosed corridor can extend past the last density sample.
+    if (shelter > 0.0) firstOutdoor += shelter * max(0.0, exitDistance - entry - reach);
+#endif
     return vec4(scattering, 1.0 - transmission);
 }
 
@@ -1068,6 +1125,11 @@ bool reconstruct(ivec2 pixel, float depth, bool opaque, out vec4 volume) {
 }
 #endif
 
+float horizonWeight(float eyeHeight, float slope, float end) {
+    float high = eyeHeight + max(slope, 0.0) * end;
+    return Horizon.y * (1.0 - smoothstep(Horizon.z, Horizon.z + Horizon.w, high));
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec4 farEnd = farPoint, nearEnd = nearPoint;
@@ -1130,6 +1192,14 @@ void main() {
         exitDistance = min(exitDistance, (ceiling - eyeHeight) / ray.y);
     }
     if (exitDistance <= entry) return;
+#ifndef INTEGRATE_GRID
+    // Keep condensation and the survey contour. Glass, the ceiling and the
+    // camera offset have all been accounted for at this point.
+    if (CoverTop > 0.0) {
+        coveredDistance = coveredPrefix(ray);
+        if (exitDistance <= coveredDistance && Trail.w < 0.0) return;
+    }
+#endif
 
     float glow = pow(max(0.0, dot(ray.xy, Light.xy)), 5.0) * Light.z;
     float twilight = (1.0 - smoothstep(0.025, 0.30, abs(Light.y))) * Light.z;
@@ -1159,6 +1229,7 @@ void main() {
     // Complete extinction before dropping geometry. Test the height at
     // the end of the dense path, independent of what lies behind it.
     float close = 0.0;
+    float horizonEnd = 0.0;
     if (Horizon.y > 0.0 && exitDistance > 0.65 * Horizon.x) {
         float end = Horizon.x;
         for (int k = 0; k < WARD_COUNT; ++k) {
@@ -1168,11 +1239,13 @@ void main() {
             float rim = 1.0 - smoothstep(Trace.w, radius, length(lamp - ray * t));
             end = max(end, mix(Horizon.x, t + radius + 8.0, rim * WardGain[k / 4][k % 4]));
         }
-        float high = eyeHeight + max(ray.y, 0.0) * end;
-        float weight = Horizon.y * (1.0 - smoothstep(Horizon.z, Horizon.z + Horizon.w, high));
-        close = weight * smoothstep(end - 0.35 * Horizon.x, end, exitDistance);
-        // Keep the last samples fixed when the background changes to sky.
-        exitDistance = min(exitDistance, end + (1.0 - weight) * 144.0);
+        horizonEnd = end;
+        if (Trace.y == 0.0) {
+            float weight = horizonWeight(eyeHeight, ray.y, end);
+            close = weight * smoothstep(end - 0.35 * Horizon.x, end, exitDistance);
+            // Keep the last samples fixed when the background changes to sky.
+            exitDistance = min(exitDistance, end + (1.0 - weight) * 144.0);
+        }
     }
 
     float firstOutdoor = entry;
@@ -1184,6 +1257,15 @@ void main() {
     {
         volume = integrate(ray, entry, exitDistance, nearDensity, vec2(pixel) + 0.5,
                 day, sun, wind, sky, early, sunlight, extinction, coreLight, curlLight, firstOutdoor);
+#ifndef INTEGRATE_GRID
+        // Count only air that can carry mist. A window still has an outdoor
+        // horizon, but a long sealed tunnel must remain clear to the end.
+        if (horizonEnd > 0.0 && Trace.y > 0.0) {
+            float end = horizonEnd + (firstOutdoor - entry);
+            float weight = horizonWeight(eyeHeight, ray.y, end);
+            close = weight * smoothstep(end - 0.35 * Horizon.x, end, exitDistance);
+        }
+#endif
         // Fill only the residual transmission with the distant bank's
         // diffuse light. Match both passes even on a thin silhouette.
         float tail = close * (1.0 - volume.a);

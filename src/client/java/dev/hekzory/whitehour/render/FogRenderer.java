@@ -46,7 +46,7 @@ import net.minecraft.world.phys.Vec3;
 /** Integrates a participating medium up to the first visible surface, before the hand and HUD. */
 public final class FogRenderer {
     private static final int MAX_LANTERNS = WardShadows.MAX_LIGHTS;
-    private static final int UNIFORM_BYTES = (4 + 19 + 17 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
+    private static final int UNIFORM_BYTES = (4 + 19 + 2 + 17 + 2 * ColdPane.LIMIT + MAX_LANTERNS + 3 * LocalLights.LIMIT) * 16;
     private static final Identifier SHADER = Identifier.fromNamespaceAndPath("whitehour", "core/valley");
     private static final RenderPassLayout GRID_LAYOUT =
             RenderPassLayout.simple("White Hour integration", GpuFormat.RGBA16_FLOAT);
@@ -190,7 +190,7 @@ public final class FogRenderer {
         float strength = air.terrain() == null ? 0 : wave.strength(level.worldPartialTicks);
         var room = air.room().sample(air.priorRoom(), level.worldPartialTicks);
         var horizon = MistHorizon.at(ClientFog.visibilityBlocks(), ClientFog.ceiling(), ClientFog.denseBelow(),
-                strength * room.fill(), camera.pos.y);
+                strength, camera.pos.y);
         frame = new Frame(air, wave, room, strength, horizon);
         if (camera.isFrustumCaptured) return;
         if (room.fill() == 1 && room.plume() == 0) TerrainSections.begin(horizon, camera.pos, air);
@@ -379,6 +379,17 @@ public final class FogRenderer {
         double whole = field == null ? 0 : field.tick() & 2097151;
         data.putFloat(drift(whole, dx)).putFloat(drift(whole, dz));
         data.putFloat((float) dx / 16384).putFloat((float) dz / 16384);
+        var cover = map != null && room.fill() == 0 && room.plume() == 0
+                ? map.cover(pos.x, pos.y, pos.z) : null;
+        if (cover == null) {
+            data.putLong(0).putLong(0).putLong(0).putLong(0);
+        } else {
+            // Inset by half a texel for the four-column filter and by the
+            // full vertical transition of openSky, plus a rounding margin.
+            data.putFloat(cover.left() + 0.51f).putFloat(cover.near() + 0.51f);
+            data.putFloat(cover.right() + 0.49f).putFloat(cover.far() + 0.49f);
+            data.putFloat(cover.top() - 0.16f).putFloat(0).putLong(0);
+        }
         var windows = air.glass();
         if (windows == null) {
             data.putLong(0).putLong(0);

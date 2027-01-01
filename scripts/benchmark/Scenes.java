@@ -29,6 +29,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 
 /** Measures complete frame intervals, excluding settling, screenshots and disk writes. */
@@ -38,13 +39,13 @@ public final class Scenes {
             "hands_gauge", "hands_reading",
             "hands_clock", "clock_reading", "clock_warning", "clock_tooltip", "gauge_tooltip", "lantern_tooltip",
             "lantern_front", "lantern_side",
-            "bridge", "forest", "ward", "ward_gauge", "shelter", "breach", "ceiling", "ceiling_high", "water",
+            "bridge", "forest", "ward", "ward_gauge", "shelter", "shelter_window", "breach", "ceiling", "ceiling_high", "water",
             "mist_warning", "transition", "transition_peak", "wind", "wind_1", "wind_2", "companion",
             "companion_signal", "companion_safe", "shore"};
     private static final Set<String> HUD = Set.of("hands_reading", "post_reading", "lantern_reading",
             "compact_reading", "clock_reading", "clock_warning", "mist_warning");
     private static final Set<String> STILLS = Set.of(
-            "wisp", "ward_gauge", "ceiling_high", "transition_peak", "wind_1", "wind_2",
+            "wisp", "ward_gauge", "shelter_window", "ceiling_high", "transition_peak", "wind_1", "wind_2",
             "companion_signal", "companion_safe", "shore");
     private static final boolean HIDDEN_NAMES = Boolean.getBoolean("capture.hiddenNames");
     private static final boolean BASELINE = Boolean.getBoolean("capture.baseline");
@@ -120,7 +121,7 @@ public final class Scenes {
                 // terrain refresh or light update after the state check.
                 // The gauge still needs the normal item name fade.
                 int ticks = switch (name) {
-                    case "ceiling_high", "shore" -> 8;
+                    case "shelter_window", "ceiling_high", "shore" -> 8;
                     case "wisp", "companion_signal", "companion_safe", "transition_peak" -> 2;
                     default -> 0; // Only the shader clock or the selected slot changes.
                 };
@@ -254,6 +255,11 @@ public final class Scenes {
         if (name.startsWith("wind")) return at.equals(new BlockPos(72, 71, 8)) && ClientFog.exposure() > 0;
         if (name.equals("ceiling")) return at.equals(new BlockPos(0, 95, -14)) && ClientFog.exposure() > 0;
         if (name.equals("ceiling_high")) return at.equals(new BlockPos(0, 96, -14)) && ClientFog.exposure() == 0;
+        if (name.equals("shelter_window")) {
+            return player.position().distanceToSqr(0.57, 70, -6.35) < 0.01 && ClientFog.sheltered()
+                    && game.level.getBlockState(new BlockPos(-1, 74, -3)).is(Blocks.SPRUCE_PLANKS)
+                    && game.level.getBlockState(new BlockPos(0, 74, -1)).is(Blocks.SPRUCE_PLANKS);
+        }
         if (name.equals("shelter") || name.equals("breach")) {
             boolean inside = name.equals("shelter");
             return at.equals(new BlockPos(0, 70, -10)) && ClientFog.sheltered() == inside

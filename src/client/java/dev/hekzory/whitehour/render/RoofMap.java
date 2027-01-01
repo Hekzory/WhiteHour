@@ -18,6 +18,32 @@ record RoofMap(int x, int y, int z, byte[] heights, byte[] columns, int windSeed
     static final int SIDE = MistSurface.SIDE;
     private static final byte[] sampled = new byte[STRIDE * STRIDE * 4];
 
+    // A conservative rectangle in texture coordinates, including both ends.
+    // Every column in it is covered at least up to the same height.
+    record Cover(int left, int near, int right, int far, int top) {}
+
+    Cover cover(double eyeX, double eyeY, double eyeZ) {
+        int cx = (int) Math.floor(eyeX - x), cz = (int) Math.floor(eyeZ - z);
+        if (cx < 0 || cx >= SIDE || cz < 0 || cz >= SIDE) return null;
+        int top = Math.min(height(cx, cz), (int) Math.floor(eyeY - y) + 2);
+        if (eyeY - y >= top - 0.16) return null;
+        int left = cx, right = cx, near = cz, far = cz;
+        while (left > 0 && height(left - 1, cz) >= top) left--;
+        while (right + 1 < SIDE && height(right + 1, cz) >= top) right++;
+        while (near > 0 && covered(left, right, near - 1, top)) near--;
+        while (far + 1 < SIDE && covered(left, right, far + 1, top)) far++;
+        return new Cover(left, near, right, far, top);
+    }
+
+    private int height(int col, int row) {
+        return heights[(row * SIDE + col) * 4] & 255;
+    }
+
+    private boolean covered(int left, int right, int row, int top) {
+        for (int col = left; col <= right; col++) if (height(col, row) < top) return false;
+        return true;
+    }
+
     static RoofMap capture(ClientLevel level, BlockPos position, RoofMap last, boolean refresh) {
         // Round to the nearest chunk boundary. Even at the last position
         // before a shift the camera has 24 columns on all sides. The last

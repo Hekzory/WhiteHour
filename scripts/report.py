@@ -18,7 +18,7 @@ SCENES = {
     "lantern_front": "Third person · Two lanterns", "lantern_side": "Third person · Three-quarter view",
     "passerby": "Illusion · Unseen passerby", "echo": "Illusion · Footstep echo",
     "bridge": "Night bridge", "forest": "Woodland lanterns", "ward": "Ward boundary · Empty hand and Mist Gauge",
-    "shelter": "Shelter · Closed door", "breach": "Shelter · Open door after grace",
+    "shelter": "Shelter · Closed door and window under stepped eaves", "breach": "Shelter · Open door after grace",
     "companion": "Companion · Exposed, signalling and protected", "ceiling": "Mist ceiling · Y 95 and 96",
     "water": "Waterfront · Open water and cliff overhang", "transition": "Warning and whiteout",
     "wind": "Wind · Three moments",

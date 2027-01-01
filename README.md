@@ -35,7 +35,8 @@ Craft the Field Journal with a book, white dye and string.
   The fog is thickest at Y 72 and below. Only the Overworld is affected by default.
 * A closed house or a deep cellar protects its occupants. Outdoor air can reach up to
   12 blocks into a passage. Open the door briefly and the room stays protected for five seconds.
-  Watch for a wisp at the threshold. A breach in a wall or window immediately lets mist in.
+  Mist starts drifting in during this grace period. Leave the door open and the draft
+  spreads across the floor and rises. A breach in a wall or window immediately lets mist in.
   Sealing the room restores protection while the last visible wisps disperse.
   Watch the edges of cold windows for condensation. Specks of dust catch the light
   and a working furnace occasionally gives off steam. The Minimal particle setting

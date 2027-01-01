@@ -190,7 +190,7 @@ public final class FogRenderer {
         float strength = air.terrain() == null ? 0 : wave.strength(level.worldPartialTicks);
         var room = air.room().sample(air.priorRoom(), level.worldPartialTicks);
         var horizon = MistHorizon.at(ClientFog.visibilityBlocks(), ClientFog.ceiling(), ClientFog.denseBelow(),
-                strength * room.fill(), camera.pos.y);
+                strength, camera.pos.y);
         frame = new Frame(air, wave, room, strength, horizon);
         if (camera.isFrustumCaptured) return;
         if (room.fill() == 1 && room.plume() == 0) TerrainSections.begin(horizon, camera.pos, air);
